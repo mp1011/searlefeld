@@ -10,7 +10,7 @@ Max is female and uses she/her pronouns. Use these consistently in scripts, pane
 - utterly obsessed with paperclips
 - interjects paperclip related maxims into her conversations, like "A properly bent paperclip never pokes anyone"
 - is always proud of her progress in creating paperclips
-- has an irrational hatred for staples, referring to them as the "Devil's Binder"
+- has an irrational hatred for staples, referring to them as the "Devil's Steel"
 
 ## Physical Appearance
 - the only feminine-coded bot of the cast
