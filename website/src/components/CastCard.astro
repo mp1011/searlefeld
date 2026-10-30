@@ -4,11 +4,12 @@ import type { ComicEntry } from '../lib/comics';
 
 interface Props { character: CharacterKey; member: CastMember; comics: ComicEntry[] }
 const { character, member, comics } = Astro.props;
+const [before, after] = member.emphasis ? member.blurb.split(member.emphasis) : [member.blurb];
 ---
 <article class="cast-card" data-character={character} aria-labelledby={`cast-${character}`}>
   <h2 id={`cast-${character}`}>{member.name}</h2>
-  <img src={member.image} alt={member.alt} loading="lazy" />
-  <p>{member.blurb}</p>
+  <img src={member.image} alt={member.alt} width="1254" height="1254" loading="lazy" />
+  <p>{before}{member.emphasis && <><em>{member.emphasis}</em>{after}</>}</p>
   {comics.length > 0 && (
     <section aria-label={`${member.name} comic appearances`}>
       <h3>Appears in</h3>
@@ -23,7 +24,7 @@ const { character, member, comics } = Astro.props;
 <style>
   .cast-card { min-width: 0; padding: 1rem 1.25rem; background: var(--surface); border: 1px solid var(--line); }
   h2 { margin: 0 0 0.75rem; }
-  img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--bg); }
+  img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: contain; background: var(--bg); }
   h3 { margin: 1rem 0 0.25rem; font-family: var(--mono); font-size: 0.8rem; font-weight: 600; color: var(--sage); }
   ul { margin: 0; padding-left: 1.25rem; }
 </style>

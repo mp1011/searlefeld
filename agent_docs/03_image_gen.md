@@ -78,7 +78,7 @@ All apartment images live in `comic_notes/reference_images/location/apartment/`,
 
 For example, the ordinary monitor-wall reference is `comic_notes/reference_images/location/apartment/workshop-loft-angle-2-monitor-wall-lived_in.png`.
 
-Keep the industrial loft geometry: three-bay factory windows and New York skyline, dark ceiling beams and ducts, wood floor, sage sectional, cream wood-frame armchair, wood coffee table, workshop and low window bookcases. The entrance wall and monitor wall are distinct. The monitor wall is solid: do not add a door, hatch, window or cutaway to it. Do not mirror the room or move furniture merely to fit a shot.
+Keep the industrial loft geometry: three-bay factory windows and metropolitan skyline, dark ceiling beams and ducts, wood floor, sage sectional, cream wood-frame armchair, wood coffee table, workshop and low window bookcases. The entrance wall and monitor wall are distinct. The monitor wall is solid: do not add a door, hatch, window or cutaway to it. Do not mirror the room or move furniture merely to fit a shot.
 
 ### Fixed character decorations
 

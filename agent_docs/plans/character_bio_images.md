@@ -1,5 +1,5 @@
 ---
-status: Not Started
+status: Done
 ---
 
 # GOAL
@@ -32,3 +32,28 @@ Ailan:
 
 Chinese Room:
     An unseen human, a book of symbols, a symbol printer, and a text to speech engine portrayed as a face on the apartment wall. Obviously, this collection of things has a consciousness. In fact, it's clearly the most level-headed of the ensemble.
+
+## Approved images and implementation
+
+All four images were approved in the review conversation. Final selections:
+
+- Max v2: cart approaches the viewer with Max riding behind it.
+- Ailan v2: a subtle glimpse of machinery above his waistband.
+- Chinese Room v1: monitor and reference-book diptych.
+- Roko v3: report lies on the desk facing him, with title and graphs visible upside down to the audience; no mug or computer. Board notes are all yellow with text marks only, retaining the crowded Unsure column.
+
+The cast cards use lossless WebP exports of these approved images in
+`website/public/cast/`, with square framing, explicit dimensions and scene alt
+text. Bios follow the requested copy, correcting Ailan’s “its” to “it's” and
+preserving emphasis on Roko’s “logistics”. Existing comic appearances remain.
+Generation sources and exact prompt records are in
+`output/character-bio-images/` (local ignored review artifacts).
+
+Validation: the updated rendered-page test failed against the old portraits,
+then all 68 website tests passed with the new images, bios and emphasis.
+
+The main About/cast portrait was also regenerated and approved, using the current
+workshop-loft apartment and Chinese Room’s dot-matrix monitor design. The bio
+page uses `website/public/cast/cast-portrait-v2.webp`, a lossless export of the
+approved `output/character-bio-images/cast-portrait-v2.png`, with explicit
+1536 × 1024 dimensions and updated alt text. The city remains unnamed.

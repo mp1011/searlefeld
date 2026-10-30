@@ -154,14 +154,17 @@ describe('build output', () => {
     expect(readFileSync('dist/404.html', 'utf8')).toContain('href="/"');
   });
 
-  it('renders the about premise, cast portraits, appearances and navigation', () => {
+  it('renders the approved cast scenes and bios with appearances and navigation', () => {
     const html = readFileSync('dist/about/index.html', 'utf8');
     expect(html).toContain('Four AI thought experiments');
-    expect(html).toContain('/cast/cast-portrait-v1.png');
+    expect(html).toContain('/cast/cast-portrait-v2.webp');
     const cards = [...html.matchAll(/<article\b[^>]*data-character="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
     expect(cards.map((card) => card[1])).toEqual(['roko', 'max', 'ailan', 'chinese_room']);
     const expectedAppearances: Record<string, number[]> = {
       roko: [1, 2], max: [1, 2], ailan: [2], chinese_room: [1],
+    };
+    const approvedScenes: Record<string, string> = {
+      roko: 'roko-bio-v3', max: 'max-bio-v2', ailan: 'ailan-bio-v2', chinese_room: 'chinese-room-bio-v1',
     };
     for (const [, key, body] of cards) {
       expect(body).toMatch(/<img\b[^>]*alt="[^"]+"/);
@@ -170,8 +173,15 @@ describe('build output', () => {
       const portrait = cast[key as keyof typeof cast].image;
       expect(body).toContain(`src="${portrait}"`);
       expect(existsSync(`dist${portrait}`)).toBe(true);
+      expect(portrait).toBe(`/cast/${approvedScenes[key]}.webp`);
+      expect(body).toContain('width="1254" height="1254"');
     }
-    expect(existsSync('dist/cast/cast-portrait-v1.png')).toBe(true);
+    expect(cards[0][2]).toContain('The neurotic overthinker');
+    expect(cards[0][2]).toMatch(/<em\b[^>]*>logistics<\/em>/);
+    expect(cards[1][2]).toContain('meet their full potential as paperclip material.');
+    expect(cards[2][2]).toContain('giving him the benefit of the doubt');
+    expect(cards[3][2]).toContain('this collection of things has a consciousness.');
+    expect(existsSync('dist/cast/cast-portrait-v2.webp')).toBe(true);
     expect(html).toMatch(/<header\b[\s\S]*href="\/about"[^>]*>About<\/a>[\s\S]*<\/header>/);
     expect(html).toMatch(/<footer\b[\s\S]*href="\/about"[^>]*>Cast<\/a>[\s\S]*<\/footer>/);
   });

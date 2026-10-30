@@ -1,17 +1,24 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCodex } from './codex';
 import { dispatch } from './dispatch';
-import { chooseOption, createAsk } from './menu';
-import { COMIC_SRC_DIR, scaffoldComic } from './scaffold';
+import { modifyPrompt, runMainMenu } from './mainMenu';
+import { createAsk } from './menu';
+import { COMIC_SRC_DIR, SITUATIONS_DIR, scaffoldComic } from './scaffold';
 import { stageHandlers } from './stages';
+import { LAST_STAGE, readStatus } from './status';
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 function listComics(): string[] {
   const dir = join(repoRoot, COMIC_SRC_DIR);
   return existsSync(dir) ? readdirSync(dir).filter((n) => /^\d{3}_/.test(n)).sort() : [];
+}
+
+function listSituations(): string[] {
+  const dir = join(repoRoot, SITUATIONS_DIR);
+  return existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.md') && n !== 'README.md').sort() : [];
 }
 
 async function main(args: string[]): Promise<void> {
@@ -22,15 +29,23 @@ async function main(args: string[]): Promise<void> {
   }
   const { ask, close } = createAsk();
   try {
-    let comicDir = args[0] ? resolve(args[0]) : undefined;
-    if (!comicDir) {
-      const comics = listComics();
-      if (comics.length === 0) {
-        throw new Error(`No comics in ${COMIC_SRC_DIR}/. Create one with: npm run comic -- new <situation.md>`);
-      }
-      comicDir = join(repoRoot, COMIC_SRC_DIR, comics[await chooseOption(ask, 'Pick a comic:', comics)]);
-    }
-    await dispatch(comicDir, { handlers: stageHandlers, codex: createCodex(), ask, log: console.log });
+    const codex = createCodex();
+    const comicPath = (name: string) => join(repoRoot, COMIC_SRC_DIR, name);
+    const run = (dir: string) => dispatch(dir, { handlers: stageHandlers, codex, ask, log: console.log });
+    if (args[0]) return await run(resolve(args[0]));
+    await runMainMenu({
+      ask,
+      log: console.log,
+      listComics: () =>
+        listComics().map((name) => ({ name, finished: readStatus(comicPath(name)).stage > LAST_STAGE })),
+      listSituations,
+      continueComic: (name) => run(comicPath(name)),
+      startComic: async (situation) =>
+        basename(scaffoldComic(repoRoot, join(repoRoot, SITUATIONS_DIR, situation))),
+      modifyComic: async (name) => {
+        await codex.runInteractive(comicPath(name), modifyPrompt(comicPath(name)));
+      },
+    });
   } finally {
     close();
   }

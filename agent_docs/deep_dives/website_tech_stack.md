@@ -2,13 +2,13 @@
 
 ## Overview & Context
 
-Searlefeld is a webcomic series featuring four AI thought experiments (Roko, Max, Ailan, and Chinese Room) living together in a New York-style apartment. The MVP website needs to host and showcase comic strips with an extremely simple design, no backend servers, and continuous deployment to Cloudflare Pages via GitHub Actions.
+Searlefeld is a webcomic series featuring four AI thought experiments (Roko, Max, Ailan, and Chinese Room) living together in a loft apartment in an unnamed city. The MVP website needs to host and showcase comic strips with an extremely simple design, no backend servers, and continuous deployment to Cloudflare (Workers static assets) via GitHub Actions.
 
 ## Requirements & Constraints
 
 1. **No backend in MVP**: All comic images and metadata must be statically pre-rendered and hosted directly.
 2. **Minimalist design**: The website has one primary function: cleanly display comic strips with intuitive navigation and fast load times.
-3. **Automated Cloudflare publishing**: The site must automatically build and deploy to Cloudflare Pages on git push via GitHub Actions.
+3. **Automated Cloudflare publishing**: The site must automatically build and deploy to Cloudflare on git push via GitHub Actions.
 4. **Social & SEO friendliness**: Sharing a link to any comic strip must display rich Open Graph preview cards (title, thumbnail image, description).
 5. **Accessibility**: First-class support for image alt text, transcripts, and keyboard navigation.
 
@@ -21,8 +21,8 @@ Searlefeld is a webcomic series featuring four AI thought experiments (Roko, Max
 | **Static Site Generator** | **Astro** (TypeScript) | Zero client-side JS by default, native Content Collections with type-safe schema validation (Zod), blazing fast build times, and built-in SSG. |
 | **Language** | **TypeScript** | Type safety across comic schemas, metadata validation, and routing helpers. |
 | **Styling** | **Scoped Astro CSS & Custom Properties** | Zero styling dependencies or build plugin friction; clean, responsive layout with dark/light theme support. |
-| **Hosting Platform** | **Cloudflare Pages** | Ultra-fast global edge CDN, unlimited bandwidth on free tier, instant cache invalidation, custom domains, and zero backend maintenance. |
-| **CI / CD** | **GitHub Actions** (`cloudflare/wrangler-action`) | Push-to-deploy workflow on `main` branch to automatically build and deploy to Cloudflare Pages. |
+| **Hosting Platform** | **Cloudflare Workers (static assets)** | Ultra-fast global edge CDN, unlimited bandwidth on free tier, instant cache invalidation, custom domains, and zero backend maintenance. |
+| **CI / CD** | **GitHub Actions** (`cloudflare/wrangler-action`) | Push-to-deploy workflow on `main` branch to automatically build and deploy to Cloudflare. |
 | **Testing & Linting** | **Vitest** + **TypeScript compiler check** (`tsc --noEmit`) | Fast testing for comic navigation math, URL routing, schema validation, and RSS feed generation. |
 
 ---
@@ -115,55 +115,21 @@ Each comic strip permalink (`/comic/[slug]`) and the home page (`/`) provide a s
 
 ---
 
-## Cloudflare Pages & GitHub Actions CI/CD
+## Cloudflare Workers (Static Assets) & GitHub Actions CI/CD
 
-Deployment is fully automated using GitHub Actions. No manual FTP or server management is required.
+Deployment is fully automated using GitHub Actions. No manual FTP or server management is required. The dev site is deployed as a Cloudflare Worker serving static assets (not a Pages project).
 
-### Deployment Workflow (`.github/workflows/deploy-pages.yml`)
+### Deployment Workflow (`.github/workflows/deploy-dev.yml`)
 
-```yaml
-name: Deploy to Cloudflare Pages
-
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      deployments: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run build & static checks
-        run: npm run build
-
-      - name: Deploy to Cloudflare Pages
-        if: github.ref == 'refs/heads/main'
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=searlefeld
-```
+- Triggers: push to `main`, or manual `workflow_dispatch`. A `deploy-dev` concurrency group cancels superseded runs.
+- Steps (working directory `website/`): checkout, Node 22 with npm cache, `npm ci`, `npm test` (includes the build test), `npm run build`, then `cloudflare/wrangler-action@v3` (Wrangler 4) with `command: deploy`.
+- Worker config lives in `website/wrangler.jsonc`: worker name `searlefeld-dev`, assets served from `./dist`, `not_found_handling: "404-page"`.
 
 ### Required GitHub Secrets
-1. `CLOUDFLARE_API_TOKEN`: Cloudflare API token with `Cloudflare Pages: Edit` permissions.
-2. `CLOUDFLARE_ACCOUNT_ID`: The Cloudflare Account ID where the Pages project resides.
+1. `CLOUDFLARE_API_TOKEN`: Cloudflare API token with permission to edit Workers (e.g. the "Edit Cloudflare Workers" template).
+2. `CLOUDFLARE_ACCOUNT_ID`: The Cloudflare Account ID that hosts the Worker.
+
+Add them under the GitHub repo's Settings > Secrets and variables > Actions.
 
 ---
 
@@ -218,8 +184,12 @@ Date unit tests and generated-HTML build tests cover metadata and navigation.
 `appearances(comics, character)` filter. Character keys derive from the comics
 schema; `other` is a comic tag rather than a cast member. The caller controls
 comic ordering. `/about` supplies comics sorted by number to `CastCard.astro`,
-which omits the appearances section when its list is empty. Portraits are
-unchanged copies of the canonical reference images in `public/cast/`.
+which omits the appearances section when its list is empty. The four cast cards
+use approved square scene illustrations in `public/cast/`: Roko v3, Max v2,
+Ailan v2 and Chinese Room v1, exported as lossless WebP from the image-review
+sources in `output/character-bio-images/`. Cards retain the full image with
+explicit 1254 × 1254 dimensions. The approved bios include emphasis on
+“logistics” in Roko’s description; alt text describes each scene.
 `tests/cast.test.ts` covers the filter and schema compatibility;
 `tests/build.test.ts` checks the generated page, links, alt text and image copies.
 
@@ -249,7 +219,7 @@ rendered metadata and parse/validate the feed with `fast-xml-parser`.
    - Build `/comic/[slug]` dynamic route and `/` (latest comic).
    - Add archive page (`/archive`) and about page (`/about`).
 
-3. **Subtask 3: Cloudflare Pages Deployment Workflow & SEO / RSS**
-   - Create GitHub Actions workflow `.github/workflows/deploy-pages.yml`.
+3. **Subtask 3: Cloudflare Deployment Workflow & SEO / RSS**
+   - Create GitHub Actions workflow `.github/workflows/deploy-dev.yml`.
    - Add OpenGraph social meta tags and `/rss.xml` feed generation.
    - Validate production static build (`npm run build`).

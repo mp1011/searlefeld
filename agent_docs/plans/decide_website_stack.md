@@ -8,7 +8,7 @@ status: Done
 Establish and document the tech stack and architectural design for the Searlefeld webcomic site that fulfills all MVP specifications: zero backend, directly hosted comics, simple comic-viewing design, and automated Cloudflare Pages deployment via GitHub Actions.
 
 ## Context
-- Searlefeld is a webcomic featuring 4 AI thought experiments (Roko, Max, Ailan, Chinese Room) living together in a NY-style apartment.
+- Searlefeld is a webcomic featuring 4 AI thought experiments (Roko, Max, Ailan, Chinese Room) living together in a loft apartment in an unnamed city.
 - See `agent_docs/comic_notes/README.md` for characters and comic premise.
 - Detailed architecture and stack evaluation are documented in `agent_docs/deep_dives/website_tech_stack.md`.
 
