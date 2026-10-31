@@ -1,6 +1,13 @@
 ---
-status: Not Started
+status: Cancelled
+plan_order:
+  - plans/image_generator/composite_approach/character_layer.md
+  - plans/image_generator/composite_approach/foreground_mask.md
+  - plans/image_generator/composite_approach/speech_layer.md
+  - plans/image_generator/composite_approach/stitch_revisit_docs.md
 ---
+
+> **Cancelled:** method proved untenable.
 
 # GOAL
 Generate the images as transparent layers, that can be mechanically combined into the final image.

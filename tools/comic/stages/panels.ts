@@ -56,6 +56,8 @@ export function panelDescriptionsPrompt(i: PromptInputs): string {
     'Background references: set background.reference to one of these paths exactly, or leave it empty and describe the background in background.description:',
     ...i.references.map((r) => `- ${r}`),
     '',
+    'If a background contains objects that should appear in front of the characters (a sofa back, a counter, a plant), name them in the optional background.foreground string; omit it otherwise.',
+    '',
     'Write valid JSON only; edit the file in place.',
   ].join('\n');
 }

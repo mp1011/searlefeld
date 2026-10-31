@@ -6,7 +6,8 @@ import {
   boxToHint, type CropHint, cropAndResize, cropBox, cropPrompt, imageSize, listReferenceImages, parseCropHint,
 } from './background_reference';
 import { reviewPanels, type PanelResult } from './review';
-import { enforceStyle, ensureStyle, restylePrompt, stylePrompt } from './style';
+import { offerPanelSketch } from './sketch';
+import { enforceStyle,ensureStyle, restylePrompt, stylePrompt } from './style';
 import type { StageContext, StageHandler } from './index';
 
 export const BACKGROUND_STAGE = 4;
@@ -93,6 +94,7 @@ export const backgroundStage: StageHandler = async (ctx) => {
   const loadCurrent = () => loadPanels(readFileSync(join(ctx.comicDir, 'panels.json'), 'utf8'));
 
   const lastCrop = new Map<number, CropHint>();
+  const offered = new Set<number>();
 
   const generate = async (index: number): Promise<PanelResult> => {
     let panel: Panel;
@@ -102,6 +104,15 @@ export const backgroundStage: StageHandler = async (ctx) => {
       return { ok: false, message: (e as Error).message };
     }
     if (!panel) return { ok: false, message: `panels.json has no panel ${index}` };
+    if (!offered.has(index)) {
+      offered.add(index);
+      await offerPanelSketch(ctx, index);
+      try {
+        panel = loadCurrent().panels[index];
+      } catch (e) {
+        return { ok: false, message: (e as Error).message };
+      }
+    }
     if (!panel.background.mode) {
       const description = panel.background.description.trim() || '(no description)';
       const choice = await chooseOption(ctx.ask, `Panel ${index}: ${description}\nHow should the background be made?`, [

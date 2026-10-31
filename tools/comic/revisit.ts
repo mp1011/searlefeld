@@ -2,10 +2,34 @@ import type { Ask } from './menu';
 import { chooseOption } from './menu';
 import { LAST_STAGE, type Status } from './status';
 import { STAGE_NAMES } from './stages';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { backgroundFileName } from './stages/background';
+import { characterFileName, characterLayerFileName, foregroundMaskFileName } from './stages/character';
+import { speechFileName, speechLayerFileName } from './stages/speech';
+import { colorFileName } from './stages/stitch';
 
 /** Stages whose acceptance is tracked per panel in status.accepted. */
 export const PER_PANEL_STAGES = [4, 5, 6];
 const FIRST_REVISITABLE = 2;
+
+/** Files a per-panel stage produces for one panel, keyed by stage. */
+const STAGE_FILES: Record<number, Array<(index: number) => string>> = {
+  4: [backgroundFileName],
+  5: [characterLayerFileName, characterFileName, foregroundMaskFileName],
+  6: [speechLayerFileName, speechFileName],
+  7: [colorFileName],
+};
+
+/** Deletes the files of `stage` and every later stage (for one panel, or all panels) so none is left stale. */
+export function clearStaleFiles(comicDir: string, stage: number, panelCount: number, panel?: number): void {
+  const indexes = panel === undefined ? Array.from({ length: panelCount }, (_, i) => i) : [panel];
+  for (const [s, makers] of Object.entries(STAGE_FILES)) {
+    // Backgrounds are kept when revisiting stage 5 or later; revisiting stage 4 regenerates them.
+    if (Number(s) < stage) continue;
+    for (const i of indexes) for (const make of makers) rmSync(join(comicDir, make(i)), { force: true });
+  }
+}
 
 /** Rewinds to a whole stage: it and every later stage must be done again. */
 export function revisitStage(status: Status, stage: number): Status {
@@ -31,7 +55,7 @@ export function revisitPanel(status: Status, stage: number, panel: number): Stat
  * Offers to go back to an approved stage or panel. Anything but "r" (including empty input)
  * continues unchanged. Returns the status to continue with.
  */
-export async function offerRevisit(status: Status, ask: Ask): Promise<Status> {
+export async function offerRevisit(status: Status, ask: Ask, comicDir?: string, panelCount = 0): Promise<Status> {
   const last = Math.min(status.stage, LAST_STAGE + 1) - 1;
   const stages: number[] = [];
   for (let s = FIRST_REVISITABLE; s <= last; s++) stages.push(s);
@@ -44,12 +68,15 @@ export async function offerRevisit(status: Status, ask: Ask): Promise<Status> {
 
   const stage = stages[await chooseOption(ask, 'Which stage do you want to revisit?', stages.map((s) => `Stage ${s}: ${STAGE_NAMES[s]}`))];
   const panels = acceptedIn(stage);
-  if (panels.length === 0) return revisitStage(status, stage);
+  const wipe = (panel?: number) => { if (comicDir) clearStaleFiles(comicDir, stage, panelCount, panel); };
+  if (panels.length === 0) { wipe(); return revisitStage(status, stage); }
 
   // Redoing the whole of the stage in progress is not a revisit, so only its panels are offered.
   const current = stage === status.stage;
   const options = [...(current ? [] : ['The whole stage']), ...panels.map((p) => `Panel ${p}`)];
   const choice = await chooseOption(ask, 'Revisit what?', options);
-  if (current) return revisitPanel(status, stage, panels[choice]);
-  return choice === 0 ? revisitStage(status, stage) : revisitPanel(status, stage, panels[choice - 1]);
+  if (current) { wipe(panels[choice]); return revisitPanel(status, stage, panels[choice]); }
+  if (choice === 0) { wipe(); return revisitStage(status, stage); }
+  wipe(panels[choice - 1]);
+  return revisitPanel(status, stage, panels[choice - 1]);
 }

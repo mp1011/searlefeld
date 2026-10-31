@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { offerRevisit, revisitPanel, revisitStage } from '../revisit';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { clearStaleFiles, offerRevisit, revisitPanel, revisitStage } from '../revisit';
 import type { Status } from '../status';
 
 const status: Status = {
@@ -53,5 +56,30 @@ describe('offerRevisit', () => {
 
   it('revisits a whole per-panel stage', async () => {
     expect((await offerRevisit(status, answers('r', '3', '1'))).stage).toBe(4);
+  });
+});
+
+describe('clearStaleFiles', () => {
+  const names = (i: number) => {
+    const n = String(i).padStart(2, '0');
+    return ['background', 'character', 'background_and_character', 'foreground_mask', 'speech', 'background_character_speech'].map((x) => `${n}_${x}.png`);
+  };
+  it('revisiting stage 5 removes dependent layers and composites but keeps the background', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'revisit-'));
+    for (const f of [...names(0), ...names(1)]) writeFileSync(join(dir, f), 'x');
+    clearStaleFiles(dir, 5, 2);
+    for (const i of [0, 1]) {
+      const [bg, ...rest] = names(i);
+      expect(existsSync(join(dir, bg))).toBe(true);
+      for (const f of rest) expect(existsSync(join(dir, f))).toBe(false);
+    }
+  });
+  it('a single panel leaves other panels untouched', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'revisit-'));
+    for (const f of [...names(0), ...names(1)]) writeFileSync(join(dir, f), 'x');
+    clearStaleFiles(dir, 6, 2, 1);
+    expect(existsSync(join(dir, names(1)[5]))).toBe(false);
+    expect(existsSync(join(dir, names(1)[2]))).toBe(true);
+    expect(existsSync(join(dir, names(0)[5]))).toBe(true);
   });
 });

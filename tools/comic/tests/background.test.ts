@@ -59,7 +59,8 @@ function run(comicDir: string, answers: string[], codex: Codex) {
     comicDir,
     status: readStatus(comicDir),
     codex,
-    ask: async () => answers.shift() ?? 'q',
+    // The whole-panel sketch offer is covered in sketch.test.ts; decline it here.
+    ask: async (q) => (/whole panel sketch/.test(q) ? 'n' : answers.shift() ?? 'q'),
     log: () => {},
   };
   return backgroundStage(ctx);

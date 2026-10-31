@@ -53,9 +53,11 @@ This tool exclusively uses Codex for anything requiring an LLM.
 - one file per panel, filename `00_background_and_character.png` with a 0-based index number
 - images created with a non-interactive prompt. "Based on <##_background.png>, create a new image containing characters, but no speech. <generate prompt based on contents of panels.json>. Save result to <path to destination>"
 - same continue or retry menu as the backgrounds
+- layered files per panel: `00_character.png` (characters alone, transparent), optional `00_foreground_mask.png` (background objects in front of characters), and the script-composited `00_background_and_character.png`. Compositing is done by script only, never by the image model.
 
 6. Speech
-- Similar pattern to character generation, with filenames "00_background_character_speech.png"
+- Similar pattern to character generation: `00_speech.png` (bubbles alone, transparent) is composited by script over the character composite into `00_background_character_speech.png`
+- Revisiting a stage deletes that stage's files and all dependent layers/composites (stage 5 keeps `00_background.png`); stitching reads `00_background_character_speech.png` (or `00_color.png` for sketch panels)
 
 7. Final touches
 - Programatically stitch the frames together into a single image based on their layouts

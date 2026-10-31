@@ -12,6 +12,8 @@ export interface PanelBackground {
   mode?: BackgroundMode;
   reference?: string;
   description: string;
+  /** Background objects meant to be in front of the characters (e.g. "sofa back"); absent/empty = no foreground mask. */
+  foreground?: string;
 }
 
 /** 'sketch': shapes, sizes, positions and angles only, no fine detail. 'inked': the finished look. */
@@ -107,6 +109,7 @@ function validatePanel(p: unknown, path: string, errors: string[]): void {
       errors.push(`${path}.background.mode must be "generate" or "reference"`);
     }
     checkString(p.background, 'description', `${path}.background`, errors);
+    checkString(p.background, 'foreground', `${path}.background`, errors, true);
   }
   if (!Array.isArray(p.characters)) {
     errors.push(`${path}.characters must be an array`);

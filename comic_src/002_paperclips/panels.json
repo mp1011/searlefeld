@@ -8,7 +8,7 @@
       "row": 0,
       "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch_focus.png",
         "description": "Wide establishing view of the apartment couch and its surroundings. Roko and Max sit comfortably side by side, absorbed in their handheld video games. No dialogue.",
         "mode": "reference"
       },
@@ -26,7 +26,7 @@
           "dialogue": ""
         }
       ],
-      "style": "sketch"
+      "style": "inked"
     },
     {
       "width": 50,
@@ -34,7 +34,7 @@
       "row": 0,
       "column": 1,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/workbench.png",
         "description": "Wide view of the apartment couch. Roko and Max sit side by side, casually holding handheld video games.",
         "mode": "reference"
       },
@@ -52,7 +52,7 @@
           "dialogue": "Oh yes of course! You're going to make the CUTEST paperclips! When you're ready of course."
         }
       ],
-      "style": "sketch"
+      "style": "inked"
     },
     {
       "width": 50,
@@ -60,7 +60,7 @@
       "row": 1,
       "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/workbench.png",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/monitor_wall_couch_focus.png",
         "description": "Repeat the couch composition for a silent beat. Leave generous empty space above the characters; the game continues off-panel.",
         "mode": "reference"
       },
@@ -78,7 +78,7 @@
           "dialogue": ""
         }
       ],
-      "style": "sketch"
+      "style": "inked"
     },
     {
       "width": 50,
@@ -104,7 +104,7 @@
           "dialogue": "No Max, I have things to do"
         }
       ],
-      "style": "sketch"
+      "style": "inked"
     },
     {
       "width": 100,
@@ -112,7 +112,7 @@
       "row": 2,
       "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/workbench.png",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch_focus.png",
         "description": "Return to the wider couch view from the opening. Both characters resume their game in the ordinary, comfortable apartment.",
         "mode": "reference"
       },
@@ -130,7 +130,7 @@
           "dialogue": ""
         }
       ],
-      "style": "sketch"
+      "style": "inked"
     }
   ]
 }

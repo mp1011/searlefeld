@@ -14,6 +14,7 @@ const panel = (mode: 'reference' | undefined, reference: string, description: st
   ...panelsTemplate('x.md').panels[0],
   width: 50,
   height: 50,
+  style: 'inked',
   background: { mode, reference, description },
 });
 
@@ -55,7 +56,7 @@ describe('stage in reference mode', () => {
       runNonInteractive: vi.fn(async () => ({ exitCode: 0, output: '{"left":0,"top":0,"width":0.5}' })),
       runInteractive: vi.fn(async () => 0),
     };
-    const ctx: StageContext = { comicDir, status: readStatus(comicDir), codex, ask: async () => 'y', log: () => {} };
+    const ctx: StageContext = { comicDir, status: readStatus(comicDir), codex, ask: async (q) => (/whole panel sketch/.test(q) ? 'n' : 'y'), log: () => {} };
     const next = await backgroundStage(ctx);
     const meta = await sharp(join(comicDir, '00_background.png')).metadata();
     expect([meta.width, meta.height]).toEqual([400, 400]);
@@ -89,7 +90,7 @@ describe('crop feedback', () => {
       runInteractive: vi.fn(async () => 0),
     };
     const answers = ['n', '1', 'move to the right half', 'y'];
-    const ctx: StageContext = { comicDir, status: readStatus(comicDir), codex, ask: async () => answers.shift() ?? 'q', log: () => {} };
+    const ctx: StageContext = { comicDir, status: readStatus(comicDir), codex, ask: async (q) => (/whole panel sketch/.test(q) ? 'n' : answers.shift() ?? 'q'), log: () => {} };
     const next = await backgroundStage(ctx);
     const calls = (codex.runNonInteractive as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(2);
@@ -116,7 +117,7 @@ describe('AI tweak of a cropped image', () => {
     const asked: string[] = [];
     const ctx: StageContext = {
       comicDir, status: readStatus(comicDir), codex, log: () => {},
-      ask: async (q) => (asked.push(q), answers.shift() ?? 'q'),
+      ask: async (q) => (/whole panel sketch/.test(q) ? 'n' : (asked.push(q), answers.shift() ?? 'q')),
     };
     const next = await backgroundStage(ctx);
     expect(asked.some((q) => q.includes('3. Tweak image with a prompt'))).toBe(true);
