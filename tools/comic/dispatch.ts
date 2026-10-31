@@ -1,5 +1,6 @@
 import type { Codex } from './codex';
 import type { Ask } from './menu';
+import { offerRevisit } from './revisit';
 import { LAST_STAGE, readStatus, writeStatus } from './status';
 import { STAGE_NAMES, type StageContext, type StageHandler } from './stages';
 
@@ -13,6 +14,11 @@ export interface DispatchDeps {
 /** Runs the current stage's handler, persisting progress, until a stage makes no progress. */
 export async function dispatch(comicDir: string, deps: DispatchDeps): Promise<void> {
   let status = readStatus(comicDir);
+  const revisited = await offerRevisit(status, deps.ask);
+  if (revisited !== status) {
+    writeStatus(comicDir, revisited);
+    status = revisited;
+  }
   for (;;) {
     if (status.stage > LAST_STAGE) {
       const finished = deps.handlers[status.stage];

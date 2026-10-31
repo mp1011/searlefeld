@@ -8,7 +8,7 @@ import { dispatch } from '../dispatch';
 import { panelsTemplate, type Panel } from '../panels';
 import { stageHandlers, type StageContext } from '../stages';
 import { speechFileName } from '../stages/speech';
-import { COMIC_FILE, COMIC_PREV_FILE, layoutPanels, stitchComic, stitchStage } from '../stages/stitch';
+import { COMIC_FILE, COMIC_PREV_FILE, colorFileName, colorPrompt, colorizeSketches, layoutPanels, stitchComic, stitchStage } from '../stages/stitch';
 import { readStatus, writeStatus } from '../status';
 
 const box = (row: number, column: number, width: number, height: number): Panel => ({
@@ -107,5 +107,44 @@ describe('completed comic', () => {
     expect(log.join('\n')).toContain('complete');
     expect(existsSync(join(comicDir, COMIC_FILE))).toBe(true);
     expect(readStatus(comicDir).stage).toBe(8);
+  });
+});
+
+describe('sketch panels', () => {
+  const sketch = (): Panel => ({
+    ...box(0, 0, 50, 50), style: 'sketch', background: { reference: 'loft.png', description: 'room' },
+    characters: [{ character: 'Roko', action: 'sits', mood: 'calm', dialogue: 'hi' }],
+  });
+
+  it('asks for a colour copy with identical positioning and the true reference colours', () => {
+    const prompt = colorPrompt(sketch(), '/s.png', '/c.png', '/loft.png', (s) => `/sheets/${s}`);
+    expect(prompt).toContain('exactly the same');
+    expect(prompt).toContain('true colours');
+    expect(prompt).toContain('/loft.png');
+    expect(prompt).toMatch(/Roko: \/sheets\/character\/roko/);
+    expect(prompt).toContain('/c.png');
+  });
+
+  it('colourises each sketch panel through Codex and stitches the colour versions, not the sketches', async () => {
+    const comicDir = await setup();
+    writeFileSync(join(comicDir, 'panels.json'), JSON.stringify({ ...panelsTemplate('x.md'), panels: [sketch(), box(0, 1, 50, 50)] }));
+    const codex = makeCodex();
+    codex.runNonInteractive = vi.fn(async () => {
+      await sharp({ create: { width: 30, height: 20, channels: 3, background: '#ffff00' } }).png().toFile(join(comicDir, colorFileName(0)));
+      return { exitCode: 0, output: '' };
+    });
+    await runStage(comicDir, ['y'], codex);
+    expect(codex.runNonInteractive).toHaveBeenCalledTimes(1);
+    const { data, info } = await sharp(join(comicDir, COMIC_FILE)).raw().toBuffer({ resolveWithObject: true });
+    expect([...data.subarray((200 * info.width + 200) * info.channels).subarray(0, 3)]).toEqual([255, 255, 0]);
+  });
+
+  it('reports a failure when Codex writes no colour image', async () => {
+    const comicDir = await setup();
+    writeFileSync(join(comicDir, 'panels.json'), JSON.stringify({ ...panelsTemplate('x.md'), panels: [sketch()] }));
+    const codex = makeCodex();
+    codex.runNonInteractive = vi.fn(async () => ({ exitCode: 1, output: '' }));
+    const ctx: StageContext = { comicDir, status: readStatus(comicDir), codex, ask: async () => 'q', log: () => {} };
+    expect(await colorizeSketches(ctx)).toContain('without writing');
   });
 });

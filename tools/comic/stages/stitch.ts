@@ -1,10 +1,11 @@
 import { copyFileSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { writeFileAtomic } from '../fsutil';
 import { loadPanels, type Panel } from '../panels';
 import { LAST_STAGE } from '../status';
-import { COMIC_HEIGHT, COMIC_WIDTH, GUTTER, tweakPrompt } from './background';
+import { COMIC_HEIGHT, COMIC_WIDTH, GUTTER, resolveReference, tweakPrompt } from './background';
+import { characterReference } from './character_references';
 import { speechFileName } from './speech';
 import type { StageContext, StageHandler } from './index';
 
@@ -40,10 +41,63 @@ export function layoutPanels(panels: Panel[], totalWidth: number, totalHeight: n
   });
 }
 
-/** Composites the speech images into comic_full.png; throws, writing nothing, if any panel image is missing. */
+/** Full-colour redraw of a sketch panel; the stitched comic uses it in place of the sketch. */
+export function colorFileName(index: number): string {
+  return `${String(index).padStart(2, '0')}_color.png`;
+}
+
+/** The image that goes into the stitched comic: the colour version for sketch panels, else the speech image. */
+export function stitchFileName(panel: Panel, index: number): string {
+  return panel.style === 'sketch' ? colorFileName(index) : speechFileName(index);
+}
+
+/** Codex prompt turning a sketch panel into a full-colour version with identical layout. */
+export function colorPrompt(
+  panel: Panel, sketch: string, destination: string, reference: string | undefined, resolveSheet: (sheet: string) => string,
+): string {
+  const sheets = panel.characters
+    .map((c) => ({ name: c.character.trim(), ref: characterReference(c.character) }))
+    .filter((c) => c.name && c.ref)
+    .map((c) => `- ${c.name}: ${resolveSheet(c.ref!.sheet)}`);
+  return [
+    `Create a full-colour version of the sketch image ${sketch}.`,
+    'Every size, position and angle of every character, object, speech bubble and line of text must be exactly the same as in the sketch, as if colour were painted over it; do not move, resize, add or remove anything.',
+    'Use the true colours of the reference images below, matching each character and the room to its reference, with the polished inked comic look instead of sketch lines.',
+    reference ? `Room reference: ${reference}` : undefined,
+    sheets.length ? 'Character reference sheets:' : undefined,
+    ...sheets,
+    `Store the result as a PNG in ${destination}, with exactly the same pixel size as the sketch.`,
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * Makes a colour version of every sketch panel that lacks one. Returns an error message if Codex
+ * did not produce one; undefined when all are present.
+ */
+export async function colorizeSketches(ctx: StageContext): Promise<string | undefined> {
+  const repoRoot = dirname(dirname(ctx.comicDir));
+  const sheetPath = (s: string) => resolve(repoRoot, 'agent_docs', 'comic_notes', 'reference_images', s);
+  const { panels } = loadPanels(readFileSync(join(ctx.comicDir, 'panels.json'), 'utf8'));
+  for (const [i, panel] of panels.entries()) {
+    if (panel.style !== 'sketch') continue;
+    const destination = join(ctx.comicDir, colorFileName(i));
+    if (existsSync(destination)) continue;
+    const source = join(ctx.comicDir, speechFileName(i));
+    if (!existsSync(source)) return `Missing panel image(s): ${speechFileName(i)}`;
+    const ref = panel.background.reference?.trim();
+    ctx.log(`Panel ${i}: creating the full-colour version of the sketch.`);
+    const result = await ctx.codex.runNonInteractive(
+      ctx.comicDir, colorPrompt(panel, source, destination, ref ? resolveReference(repoRoot, ref) : undefined, sheetPath),
+    );
+    if (!existsSync(destination)) return `Codex exited ${result.exitCode} without writing ${destination}`;
+  }
+  return undefined;
+}
+
+/** Composites the panel images (colour versions for sketch panels) into comic_full.png; throws, writing nothing, if any is missing. */
 export async function stitchComic(comicDir: string): Promise<string> {
   const { panels } = loadPanels(readFileSync(join(comicDir, 'panels.json'), 'utf8'));
-  const names = panels.map((_, i) => speechFileName(i));
+  const names = panels.map(stitchFileName);
   const missing = names.filter((n) => !existsSync(join(comicDir, n)));
   if (missing.length > 0) throw new Error(`Missing panel image(s): ${missing.join(', ')}`);
   const rects = layoutPanels(panels, COMIC_WIDTH, COMIC_HEIGHT);
@@ -69,6 +123,8 @@ export async function stitchAndApprove(ctx: StageContext): Promise<boolean> {
   const image = join(ctx.comicDir, COMIC_FILE);
   const previous = join(ctx.comicDir, COMIC_PREV_FILE);
   try {
+    const failure = await colorizeSketches(ctx);
+    if (failure) throw new Error(failure);
     await stitchComic(ctx.comicDir);
   } catch (e) {
     ctx.log((e as Error).message);

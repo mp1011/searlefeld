@@ -1,0 +1,55 @@
+import type { Ask } from './menu';
+import { chooseOption } from './menu';
+import { LAST_STAGE, type Status } from './status';
+import { STAGE_NAMES } from './stages';
+
+/** Stages whose acceptance is tracked per panel in status.accepted. */
+export const PER_PANEL_STAGES = [4, 5, 6];
+const FIRST_REVISITABLE = 2;
+
+/** Rewinds to a whole stage: it and every later stage must be done again. */
+export function revisitStage(status: Status, stage: number): Status {
+  const next: Status = { stage, completed: status.completed.filter((s) => s < stage) };
+  if (status.accepted) {
+    const accepted = Object.fromEntries(Object.entries(status.accepted).filter(([k]) => Number(k) < stage));
+    if (Object.keys(accepted).length > 0) next.accepted = accepted;
+  }
+  return next;
+}
+
+/** Rewinds to one panel of a per-panel stage: only that panel is redone, here and in later per-panel stages. */
+export function revisitPanel(status: Status, stage: number, panel: number): Status {
+  const accepted: Record<string, number[]> = { ...status.accepted };
+  for (const s of PER_PANEL_STAGES.filter((n) => n >= stage)) {
+    const key = String(s);
+    if (accepted[key]) accepted[key] = accepted[key].filter((p) => p !== panel);
+  }
+  return { stage, completed: status.completed.filter((s) => s < stage), accepted };
+}
+
+/**
+ * Offers to go back to an approved stage or panel. Anything but "r" (including empty input)
+ * continues unchanged. Returns the status to continue with.
+ */
+export async function offerRevisit(status: Status, ask: Ask): Promise<Status> {
+  const last = Math.min(status.stage, LAST_STAGE + 1) - 1;
+  const stages: number[] = [];
+  for (let s = FIRST_REVISITABLE; s <= last; s++) stages.push(s);
+  const acceptedIn = (s: number) => (PER_PANEL_STAGES.includes(s) ? (status.accepted?.[String(s)] ?? []) : []);
+  // The stage in progress can still have approved panels worth redoing.
+  const inProgress = status.stage <= LAST_STAGE && acceptedIn(status.stage).length > 0;
+  if (inProgress) stages.push(status.stage);
+  if (stages.length === 0) return status;
+  if (!/^r/i.test((await ask('Press Enter to continue, or r to revisit an earlier stage or panel. ')).trim())) return status;
+
+  const stage = stages[await chooseOption(ask, 'Which stage do you want to revisit?', stages.map((s) => `Stage ${s}: ${STAGE_NAMES[s]}`))];
+  const panels = acceptedIn(stage);
+  if (panels.length === 0) return revisitStage(status, stage);
+
+  // Redoing the whole of the stage in progress is not a revisit, so only its panels are offered.
+  const current = stage === status.stage;
+  const options = [...(current ? [] : ['The whole stage']), ...panels.map((p) => `Panel ${p}`)];
+  const choice = await chooseOption(ask, 'Revisit what?', options);
+  if (current) return revisitPanel(status, stage, panels[choice]);
+  return choice === 0 ? revisitStage(status, stage) : revisitPanel(status, stage, panels[choice - 1]);
+}

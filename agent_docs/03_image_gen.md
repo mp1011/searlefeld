@@ -52,6 +52,10 @@ Ailan's original `character/ailan/ailan-turnaround-v1.png` is retained as a hist
 
 Chinese Room's visible presence is the wall monitor. Do not invent a fourth free-standing robot body. The human and room behind the wall stay unseen unless the requested scene explicitly reveals them. Chinese Room does not understand Chinese; responses come from a symbol book. The Chinese calligraphy is a chosen decoration, not evidence of fluency. A blank blue monitor in an environment reference is a background placeholder: when Chinese Room is acting in a scene, use the expression reference to render its face on that same monitor.
 
+### Roko horn direction: required prompt and review check
+
+Whenever drawing or editing Roko, include this constraint explicitly: his two main crown horns sweep backward toward the rear of his skull, away from his forehead, eyes and nose; their tips must not curl forward over his face. Preserve the smaller lateral horns. Interpret backward in head coordinates, following every turn, tilt and slouch, rather than as a fixed left/right page direction. Use the turnaround's side view to verify the geometry. This applies equally to simplified line sketches. Before accepting an image, compare horn bases and tips with his face direction and repair reversed horns. See [Roko's drawing notes](comic_notes/characters/roko.md).
+
 ## Standard cast sizes
 
 For every image containing the cast, read [the sizing instructions](comic_notes/reference_images/character/cast-height-reference.md) and include `character/cast-height-reference-front-v2.png` as an actual scale-reference input alongside the relevant identity sheets. The lineup controls relative scale; individual sheets control design. Ailan (called Alain in the height-reference request) remains the repository's character name.

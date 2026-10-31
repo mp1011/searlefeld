@@ -1,0 +1,136 @@
+{
+  "source": "agent_docs/comic_notes/situations/paperclips.md",
+  "title": "When You're Ready",
+  "panels": [
+    {
+      "width": 50,
+      "height": 33.33,
+      "row": 0,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Wide establishing view of the apartment couch and its surroundings. Roko and Max sit comfortably side by side, absorbed in their handheld video games. No dialogue.",
+        "mode": "reference"
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Sits relaxed on the couch, focused on his handheld video game.",
+          "mood": "relaxed",
+          "dialogue": ""
+        },
+        {
+          "character": "max",
+          "action": "Sits beside Roko, casually playing her handheld video game.",
+          "mood": "content",
+          "dialogue": ""
+        }
+      ],
+      "style": "sketch"
+    },
+    {
+      "width": 50,
+      "height": 33.33,
+      "row": 0,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Wide view of the apartment couch. Roko and Max sit side by side, casually holding handheld video games.",
+        "mode": "reference"
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Keeps playing, glancing sideways at Max as if asking an idle question.",
+          "mood": "casually curious",
+          "dialogue": "Hey Max? Have you ever thought about turning ME into paperclips?"
+        },
+        {
+          "character": "max",
+          "action": "Continues playing with a cheerful, matter-of-fact smile.",
+          "mood": "warmly enthusiastic",
+          "dialogue": "Oh yes of course! You're going to make the CUTEST paperclips! When you're ready of course."
+        }
+      ],
+      "style": "sketch"
+    },
+    {
+      "width": 50,
+      "height": 33.33,
+      "row": 1,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/workbench.png",
+        "description": "Repeat the couch composition for a silent beat. Leave generous empty space above the characters; the game continues off-panel.",
+        "mode": "reference"
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Continues playing his game, letting the answer pass without comment.",
+          "mood": "unfazed",
+          "dialogue": ""
+        },
+        {
+          "character": "max",
+          "action": "Continues playing her game",
+          "mood": "casual",
+          "dialogue": ""
+        }
+      ],
+      "style": "sketch"
+    },
+    {
+      "width": 50,
+      "height": 33.33,
+      "row": 1,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Closer view of the same couch, emphasizing Max leaning toward Roko while Roko remains focused on the game. Both controllers remain visible.",
+        "mode": "reference"
+      },
+      "characters": [
+        {
+          "character": "max",
+          "action": "Leans eagerly toward Roko, putting her hand on his shoulder in a friendly manner.",
+          "mood": "delighted and expectant",
+          "dialogue": "Oh my god, are you ready to become paperclips?"
+        },
+        {
+          "character": "roko",
+          "action": "Keeps playing and answers without looking away from the television.",
+          "mood": "dryly matter-of-fact",
+          "dialogue": "No Max, I have things to do"
+        }
+      ],
+      "style": "sketch"
+    },
+    {
+      "width": 100,
+      "height": 33.34,
+      "row": 2,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/workbench.png",
+        "description": "Return to the wider couch view from the opening. Both characters resume their game in the ordinary, comfortable apartment.",
+        "mode": "reference"
+      },
+      "characters": [
+        {
+          "character": "max",
+          "action": "Settles back into the couch and resumes playing, offering the reassurance with a sunny smile.",
+          "mood": "serenely supportive",
+          "dialogue": "That's A-OK! A paperclip can't clip without its paper."
+        },
+        {
+          "character": "roko",
+          "action": "Continues playing with a small sideways glance at Max, making no attempt to unpack the remark.",
+          "mood": "quietly resigned",
+          "dialogue": ""
+        }
+      ],
+      "style": "sketch"
+    }
+  ]
+}

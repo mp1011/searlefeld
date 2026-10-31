@@ -14,7 +14,12 @@ export interface PanelBackground {
   description: string;
 }
 
+/** 'sketch': shapes, sizes, positions and angles only, no fine detail. 'inked': the finished look. */
+export type PanelStyle = 'sketch' | 'inked';
+
 export interface Panel {
+  /** Chosen by the user before the first AI image step; asked for when absent. */
+  style?: PanelStyle;
   width: number;
   height: number;
   row: number;
@@ -86,6 +91,9 @@ function validateCharacter(c: unknown, path: string, errors: string[]): void {
 
 function validatePanel(p: unknown, path: string, errors: string[]): void {
   if (!isObject(p)) return void errors.push(`${path} must be an object`);
+  if (p.style !== undefined && p.style !== 'sketch' && p.style !== 'inked') {
+    errors.push(`${path}.style must be "sketch" or "inked"`);
+  }
   checkNumber(p, 'width', path, errors, 100, false);
   checkNumber(p, 'height', path, errors, 100, false);
   checkNumber(p, 'row', path, errors, undefined, true);

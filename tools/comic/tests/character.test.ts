@@ -10,7 +10,7 @@ import { characterFileName, characterPrompt, characterStage } from '../stages/ch
 
 const who = (character: string, action: string, mood: string): PanelCharacter => ({ character, action, mood, dialogue: 'SECRET LINE' });
 const panel = (characters: PanelCharacter[]): Panel => ({
-  ...panelsTemplate('x.md').panels[0], width: 50, height: 50, background: { mode: 'generate', description: 'room' }, characters,
+  ...panelsTemplate('x.md').panels[0], style: 'inked', width: 50, height: 50, background: { mode: 'generate', description: 'room' }, characters,
 });
 const sheet = (s: string) => `/refs/${s}`;
 

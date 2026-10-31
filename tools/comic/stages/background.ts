@@ -6,6 +6,7 @@ import {
   boxToHint, type CropHint, cropAndResize, cropBox, cropPrompt, imageSize, listReferenceImages, parseCropHint,
 } from './background_reference';
 import { reviewPanels, type PanelResult } from './review';
+import { enforceStyle, ensureStyle, restylePrompt, stylePrompt } from './style';
 import type { StageContext, StageHandler } from './index';
 
 export const BACKGROUND_STAGE = 4;
@@ -42,14 +43,16 @@ export function backgroundPrompt(panel: Panel, destination: string, reference?: 
   const { width, height } = panelPixelSize(panel);
   const size = `${width}x${height} pixels`;
   const description = panel.background.description.trim();
-  const save = `Store the result as a PNG in ${destination}.`;
+  const save = [stylePrompt(panel), `Store the result as a PNG in ${destination}.`].filter(Boolean).join(' ');
   return reference
     ? `Create a comic background image of size ${size}, using reference image ${reference}. Additional adjustments: ${description}. ${save}`
     : `Create a comic background image of size ${size}. ${description}. ${save}`;
 }
 
-export function tweakPrompt(imagePath: string): string {
-  return `Work with the user to adjust the image ${imagePath}. The user will specify what they want to change. Save the edited image over the same path.`;
+export function tweakPrompt(imagePath: string, panel?: Panel): string {
+  const style = panel && stylePrompt(panel);
+  return `Work with the user to adjust the image ${imagePath}. The user will specify what they want to change. Save the edited image over the same path.`
+    + (style ? ` The image must stay in this style: ${style}` : '');
 }
 
 /** References may be absolute, repo-relative, or relative to the shared reference images. */
@@ -113,6 +116,10 @@ export const backgroundStage: StageHandler = async (ctx) => {
         return { ok: false, message: (e as Error).message };
       }
     }
+    if (!panel.style) {
+      await ensureStyle(ctx, index);
+      panel = loadCurrent().panels[index];
+    }
     const plan = backgroundPlan(panel);
     if (plan === 'none') {
       return { ok: false, message: 'background needs a reference, a description, or both' };
@@ -139,11 +146,21 @@ export const backgroundStage: StageHandler = async (ctx) => {
         return { ok: false, message: `Codex exited ${result.exitCode} without writing ${destination}` };
       }
     }
-    return { ok: true, message: destination };
+    const failure = await applyStyle(panel, destination, plan !== 'description' && plan !== 'reference');
+    return failure ? { ok: false, message: failure } : { ok: true, message: destination };
+  };
+
+  /** Crops and copies keep the source's detail, so sketch panels redraw them; every sketch is then verified. */
+  const applyStyle = async (panel: Panel, destination: string, detailed: boolean): Promise<string | undefined> => {
+    if (detailed) {
+      const prompt = restylePrompt(panel, destination);
+      if (prompt) await ctx.codex.runNonInteractive(ctx.comicDir, prompt);
+    }
+    return enforceStyle(ctx, panel, destination);
   };
 
   const aiTweak = async (index: number) => {
-    await ctx.codex.runInteractive(ctx.comicDir, tweakPrompt(join(ctx.comicDir, backgroundFileName(index))));
+    await ctx.codex.runInteractive(ctx.comicDir, tweakPrompt(join(ctx.comicDir, backgroundFileName(index)), loadCurrent().panels[index]));
   };
 
   const isCrop = (index: number) => {
@@ -162,8 +179,10 @@ export const backgroundStage: StageHandler = async (ctx) => {
       const reference = resolveReference(repoRoot, panel.background.reference!.trim());
       const previous = lastCrop.get(index) ?? { left: 0, top: 0, width: 1 };
       try {
-        lastCrop.set(index, await cropReference(ctx, panel, reference, join(ctx.comicDir, backgroundFileName(index)), { previous, feedback }));
-        ctx.log('Crop updated.');
+        const destination = join(ctx.comicDir, backgroundFileName(index));
+        lastCrop.set(index, await cropReference(ctx, panel, reference, destination, { previous, feedback }));
+        const failure = await applyStyle(panel, destination, true);
+        ctx.log(failure ?? 'Crop updated.');
       } catch (e) {
         ctx.log((e as Error).message);
       }

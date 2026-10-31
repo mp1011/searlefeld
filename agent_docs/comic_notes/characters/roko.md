@@ -14,6 +14,8 @@ He'd be a villain in any other story, but instead he's presented as an anxious o
 ## Physical Appearance
 - Roko's design has subtle dragon influence
 - he has the form of a villain and the body language and posture of a burnt-out office employee
+- His two main crown horns rise from the top of his head and sweep backward toward the rear of his skull, away from his forehead, eyes and nose. Never curve their tips forward over his face. Direction is relative to his head, not the page: head turns, tilts and slouching must carry the horns with them. Use the turnaround's side view to resolve direction; retain the smaller lateral horns separately.
+- For every drawing prompt, explicitly state that the main horns sweep backward, away from his face. Before accepting the image, check the horn bases and tips against his face direction, including in rough sketches; correct forward-facing horns before saving the final image.
 
 ## Humor By Omission 
 - the torture is never the focus of the comedy. It's treated as a technical detail. It's not specifically avoided as much as just not important enough to the conversation to bring up.

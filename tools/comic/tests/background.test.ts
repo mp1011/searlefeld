@@ -14,6 +14,7 @@ const panel = (reference: string, description: string, width = 50, height = 50):
   ...panelsTemplate('x.md').panels[0],
   width,
   height,
+  style: 'inked',
   background: { mode: 'generate', reference, description },
 });
 

@@ -4,6 +4,7 @@ import { loadPanels, type Panel } from '../panels';
 import { backgroundFileName, panelPixelSize, tweakPrompt } from './background';
 import { characterDescription } from './character_references';
 import { reviewPanels, type PanelResult } from './review';
+import { enforceStyle, ensureStyle, stylePrompt } from './style';
 import type { StageContext, StageHandler } from './index';
 
 export const CHARACTER_STAGE = 5;
@@ -20,12 +21,13 @@ export function characterPrompt(
   const cast = panel.characters.filter((c) => c.character.trim());
   const lines = cast.map((c) => `- ${characterDescription(c, resolveSheet)}`).join('\n');
   return [
-    `Add the following characters to the comic background image ${background} (${width}x${height} pixels), keeping the background unchanged.`,
+    `Add the following characters to the comic background image ${background} (${width}x${height} pixels), ${panel.style === 'sketch' ? 'keeping the background layout unchanged' : 'keeping the background unchanged'}.`,
     "Use each listed reference sheet for the character's design.",
     lines,
     'Do not include any speech bubbles, dialogue, captions or other text in the image.',
+    stylePrompt(panel),
     `Store the result as a PNG in ${destination}.`,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 export const characterStage: StageHandler = async (ctx: StageContext) => {
@@ -50,11 +52,16 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       copyFileSync(background, destination);
       return { ok: true, message: destination };
     }
+    if (!panel.style) {
+      await ensureStyle(ctx, index);
+      panel = loadCurrent().panels[index];
+    }
     const result = await ctx.codex.runNonInteractive(ctx.comicDir, characterPrompt(panel, background, destination, sheetPath));
     if (!existsSync(destination)) {
       return { ok: false, message: `Codex exited ${result.exitCode} without writing ${destination}` };
     }
-    return { ok: true, message: destination };
+    const failure = await enforceStyle(ctx, panel, destination);
+    return failure ? { ok: false, message: failure } : { ok: true, message: destination };
   };
 
   const done = await reviewPanels(ctx, CHARACTER_STAGE, {
@@ -62,7 +69,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
     panelCount: loadCurrent().panels.length,
     generate,
     tweak: async (index) => {
-      await ctx.codex.runInteractive(ctx.comicDir, tweakPrompt(join(ctx.comicDir, characterFileName(index))));
+      await ctx.codex.runInteractive(ctx.comicDir, tweakPrompt(join(ctx.comicDir, characterFileName(index)), loadCurrent().panels[index]));
     },
     exists: (index) => existsSync(join(ctx.comicDir, characterFileName(index))),
   });
