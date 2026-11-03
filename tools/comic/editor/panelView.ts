@@ -1,0 +1,45 @@
+import type { Comic } from './app';
+import { escape } from './views';
+import { initialSelection, type Selection } from './panelEditor';
+import { comparisonView, fullComparisonView } from './comparison';
+
+const phases = ['Panel Review', 'Background Generation', 'Character Generation', 'Speech'];
+const hidden = (name: string, value: string | number) => `<input type="hidden" name="${name}" value="${escape(String(value))}">`;
+const field = (name: string, label: string, value: string | number, type = 'text') => `<label>${label}<input name="${name}" type="${type}" value="${escape(String(value))}"${type === 'number' ? ' step="any" required' : ''}></label>`;
+const area = (name: string, label: string, value: string) => `<label>${label}<textarea name="${name}">${escape(value)}</textarea></label>`;
+/** A running/reviewable panel job shown in place of the panel's phase content, keeping the Compare pane. */
+export interface JobOverride { panel: number; stage: number; html: string; image?: string }
+export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverride): string {
+  const panels = comic.panels!; const status = comic.status!;
+  const count = panels.panels.length;
+  const fallback = initialSelection(status, count);
+  const requested = { panel: Number(query.get('panel')), stage: Number(query.get('stage')) };
+  const highest = Math.min(6, Math.max(3, status.stage, fallback.stage));
+  const selected: Selection = job ? { panel: job.panel, stage: job.stage } : query.has('stage') && Number.isInteger(requested.stage) && requested.stage >= 3 && requested.stage <= highest && Number.isInteger(requested.panel) && requested.panel >= 1 && requested.panel <= count
+    ? requested : query.get('stage') === '7' ? { stage: 7, panel: 0 } : fallback;
+  const base = `/comics/${encodeURIComponent(comic.name)}`;
+  const url = (panel: number, stage: number) => `${base}?panel=${panel}&amp;stage=${stage}`;
+  const sidebar = `<aside class="panels" aria-label="Panels">${panels.panels.map((_, i) => `<a href="${url(i + 1, selected.stage === 7 ? 3 : selected.stage)}"${selected.panel === i + 1 ? ' aria-current="page"' : ''}>Panel ${i + 1}${comic.panelImages[i] ? `<img src="${escape(comic.panelImages[i]!)}" alt="Panel ${i + 1} preview">` : ''}${status.accepted?.['3']?.includes(i) ? '<small> Review accepted</small>' : ''}</a>`).join('')}<a href="${url(0, 7)}"${selected.stage === 7 ? ' aria-current="page"' : ''}>Full Comic</a></aside>`;
+  const bar = `<nav class="phases" aria-label="Phase">${phases.map((label, i) => i + 3 <= highest ? `<a href="${url(selected.panel || 1, i + 3)}"${selected.stage === i + 3 ? ' aria-current="step"' : ''}>${label}</a>` : `<span>${label}</span>`).join('')}</nav>`;
+  let content: string;
+  if (selected.stage === 7) {
+    const ready = panels.panels.every((_, i) => status.accepted?.['6']?.includes(i));
+    content = `<section><h2>Full Comic</h2>${comic.fullImage ? `<img src="${escape(comic.fullImage)}" alt="Full Comic">` : '<p>No assembled comic yet. Complete the panel stages first.</p>'}${status.completed.includes(7) ? '<p>Comic assembly complete.</p>' : ''}${ready ? `<form method="post" action="${base}/stitch"><button>${comic.fullImage ? 'Rebuild comic' : 'Assemble comic'}</button></form><p>Rebuild after revisiting and approving panel changes.</p>` : '<p>Complete and approve Speech for every panel to assemble the comic.</p>'}</section>`;
+  }
+  else {
+    const panel = panels.panels[selected.panel - 1];
+    const token = hidden('revision', comic.revision || '') + hidden('panel', selected.panel);
+    const form = `<form method="post" action="${base}/save">${token}${field('title', 'Comic title', panels.title)}<fieldset><legend>Dimensions and layout</legend><div class="numbers">${(['width', 'height', 'row', 'column'] as const).map(key => field(key, key === 'width' || key === 'height' ? `${key} (%)` : `${key} (0-based)`, panel[key], 'number')).join('')}</div></fieldset><fieldset><legend>Background</legend><label>Mode<select name="mode"><option value="generate"${panel.background.mode !== 'reference' ? ' selected' : ''}>Generate</option><option value="reference"${panel.background.mode === 'reference' ? ' selected' : ''}>Reference</option></select></label>${field('reference', 'Reference path', panel.background.reference || '')}${area('description', 'Background description', panel.background.description)}${area('foreground', 'Foreground objects', panel.background.foreground || '')}</fieldset>${hidden('characterCount', panel.characters.length)}${panel.characters.map((character, i) => `<fieldset><legend>Character ${i + 1}</legend>${field(`character.${i}.character`, 'Identity', character.character)}${area(`character.${i}.action`, 'Action and staging', character.action)}${field(`character.${i}.mood`, 'Mood', character.mood)}${area(`character.${i}.dialogue`, 'Dialogue', character.dialogue)}<button name="characterOp" value="remove:${i}">Save and remove this character</button></fieldset>`).join('')}<button name="characterOp" value="add">Save and add character</button><button>Save panel</button></form><form method="post" action="${base}/approve">${token}${hidden('stage', 3)}<p>Save changes before approving. Earlier edits keep later artwork and approvals.</p><button>Approve Panel ${selected.panel} description</button></form>`;
+    const description = `<div class="description"><p>${escape(panel.background.description)}</p>${panel.characters.map(c => `<p><strong>${escape(c.character)}</strong> ${escape(c.action)} [${escape(c.mood)}]<br>${escape(c.dialogue)}</p>`).join('')}</div>`;
+    const image = job?.image ?? comic.stageImages?.[selected.stage]?.[selected.panel - 1];
+    const background = `<form method="post" action="${base}/background">${token}<label>Extra instructions for the agent (optional)<textarea name="instructions" rows="2" placeholder="e.g. make the lamp warmer"></textarea></label><button>${image ? 'Regenerate' : 'Generate'} background</button></form><form method="post" action="${base}/approve">${token}${hidden('stage', 4)}<button${image && status.accepted?.['3']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} background</button></form>${status.accepted?.['4']?.includes(selected.panel - 1) ? '<p>Background approved.</p>' : ''}`;
+    const character = `<form method="post" action="${base}/character">${token}<label>Extra instructions for the agent (optional)<textarea name="instructions" rows="2" placeholder="e.g. make the lamp warmer"></textarea></label><button>${image ? 'Regenerate' : 'Generate'} character scene</button></form><form method="post" action="${base}/approve">${token}${hidden('stage', 5)}<button${image && status.accepted?.['4']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} character scene</button></form>${status.accepted?.['5']?.includes(selected.panel - 1) ? '<p>Character scene approved.</p>' : ''}`;
+    const speech = `<p>Dialogue comes from the saved panel form. <a href="${url(selected.panel, 3)}">Edit dialogue</a></p><form method="post" action="${base}/speech">${token}<label>Extra instructions for the agent (optional)<textarea name="instructions" rows="2" placeholder="e.g. make the lamp warmer"></textarea></label><button>${image ? 'Regenerate' : 'Generate'} speech</button></form><form method="post" action="${base}/approve">${token}${hidden('stage', 6)}<button${image && status.accepted?.['5']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} speech</button></form>${status.accepted?.['6']?.includes(selected.panel - 1) ? '<p>Speech approved.</p>' : ''}`;
+    const siblings = panels.panels.flatMap((_, i) => i + 1 === selected.panel ? [] : [{ id: `panel:${i + 1}`, label: `Panel ${i + 1} · ${phases[selected.stage - 3]}`, url: comic.stageImages?.[selected.stage]?.[i], message: `No artwork for panel ${i + 1} in this phase yet.` }]);
+    const compareOptions = [...(comic.comparisons?.[selected.panel - 1] || [{ id: 'background', label: 'Panel background' }]), ...(selected.stage >= 4 ? siblings : [])];
+    content = `<div class="split"><section><h2>Panel ${selected.panel} · ${phases[selected.stage - 3]}</h2>${job ? job.html : selected.stage === 3 ? description + form : `${selected.stage === 4 ? background : selected.stage === 5 ? character : speech}${image ? `<img src="${escape(image)}" alt="Current stage artwork">` : '<p>No artwork for this phase yet.</p>'}`}</section>${comparisonView(compareOptions, base, selected.panel, selected.stage, query)}</div>${query.get('full') === '1' ? fullComparisonView(compareOptions, base, selected.panel, selected.stage, query, image) : ''}`;
+  }
+  return `<p>Refresh or reopen to load changes saved on disk.</p><div class="editor">${sidebar}<div>${bar}${content}</div></div>`;
+}
+
+

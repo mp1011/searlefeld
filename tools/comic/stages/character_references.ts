@@ -9,11 +9,11 @@ export interface CharacterReference {
 
 /** Add a row to give a character a reference sheet; names are matched case-insensitively. */
 export const CHARACTER_REFERENCES: Record<string, CharacterReference> = {
-  roko: { sheet: 'character/roko-turnaround-v1.png', look: 'tallest of the cast, horned, habitual slouch' },
-  max: { sheet: 'character/max-turnaround-v1.png', look: 'mid-height, paperclip accessories' },
-  ailan: { sheet: 'character/ailan-turnaround-v1.png', look: 'shortest of the cast, human presentation with robotic details' },
+  roko: { sheet: 'character/roko/roko-turnaround-v1.png', look: 'tallest of the cast, horned, habitual slouch' },
+  max: { sheet: 'character/max/max-turnaround-v1.png', look: 'mid-height, paperclip accessories' },
+  ailan: { sheet: 'character/ailan/ailan-human-turnaround-v1.png', look: 'shortest of the cast, human presentation with robotic details' },
   'chinese room': {
-    sheet: 'character/chinese-room-dot-matrix-expressions-v1.png',
+    sheet: 'character/chinese_room/chinese-room-dot-matrix-expressions-v2.png',
     look: 'appears only as the wall monitor showing a dot-matrix face; no free-standing body',
   },
 };

@@ -6,6 +6,11 @@ import { characterFileName } from './character';
 import { KEY_COLOR_HEX, composite, keyAndComposite, transparentLike } from './layers';
 import { reviewPanels, type PanelResult } from './review';
 import type { StageContext, StageHandler } from './index';
+import { validateCharacterPrerequisites } from '../characterValidity';
+import { randomUUID } from 'node:crypto';
+import { inputDigests, type StagedTemp } from '../staged';
+import { validScene } from '../uiCharacter';
+import { fileDigest, writeFileAtomic } from '../fsutil';
 
 export const SPEECH_STAGE = 6;
 
@@ -42,6 +47,41 @@ export function speechPrompt(panel: Panel, guide: string, destination: string): 
 /** Codex prompt for tweaking the speech layer, which is keyed back to transparency afterwards. */
 export function speechTweakPrompt(layerPath: string): string {
   return `${tweakPrompt(layerPath)} The image contains only speech bubbles on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, and keep that colour out of the bubbles and text.`;
+}
+
+/** Browser operation: preserve published output and approvals until generation succeeds. */
+export async function generatePanelSpeech(ctx: StageContext, index: number): Promise<void> {
+  const staged = await stagePanelSpeech(ctx, index);
+  try {
+    for (const f of staged.files) writeFileAtomic(join(ctx.comicDir, f.name), readFileSync(f.temp));
+  } finally { for (const f of staged.files) rmSync(f.temp, { force: true }); }
+}
+
+/** Produce step: builds the speech layer and composite without publishing them. */
+export async function stagePanelSpeech(ctx: StageContext, index: number): Promise<StagedTemp> {
+  await validateCharacterPrerequisites(ctx.comicDir, ctx.status);
+  const panelsPath = join(ctx.comicDir, 'panels.json');
+  const text = readFileSync(panelsPath, 'utf8');
+  const panel = loadPanels(text).panels[index];
+  if (!panel || panel.style === 'sketch') throw new Error('UI speech generation requires a non-sketch panel.');
+  const source = join(ctx.comicDir, characterFileName(index));
+  const digest = fileDigest(source);
+  const inputs = inputDigests(ctx.comicDir, ['panels.json', characterFileName(index)]);
+  const layer = join(ctx.comicDir, `${randomUUID()}.speech.png`);
+  const out = join(ctx.comicDir, `${randomUUID()}.speech-composite.png`);
+  try {
+    if (dialogueLines(panel).length) {
+      const result = await ctx.codex.runNonInteractive(ctx.comicDir, speechPrompt(panel, source, layer));
+      if (result.exitCode !== 0) throw new Error(`Speech generation failed (exit ${result.exitCode}): ${result.output}`);
+      if (!existsSync(layer)) throw new Error('Speech generation did not write a speech layer.');
+      await keyAndComposite(layer, source, out);
+    } else {
+      writeFileSync(layer, await transparentLike(readFileSync(source)));
+      await composite(layer, source, out);
+    }
+    if (readFileSync(panelsPath, 'utf8') !== text || fileDigest(source) !== digest || !validScene(ctx.comicDir, index)) throw new Error('Speech inputs changed during generation. Retry.');
+    return { files: [{ name: speechLayerFileName(index), temp: layer }, { name: speechFileName(index), temp: out }], inputs };
+  } catch (error) { rmSync(layer, { force: true }); rmSync(out, { force: true }); throw error; }
 }
 
 export const speechStage: StageHandler = async (ctx: StageContext) => {

@@ -1,14 +1,16 @@
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { loadPanels, type Panel } from '../panels';
 import { chooseOption } from '../menu';
 import {
-  boxToHint, type CropHint, cropAndResize, cropBox, cropPrompt, imageSize, listReferenceImages, parseCropHint,
+  boxToHint, type CropBox, type CropHint, cropAndResize, cropBox, cropPrompt, imageSize, listReferenceImages, parseCropHint,
 } from './background_reference';
 import { reviewPanels, type PanelResult } from './review';
 import { offerPanelSketch } from './sketch';
 import { enforceStyle,ensureStyle, restylePrompt, stylePrompt } from './style';
 import type { StageContext, StageHandler } from './index';
+import { inputDigests, type StagedTemp } from '../staged';
 
 export const BACKGROUND_STAGE = 4;
 
@@ -17,6 +19,35 @@ export const COMIC_WIDTH = 800;
 export const COMIC_HEIGHT = 800;
 /** Pixels of empty space between adjacent panels (and twice the outer border) in the stitched comic. */
 export const GUTTER = 8;
+
+/** Saved-panel generation without terminal review or approval; publishes immediately. */
+export async function generatePanelBackground(ctx: StageContext, index: number): Promise<void> {
+  const staged = await stagePanelBackground(ctx, index);
+  try { renameSync(staged.files[0].temp, join(ctx.comicDir, staged.files[0].name)); } finally { rmSync(staged.files[0].temp, { force: true }); }
+}
+
+/** Produce step: renders and validates a background without publishing it. */
+export async function stagePanelBackground(ctx: StageContext, index: number, onCrop?: CropReport): Promise<StagedTemp> {
+  const panelsPath = join(ctx.comicDir, 'panels.json');
+  const panel = loadPanels(readFileSync(panelsPath, 'utf8')).panels[index];
+  if (!panel) throw new Error('Invalid panel number');
+  if (panel.style === 'sketch') throw new Error('Sketch generation is only supported in the CLI.');
+  const plan = backgroundPlan(panel);
+  if (plan === 'none') throw new Error('Background needs a reference or description.');
+  const reference = panel.background.reference?.trim()
+    ? resolveReference(dirname(dirname(ctx.comicDir)), panel.background.reference.trim()) : undefined;
+  if (reference && !existsSync(reference)) throw new Error(`Reference image not found: ${reference}`);
+  const destination = join(ctx.comicDir, `${randomUUID()}_background.png`);
+  const inputs = inputDigests(ctx.comicDir, ['panels.json']);
+  try {
+    await renderBackground(ctx, panel, destination, reference, onCrop);
+    await imageSize(destination);
+    return { files: [{ name: backgroundFileName(index), temp: destination }], inputs };
+  } catch (error) { rmSync(destination, { force: true }); throw error; }
+}
+
+/** Reports the window cut from the source image, in source pixels. */
+export type CropReport = (info: { source: { width: number; height: number }; box: CropBox }) => void;
 
 export type BackgroundPlan = 'copy' | 'reference' | 'description' | 'crop' | 'none';
 
@@ -66,6 +97,17 @@ export function resolveReference(repoRoot: string, reference: string): string {
   return candidates.find(existsSync) ?? candidates[0];
 }
 
+/** Shared rendering operation; callers own review, style checks and publication. */
+async function renderBackground(ctx: StageContext, panel: Panel, destination: string, reference?: string, onCrop?: CropReport): Promise<CropHint | undefined> {
+  const plan = backgroundPlan(panel);
+  if (plan === 'crop') return cropReference(ctx, panel, reference!, destination, undefined, onCrop);
+  if (plan === 'copy') copyFileSync(reference!, destination);
+  else {
+    const result = await ctx.codex.runNonInteractive(ctx.comicDir, backgroundPrompt(panel, destination, reference));
+    if (result.exitCode !== 0 || !existsSync(destination)) throw new Error(`Codex exited ${result.exitCode} while generating background: ${result.output.slice(-2000)}`);
+  }
+}
+
 /**
  * Crops the reference to the panel; Codex only picks the window from the description (and any
  * user feedback on the previous crop), the tool does the cutting. Returns the window used.
@@ -73,6 +115,7 @@ export function resolveReference(repoRoot: string, reference: string): string {
 async function cropReference(
   ctx: StageContext, panel: Panel, reference: string, destination: string,
   revision?: { previous: CropHint; feedback: string },
+  onCrop?: CropReport,
 ): Promise<CropHint> {
   const source = await imageSize(reference);
   const target = panelPixelSize(panel);
@@ -80,11 +123,13 @@ async function cropReference(
   let hint: CropHint | undefined;
   if (description || revision) {
     const result = await ctx.codex.runNonInteractive(ctx.comicDir, cropPrompt(reference, source, target, description, revision));
+    if (result.exitCode !== 0) throw new Error(`Codex crop selection failed (exit ${result.exitCode})`);
     hint = parseCropHint(result.output);
     if (!hint) throw new Error(`Codex gave no crop window (exit ${result.exitCode}); see logs/ for its reply`);
   }
   const box = cropBox(source, target, hint);
   await cropAndResize(reference, box, target, destination);
+  onCrop?.({ source, box });
   return boxToHint(box, source);
 }
 
@@ -143,19 +188,11 @@ export const backgroundStage: StageHandler = async (ctx) => {
       return { ok: false, message: `reference image not found: ${reference}` };
     }
     rmSync(destination, { force: true });
-    if (plan === 'crop') {
-      try {
-        lastCrop.set(index, await cropReference(ctx, panel, reference!, destination));
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-    } else if (plan === 'copy') {
-      copyFileSync(reference!, destination);
-    } else {
-      const result = await ctx.codex.runNonInteractive(ctx.comicDir, backgroundPrompt(panel, destination, reference));
-      if (!existsSync(destination)) {
-        return { ok: false, message: `Codex exited ${result.exitCode} without writing ${destination}` };
-      }
+    try {
+      const crop = await renderBackground(ctx, panel, destination, reference);
+      if (crop) lastCrop.set(index, crop);
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
     }
     const failure = await applyStyle(panel, destination, plan !== 'description' && plan !== 'reference');
     return failure ? { ok: false, message: failure } : { ok: true, message: destination };
@@ -253,3 +290,4 @@ export const backgroundStage: StageHandler = async (ctx) => {
     completed: [...new Set([...ctx.status.completed, BACKGROUND_STAGE])],
   };
 };
+

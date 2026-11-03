@@ -19,7 +19,7 @@ const sheet = (s: string) => `/refs/${s}`;
 describe('characterPrompt', () => {
   it('names background, characters, actions, moods, sheets, no-speech rule and destination, without dialogue', () => {
     const p = characterPrompt(panel([who('Roko', 'slouches', 'bored'), who('Max', 'waves', 'cheery')]), '/d/00_background.png', '/d/00_background_and_character.png', sheet);
-    for (const s of ['/d/00_background.png', 'slouches', 'bored', 'waves', 'cheery', '/refs/character/roko-turnaround-v1.png', '/refs/character/max-turnaround-v1.png', 'Do not include any speech', '#FF00FF', 'flat', '/d/00_background_and_character.png']) {
+    for (const s of ['/d/00_background.png', 'slouches', 'bored', 'waves', 'cheery', '/refs/character/roko/roko-turnaround-v1.png', '/refs/character/max/max-turnaround-v1.png', 'Do not include any speech', '#FF00FF', 'flat', '/d/00_background_and_character.png']) {
       expect(p).toContain(s);
     }
     expect(p).not.toContain('SECRET LINE');

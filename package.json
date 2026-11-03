@@ -4,6 +4,8 @@
   "description": "Root-level tooling: the comic generation CLI (tools/comic) and dev dependencies for scripts/work_dot_bat/typescript checks.",
   "scripts": {
     "comic": "tsx tools/comic/cli.ts",
+    "comic:editor": "tsx tools/comic/editor/server.ts",
+    "comic:editor:check": "tsc -p tools/comic/editor/tsconfig.json",
     "test": "vitest run"
   },
   "devDependencies": {
@@ -14,3 +16,4 @@
     "vitest": "^5.0.5"
   }
 }
+

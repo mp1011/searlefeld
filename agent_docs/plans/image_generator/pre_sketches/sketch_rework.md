@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/image_generator/pre_sketches/plan.md
 ---
 

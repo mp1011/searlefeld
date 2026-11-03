@@ -1,5 +1,5 @@
 ---
-status: In Progress
+status: Cancelled
 ---
 
 # GOAL
@@ -14,3 +14,6 @@ Rather than distinct command lines for starting or editting a comic, there shoul
 4. Start New Comic
 
 Choosing "Modify Finished Comic" will bring up a menu asking the user to choose which comic to edit. It will then launch an interactive agent session asking the user what they wish to change, giving the agent the path to the comic folder for context.
+
+# CANCELLED
+Justification: we're not using the cli anymore

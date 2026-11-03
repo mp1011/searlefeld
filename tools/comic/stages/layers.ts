@@ -75,3 +75,17 @@ export async function composite(
   if (maskPath && existsSync(maskPath)) result = await applyForegroundMask(result, background, readFileSync(maskPath));
   writeFileSync(compositePath, result);
 }
+
+/** Decodes a PNG without resizing, orientation correction, profile transform, palette expansion or bit-depth reduction. */
+export async function decodeStrict(bytes: Buffer) {
+  const m = await sharp(bytes).metadata();
+  if (m.format !== 'png' || m.space !== 'srgb' || m.depth !== 'uchar' ||
+      ![3, 4].includes(m.channels as number) || m.isPalette || m.icc ||
+      (m.bitsPerSample !== undefined && m.bitsPerSample !== 8) ||
+      (m.pages ?? 1) !== 1 || (m.orientation ?? 1) !== 1) {
+    throw new Error('Only single-frame, unrotated, unprofiled 8-bit RGB/RGBA PNG inputs are supported');
+  }
+  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  if (info.channels !== 4) throw new Error('Unsupported decoded pixel representation');
+  return { data, width: info.width, height: info.height };
+}

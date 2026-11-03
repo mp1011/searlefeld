@@ -1,0 +1,264 @@
+# Local Image Creator browser
+
+Run `npm run comic:editor` from the repository root, then open
+<http://127.0.0.1:4310>. Stop with Ctrl+C. Set `COMIC_EDITOR_PORT` to choose
+another port. The user starts and manages this server; agents must not start it.
+
+This editor is separate from the public Astro website. Choose **Start New Comic**,
+then an unused situation to scaffold a comic and generate initial descriptions
+through backend `codex exec`. The progress page checks every two seconds and
+redirects to Panel Review on success. Panel Review provides editable title,
+dimensions/layout, background and character fields. Save before approving.
+Restart an already running editor after code changes.
+
+`tools/comic/editor/server.ts` binds only to IPv4 loopback. `app.ts` exposes a
+synchronous request router for deterministic route tests without a listening
+server. `views.ts` renders escaped HTML with ordinary navigation links, so no
+browser build or client JavaScript is needed. Run `npm run comic:editor:check`
+and `npx vitest run tools/comic/tests/editor.test.ts` to validate this entry point.
+
+The catalog reads `comic_src`, reusing the scaffold root constant, panels schema,
+status reader and stage artifact naming helpers. It shows finished/in-progress
+state, the most recently modified existing artwork (full strip or panel stage),
+and a placeholder for comics without artwork. A malformed comic displays its
+own diagnostic without suppressing other cards. Opening a comic reads the files
+again. The editor has a vertical panel list, Full Comic tile and phase navigation.
+Panel Review shows descriptions and forms, including character entry addition
+and removal; panel count/order and sketch style have no controls. Later phases
+show existing stage artwork or an empty state; generation/comparison controls
+are implemented by their respective subtasks. Refresh after external edits.
+
+Image requests use `/assets/comics/…` and `/assets/references/…`. The roots are
+`comic_src` and `agent_docs/comic_notes/reference_images`. Routes reject parent
+segments, encoded separators, drive paths, non-image extensions and canonical
+paths escaping through symlinks/junctions. Metadata also stays within its comic
+folder. Image responses disable caching so external image replacements appear
+on refresh. The server serves no arbitrary repo files. Creation and retry use
+POST forms, same-origin checks and redirects; GET/HEAD only observe state.
+
+`editor/jobs.ts` exposes persisted job identity, kind, comic, source, state and
+error for later generation actions. Each comic stores `editor-job.json` using
+atomic writes. Within the single local editor process, synchronous creation
+reserves the situation and a generation lock rejects conflicting actions.
+Duplicate submissions return the existing job. Failed jobs retain the folder;
+use Start New Comic to find their retry links. Refresh and server restart never
+launch jobs. Interrupted jobs become failed with an explicit retry action after
+restart. This lock does not coordinate separate CLI or interactive Codex edits;
+avoid changing the same comic while generation is running.
+
+`panelEditor.ts` validates form saves with `loadPanels`, `validateLayout` and
+`validateReferences`. Reference paths must resolve under the existing reference
+root. Saves merge editable fields into freshly read data, preserving source,
+style, unknown fields and other panels. A SHA-256 revision token rejects stale
+forms with HTTP 409; invalid fields return HTTP 422. Writes use a unique temporary
+file and rename, checking the revision again immediately before replacement.
+This is optimistic conflict detection, not an interprocess lock for arbitrary
+external writers. Error pages keep the last valid files and offer reopening;
+Back recovers the submitted form in the browser.
+
+Panel Review acceptance uses `status.json.accepted['3']` with zero-based indexes.
+The browser uses one-based panel numbers. Approval persists `editorSelection`
+for resuming the next panel/phase; explicit query selection is independent and
+GET never changes approvals. Reapproving an earlier phase walks its subsequent
+panels, even when downstream approvals exist. Completing review adds stage 3
+to `completed` without lowering later progress or removing downstream files.
+Earlier-phase links remain accessible. Image-stage approval is reserved for the
+generation subtasks, so description approval cannot fabricate image acceptance.
+
+Discovery compares normalized `panels.json.source` paths, including Windows
+separators. Scaffolding, prompts, validation and three repair attempts reuse CLI
+helpers. Nonzero Codex exits fail the job. Success writes stage 3 (Panel Review)
+without recording review approval. `editor/actions.ts` makes selection, status,
+retry and redirects testable without a listening server.
+
+Manual review with the user-managed server: confirm the catalog contains current
+comic titles and previews, open a card, return via All comics, and refresh after
+an external edit. Automated tests exercise these rendered routes with isolated
+finished, unfinished, image-free and malformed fixtures; no model calls or
+long-running server are needed. No separate heavy suite is configured.
+
+Panel form coverage: `npx vitest run tools/comic/tests/editorPanels.test.ts`.
+Tests submit the rendered form fields to the action router, reopen the comic,
+inspect files, and verify conflict/validation handling and approval navigation.
+Manual review: restart the user-managed editor, open a comic, edit/save a panel,
+refresh, approve panels through the Background transition, revisit Panel Review,
+and verify later artwork remains. Open Full Comic before assembly to see its
+pending state. Do not approve real work merely to test navigation.
+
+## Background generation
+
+`POST /comics/:name/background` starts a persisted `background` job with a
+one-based panel number. Duplicate submissions during that job return its identity;
+refresh only observes it. Running jobs redirect the comic to a progress page, so
+save, approval and regeneration controls are unavailable until the job settles.
+Failed jobs expose retry; restarting the editor marks interrupted jobs failed.
+The existing single-process generation lock also serializes background jobs.
+
+The per-panel operation in `stages/background.ts` reads saved panels each time,
+uses the shared rendering helper, prompt, reference resolver and panel sizing,
+and publishes a validated temporary PNG over the current background. Failures
+keep the previous background. Reference-only mode crops/resizes mechanically;
+when a description requests a crop window it uses the existing non-interactive
+crop-selection prompt, never an image-generation prompt. Legacy copy mode copies
+exact bytes. Sketch generation remains a CLI workflow outside the browser MVP.
+The editor restricts references to the canonical reference root.
+
+Stage 4 approval requires the panel description's approval and an existing
+background. Generation never writes approval. Reapproval walks panels in the
+same order as Panel Review. Neither regeneration nor approval removes downstream
+images or acceptance. Stage image URLs include modification-time versions and
+the HTTP server sends no-store responses after replacement.
+
+Manual review: restart the user-managed editor to load code changes, approve a
+panel description, generate its background, inspect it, explicitly approve it,
+and check the next-panel/next-stage transition. Regenerate and refresh; later
+artifacts and approvals should remain. No agent should start a server or approve
+real artwork for testing.
+
+## Character scene generation
+
+`POST /comics/:name/character` uses the shared persisted job, retry, locking and
+approval flow. It reads saved panel settings, reuses `characterPrompt`, reference
+mapping and panel sizing, and invokes only non-interactive Codex. Known cast
+references must exist under the reference root. Sketch panels remain outside MVP.
+The generated PNG must decode and match both background and panel dimensions.
+Inputs are checked again before publishing `00_background_and_character.png`.
+No-character panels copy the background exactly without model calls. Failure keeps
+the previous composite. Generation never adds stage 5 acceptance; browser approval
+requires background acceptance and a matching UI provenance digest.
+
+`00_ui_character.json` records `ui-full-scene` provenance and the published digest.
+It is provenance only and grants no approval. UI speech/stitch operations call
+`validateCharacterPrerequisites`; this requires stage 5 acceptance and matching
+provenance, and throws a readable error without invalidation. Existing earlier edits and downstream artifacts
+and approvals are retained intentionally; users decide which phases to revisit.
+
+Manual review with the user-managed server: restart the editor, open Character
+Generation after approving a background, generate and inspect the scene, approve,
+and observe the next panel or Speech transition. Regenerate and refresh to check
+image replacement. Try a panel with no characters. Confirm later artwork remains.
+Automated route/job tests cover these actions with fake Codex and real PNGs; no
+live model generation or agent-started server is needed.
+
+## Speech generation
+
+`POST /comics/:name/speech` runs `generatePanelSpeech` from `stages/speech.ts`
+through the shared persisted jobs, retry and lock mechanism. It loads saved dialogue
+in character-array order and reuses the CLI prompt, artifact names and magenta-key
+compositor. Silent panels create a transparent speech layer without Codex. Temporary
+outputs keep the previous speech image intact on model/compositing failure; changed
+panel data or character artwork rejects publication. No interactive prompts run.
+
+Prerequisite validation requires approved, matching UI
+character scenes and invalidates nothing. Speech approval requires
+the selected character scene and a generated speech composite. Generation does not
+approve; regeneration preserves later artwork and existing approvals by design.
+The final Speech approval persists selection of Full Comic (`stage=7, panel=0`).
+Task 8 owns assembly initiation and rebuild controls at that destination.
+
+Manual review: restart the user-managed editor, open Speech, follow Edit dialogue
+to save any changes, return and generate, inspect the complete panel, regenerate,
+then approve. Check the next Speech panel and final Full Comic transition. Check a
+silent panel and a failed job/retry. Automated tests exercise the same rendered
+routes with fake Codex and decoded real PNGs; no live generation is needed.
+
+## Reference comparison
+
+The Compare pane has a read-only GET picker and previous/next links. Its `compare`
+query parameter is independent of `panel` and `stage`; changing panels resets an
+unavailable comparison to the panel background. Comparison browsing never saves
+panels, changes approval, or advances the selected phase.
+
+`editor/comparison.ts` uses `resolveReference` for the saved background reference
+and `characterReference` for each current cast member. Location browsing includes
+image files directly in the current location folder, matching the existing
+location-based background selection convention. It does not browse other locations,
+follow directory links, or create references. Character sheets use the established
+mapping exactly; stale mappings show a repair message rather than guessing a sheet.
+All reference URLs pass canonical root confinement and image-extension checks.
+Missing background, missing sheets, unmapped cast and empty location/cast states
+keep the main editor usable. Image loading and load-failure messages appear in the
+comparison pane; replacements are versioned by file modification time.
+
+Other panels of the same comic are also offered (`panel:N`, labelled "Panel N · phase") from the Background phase on.
+`panelView.ts` appends them using the selected phase's stage images; panels without artwork show a message. The full-size
+Side by Side / Flip modal works unchanged. The standalone `/references` page compares any two reference images.
+
+Validation: `npx vitest run tools/comic/tests/editorComparison.test.ts` covers
+fixture location/cast changes, reference bytes, confinement, selection fallback,
+and unchanged panels/status. For manual review, restart the user-managed editor,
+open a panel, select location and character comparisons, use Previous/Next, switch
+panels, and confirm the phase remains selected. Missing sheets should offer a
+repair message while generation controls remain available.
+
+## Full comic assembly
+
+Final Speech approval starts a persisted `stitch` job automatically. The Full Comic
+view remains accessible before completion and offers Assemble/Rebuild once all
+Speech panels are approved. `POST /comics/:name/stitch` explicitly rebuilds after
+revisits. GET requests only observe jobs; they never start assembly. Progress,
+errors, retry, deduplication and interrupted-job recovery use the shared job system.
+
+Assembly validates approved UI character scenes, requires Speech acceptance for
+every panel, and calls the existing `stitchComic` (800×800, established gutters and
+layout). Sketch colorization and CLI final-touch prompts are excluded. The atomic
+stitch writer preserves an existing comic on missing/invalid panel image failures.
+Only successful stitching persists stage 8 and completed stage 7. Image URLs include
+modification time so rebuilt output refreshes. Rebuild failures preserve previous
+completion/approvals and artwork. Retry reads current disk inputs.
+
+Coverage: `npx vitest run tools/comic/tests/editorStitch.test.ts` decodes output
+pixels, checks dimensions/placement, reopens completion, exercises missing-input
+preservation/retry, and walks Panel Review → Background → Characters → Speech →
+Full Comic through rendered routes with stubbed Codex and real PNGs.
+Manual review: restart the user-managed server, finish Speech on a disposable comic,
+observe assembly progress and the strip, revisit/reapprove panels and click Rebuild.
+
+## Candidate review (Accept / Reject)
+
+Background, character and speech jobs no longer publish on success. The stage
+exposes a produce step (`stagePanelBackground`, `stageCharacterScene`,
+`stagePanelSpeech`) returning validated temp files plus digests of the inputs
+(`panels.json`, the background or character scene). `EditorJobs` moves those files
+into `<comic>/.candidates/<kind>-<panel>/` under their final names, records them in
+`editor-job.json` (`candidate`) and sets state `awaiting_review`; the artifacts are
+untouched and the generation lock stays held (also after an editor restart).
+
+The job page then shows the candidate through the confined `/assets/comics/...` route
+with Accept and Reject POST forms. `POST /jobs/:id/accept` re-checks the input digests
+(a changed `panels.json` or source yields a readable 409 and nothing is published; the
+job stays reviewable), renames the files into place, writes the character provenance
+record for scenes, removes the candidate and settles the job `succeeded` with
+`resolution: 'accepted'`. `POST /jobs/:id/reject` deletes the candidate and settles with
+`resolution: 'rejected'`. Both redirect to the editor and are idempotent. Neither
+touches `status.json` approvals. Mechanical (cropped/copied) results use the same
+review. The CLI wrappers (`generatePanelBackground`, `generatePanelSpeech`,
+`generateCharacterScene`) still publish immediately by calling the same produce step.
+
+### Tweak
+The review page has a `<details>` Tweak form (`POST /jobs/:id/tweak`, field `request`).
+`EditorJobs.tweak` rejects empty text, sets `tweaking` (job stays `awaiting_review`, so the
+lock holds) and runs one non-interactive agent call (`editor/tweak.ts` `candidateTweakPrompt`:
+original prompt, candidate path, user text as a quoted JSON string under `TWEAK REQUEST:`).
+The agent writes a working copy; only if it decodes with the candidate's exact dimensions is
+it renamed over the candidate and `tweaks` incremented. On failure the candidate is untouched,
+`error`/`lastTweak` are kept and the page offers Retry tweak, Accept, Reject. Accept/Reject
+are refused while a tweak runs; a restart clears `tweaking` with an error. Mechanical
+candidates are tweakable too (no original prompt is included).
+
+Crop jobs record `job.crop` (reference path, source size, window in source pixels). The review page prints
+"Crop: WxH px at (x, y) of the SWxSH original" and a "Show original with crop region" toggle (a `<details>`, no
+client JS) that displays the reference with the window outlined in yellow.
+
+### Job review inside the editor
+Background, character and speech jobs no longer use a standalone page. `GET /jobs/:id` renders the normal comic editor
+(sidebar, phase bar, Compare pane) for the job's panel and stage, with `jobPanelSection` (`progressView.ts`) in place of the
+phase content: spinner/prompts while running, Retry on failure, and the candidate with Accept/Reject/Tweak when held. The
+Compare pane and the full-size modal work on the candidate (`JobOverride.image`). Redirects from `/comics/:name` to a pending
+panel job keep the query string (`compare`, `full`), so comparison links survive. Panels and stitch jobs, and comics that fail
+to load, still use the standalone `progressView` page. Accept/Reject redirect to the editor as before.
+
+### Extra instructions on generate
+Background, character and speech generate/Regenerate forms have an optional "Extra instructions" textarea (`instructions`,
+trimmed, max 2000 chars, stored on the job). Every agent prompt of that job gets it appended as a quoted JSON string under
+`ADDITIONAL USER INSTRUCTIONS`, and the recorded prompt shows it. Mechanical (crop/copy) results ignore it.

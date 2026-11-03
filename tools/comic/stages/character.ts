@@ -50,6 +50,25 @@ export function characterPrompt(
   ].filter(Boolean).join('\n');
 }
 
+/** Browser prompt: a complete scene (background plus characters), published as-is rather than keyed. */
+export function characterScenePrompt(
+  panel: Panel, background: string, destination: string, resolveSheet: (sheet: string) => string, current?: string,
+): string {
+  const { width, height } = panelPixelSize(panel);
+  const cast = panel.characters.filter((c) => c.character.trim());
+  const lines = cast.map((c) => `- ${characterDescription(c, resolveSheet)}`).join('\n');
+  return [
+    `Create a full scene containing the following characters, at the positions and scale they belong in the comic background image ${background}, as a ${width}x${height} pixel image (the same size as that background).`,
+    'Retain the scene background, held objects and contact shadows.',
+    "Use each listed reference sheet for the character's design.",
+    lines,
+    'Do not include any speech bubbles, dialogue, captions or other text in the image.',
+    current ? `A previous version of this scene exists at ${current}. Use it as context for the composition, but do not modify it; write the new image to the destination below.` : '',
+    stylePrompt(panel),
+    `Store the result as a PNG in ${destination}.`,
+  ].filter(Boolean).join('\n');
+}
+
 /** Codex prompt for tweaking the character layer, which is keyed back to transparency afterwards. */
 export function characterTweakPrompt(layerPath: string, panel?: Panel): string {
   return `${tweakPrompt(layerPath, panel)} The image contains only the characters on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, with no other background, and keep that colour out of the characters.`;

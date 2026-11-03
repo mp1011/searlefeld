@@ -1,8 +1,16 @@
 ---
-status: In Progress
+status: Cancelled
+plan_order:
+  - plans/image_generator/pixel_preservation/01_mask_review.md
+  - plans/image_generator/pixel_preservation/02_bounded_composite.md
+  - plans/image_generator/pixel_preservation/03_stage_integration.md
 ---
 
 # Pixel preservation through reviewed cutout masks
+
+## Cancellation
+
+Cancelled in favour of the browser editor (`plans/image_generator/image_gen_ui/`). The mask proposal/review CLI, bounded compositor, composite review, source/mask approval records, `comic:mask-review` script and their tests and docs were removed. Retained because the editor uses them: `fileDigest` (`fsutil.ts`), `decodeStrict` (`stages/layers.ts`), `staged.ts`, `uiCharacter.ts` and UI-only `characterValidity.ts`. CLI stage 5 is back to its keyed-layer behaviour. The requirements below are historical.
 
 ## Goal
 
@@ -14,10 +22,28 @@ Image generation can change background pixels even when prompted to preserve the
 
 The existing Image Creator documentation describes character layers, foreground occlusion layers, and script compositing. Before implementation, inspect the current stage 5 behavior and reconcile this workflow with those layers and existing review/invalidation behavior. Preserve foreground occlusion support and downstream speech/stitching compatibility.
 
-This plan records the agreed workflow only. Coding has not been authorized in this discussion.
+The user authorized coding after reviewing this workflow. Repository workflow routing classifies the full change as large; implementation is split into the ordered subtasks below.
+
+## Execution Order
+
+1. [Propose and critique a mask](01_mask_review.md): deliver reviewable mask artifacts and an explicit approval loop for existing background/source images.
+2. [Composite within the approved boundary](02_bounded_composite.md): deliver a cutout, composite preview, and exact preservation report from approved inputs.
+3. [Integrate character-stage generation and resume](03_stage_integration.md): connect generation, reviews, foreground occlusion, invalidation, and downstream stages.
+
+Each subtask includes its own behavioral tests. Implement in this order; do not mark the parent Ready for Review until all requirements are exercised together.
+
+## Research
+
+- `tools/comic/stages/character.ts` currently requests characters on magenta, generates an optional foreground mask, and calls `keyAndComposite`. It does not retain a full scene source or ask for a character-region mask.
+- `tools/comic/stages/layers.ts` keys pixels in place and resizes layers and foreground masks when compositing. The new bounded path must reject incompatible dimensions rather than inherit those resizing semantics. Speech can retain its existing layer path.
+- `tools/comic/stages/review.ts` provides per-panel composite acceptance and interactive tweak actions. Accepted panels are skipped on resume; approval validation must happen before that skip for this workflow.
+- `tools/comic/revisit.ts` enumerates stage-owned artifacts for deletion. Add the new artifacts and ensure downstream composites and acceptances cannot remain stale.
+- `tools/comic/codex.ts` exposes non-interactive and interactive Codex sessions, suitable for proposal and natural-language critique respectively. Image interpretation may produce mask data, but extraction and previews must be mechanical.
+- Existing focused regression suites include `character.test.ts`, `revisit.test.ts`, `speech.test.ts`, and `stitch.test.ts` under `tools/comic/tests/`.
 
 ## Requirements
 
+0. Show the generated character-containing source for explicit user approval before creating any mask, including foreground segmentation. Offer source tweaks, regeneration and quit/resume. Persist approval bound to the exact source, background and scene settings; source changes require renewed source approval before another mask is created. Existing mask approval cannot substitute for source approval.
 1. Keep the approved background and generated character-containing source as separate, unchanged artifacts.
 2. Automatically propose a mask covering characters, held objects, contact shadows, and necessary immediate surroundings. Exclude unrelated background changes. Multiple disconnected regions are allowed.
 3. Present a translucent colored mask overlay with a clear boundary on the character-containing source. Make the original background and source available for comparison.

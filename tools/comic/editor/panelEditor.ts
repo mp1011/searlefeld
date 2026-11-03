@@ -1,0 +1,113 @@
+import { speechFileName } from '../stages/speech';
+import { validScene } from '../uiCharacter';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { loadPanels, validateLayout, validateReferences, type Panels } from '../panels';
+import { backgroundFileName, resolveReference } from '../stages/background';
+import { readStatus, writeStatus, type Status } from '../status';
+import { confined } from './app';
+
+export interface Selection { stage: number; panel: number }
+export function initialSelection(status: Status, count: number): Selection {
+  const saved = status.editorSelection;
+  if (saved && saved.stage >= 3 && saved.stage <= 7 && (saved.stage === 7 ? saved.panel === 0 : saved.panel >= 1 && saved.panel <= count)) return saved;
+  const stage = Math.min(7, Math.max(3, status.stage));
+  if (stage === 7 || !count) return { stage: 7, panel: 0 };
+  const accepted = status.accepted?.[String(stage)] || [];
+  const missing = Array.from({ length: count }, (_, i) => i).find(i => !accepted.includes(i));
+  return { stage, panel: missing === undefined ? 1 : missing + 1 };
+}
+export function nextSelection(current: Selection, count: number): Selection {
+  if (current.panel < count) return { ...current, panel: current.panel + 1 };
+  return current.stage >= 6 ? { stage: 7, panel: 0 } : { stage: current.stage + 1, panel: 1 };
+}
+export function revision(text: string): string { return createHash('sha256').update(text).digest('hex'); }
+export class PanelError extends Error {
+  constructor(message: string, readonly status = 422) { super(message); }
+}
+function number(form: URLSearchParams, key: string): number {
+  const value = form.get(key);
+  if (value === null || !value.trim() || !Number.isFinite(Number(value))) throw new PanelError(`${key} must be a number`);
+  return Number(value);
+}
+function required(form: URLSearchParams, key: string): string {
+  const value = form.get(key);
+  if (value === null) throw new PanelError(`Missing ${key}`);
+  return value;
+}
+function open(root: string, name: string, form: URLSearchParams) {
+  if (!name || /[\\/:\0]/.test(name) || name === '.' || name === '..') throw new PanelError('Invalid comic name', 404);
+  const dir = confined(join(root, 'comic_src'), name);
+  if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new PanelError('Comic files not found', 404);
+  const path = join(dir, 'panels.json');
+  const text = readFileSync(path, 'utf8');
+  if (revision(text) !== form.get('revision')) throw new PanelError('Save conflict: panels.json changed. Reopen the comic and reapply your edits.', 409);
+  const panels = loadPanels(text);
+  const panel = number(form, 'panel');
+  if (!Number.isInteger(panel) || panel < 1 || panel > panels.panels.length) throw new PanelError('Invalid panel number');
+  return { dir, path, text, panels, panel };
+}
+function validate(root: string, panels: Panels): void {
+  const referenceRoot = join(root, 'agent_docs/comic_notes/reference_images');
+  const errors = [...validateLayout(panels), ...validateReferences(panels, ref => !!confined(referenceRoot, relative(referenceRoot, resolveReference(root, ref))))];
+  if (errors.length) throw new PanelError(errors.join('\n'));
+}
+export function savePanel(root: string, name: string, form: URLSearchParams): void {
+  const { path, text, panels, panel } = open(root, name, form);
+  panels.title = required(form, 'title');
+  const target = panels.panels[panel - 1];
+  for (const key of ['width', 'height', 'row', 'column'] as const) target[key] = number(form, key);
+  Object.assign(target.background, { mode: required(form, 'mode'), reference: required(form, 'reference'), description: required(form, 'description'), foreground: required(form, 'foreground') });
+  const count = number(form, 'characterCount');
+  if (!Number.isInteger(count) || count < 0 || count > 100) throw new PanelError('Invalid character count');
+  target.characters = Array.from({ length: count }, (_, i) => {
+    const character = { ...target.characters[i] };
+    for (const key of ['character', 'action', 'mood', 'dialogue'] as const) character[key] = required(form, `character.${i}.${key}`);
+    return character;
+  });
+  const operation = form.get('characterOp');
+  if (operation === 'add') target.characters.push({ character: '', action: '', mood: '', dialogue: '' });
+  else if (operation?.startsWith('remove:')) {
+    const index = Number(operation.slice(7));
+    if (!Number.isInteger(index) || index < 0 || index >= count) throw new PanelError('Invalid character entry');
+    target.characters.splice(index, 1);
+  }
+  const content = JSON.stringify(panels, null, 2) + '\n';
+  let validated;
+  try { validated = loadPanels(content); } catch (error) { throw new PanelError((error as Error).message); }
+  validate(root, validated);
+  // A private temporary file avoids collisions with a separate CLI/Codex writer.
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, content, { flag: 'wx' });
+    if (readFileSync(path, 'utf8') !== text) throw new PanelError('Save conflict: panels.json changed. Reopen the comic.', 409);
+    renameSync(temp, path);
+  } finally { rmSync(temp, { force: true }); }
+}
+export function approvePanel(root: string, name: string, form: URLSearchParams): Selection {
+  const { dir, panels, panel } = open(root, name, form);
+  const stage = number(form, 'stage');
+  if (stage !== 3 && stage !== 4 && stage !== 5 && stage !== 6) throw new PanelError('Image approval is available with the image generation stages.');
+  if (stage === 4 && (!readStatus(dir).accepted?.['3']?.includes(panel - 1) || !confined(dir, backgroundFileName(panel - 1)))) throw new PanelError('Approve the panel description and generate its background before approving.');
+  if (stage === 6 && (!readStatus(dir).accepted?.['5']?.includes(panel - 1) || !validScene(dir, panel - 1) || !confined(dir, speechFileName(panel - 1)))) throw new PanelError('Generate and approve the character scene and generate speech before approving.');
+  if (stage === 5 && (!readStatus(dir).accepted?.['4']?.includes(panel - 1) || !validScene(dir, panel - 1))) throw new PanelError('Approve the background and generate a UI character scene before approving.');
+  validate(root, panels);
+  // Merge the current file rather than the browser snapshot; preserve downstream and unknown state.
+  const raw = JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8'));
+  const status: Status = { ...raw, ...readStatus(dir) };
+  status.accepted = { ...status.accepted, [stage]: [...new Set([...(status.accepted?.[stage] || []), panel - 1])] };
+  const complete = panels.panels.every((_, i) => status.accepted![stage].includes(i));
+  if (complete) {
+    status.completed = [...new Set([...status.completed, stage])];
+    status.stage = Math.max(status.stage, stage + 1);
+  }
+  // Explicit revisits walk every subsequent panel even if all later approvals already exist.
+  const next = nextSelection({ stage, panel }, panels.panels.length);
+  status.editorSelection = next.stage !== stage && !complete
+    ? { stage, panel: panels.panels.findIndex((_, i) => !status.accepted![stage].includes(i)) + 1 }
+    : next;
+  writeStatus(dir, status);
+  return status.editorSelection;
+}
+
