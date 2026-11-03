@@ -27,7 +27,7 @@ After the ai makes an image, the view switches to a seperate "review" panel.
     [Generate Preview Sketch (all stages)]
 
 ## Previous Image for Reference
-- when an image replaces an existing one, the last version is saved as `*_previous.png` and may be selected in the comparison viewer
+- when an image replaces an existing one for the same panel and stage, the last version is saved as `*_previous.png` and may be selected in the comparison viewer
     - only the previous image version is kept, not a full history
     - "Tweak Image" and "Edit Region" explicitly use the pre-existing image in the automatically generated prompt
 
@@ -37,10 +37,10 @@ After the ai makes an image, the view switches to a seperate "review" panel.
 ### Steps
     1. the user draws the region with their mouse
     2. the user adds a prompt specifying what to change
-    3. the LLM generates the full image (not just the region)
+    3. the LLM generates the full image (not just the region, but the agent is prompted to only affect that area)
     4. the selected region from the new image is overlaid on the original image (no further editing, just a direct paste)
     5. the user is given these options
         [Accept] - the image is saved 
         [Reject] - the image is discarded and we return to step 1 (previous region is still selected but the user can change it)
-        [Fix Seams] - uses an automatically generated prompt to attempt to smooth the seams between the new region and original image
+        [Fix Seams] - uses an automatically generated prompt to attempt to smooth the seams between the new region and original image. Returns to Step 5 for further review.
         

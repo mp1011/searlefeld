@@ -1,6 +1,6 @@
 ---
 status: Cancelled
-subtask_of: plans/image_generator/pixel_preservation/03_stage_integration.md
+subtask_of: plans/image_generator/pixel_preservation/plan.md
 ---
 
 # Revisit reviewed panels and produce the final strip
