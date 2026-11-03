@@ -87,7 +87,7 @@ export async function colorizeSketches(ctx: StageContext): Promise<string | unde
     const ref = panel.background.reference?.trim();
     ctx.log(`Panel ${i}: creating the full-colour version of the sketch.`);
     const result = await ctx.codex.runNonInteractive(
-      ctx.comicDir, colorPrompt(panel, source, destination, ref ? resolveReference(repoRoot, ref) : undefined, sheetPath),
+      ctx.comicDir, colorPrompt(panel, source, destination, ref ? resolveReference(repoRoot, ref) : undefined, sheetPath), { generates: destination },
     );
     if (!existsSync(destination)) return `Codex exited ${result.exitCode} without writing ${destination}`;
   }

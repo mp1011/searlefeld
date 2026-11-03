@@ -33,6 +33,8 @@ export interface Panel {
 export interface Panels {
   source: string;
   title: string;
+  /** Comic-wide image generation rules, added to every generation prompt and checked after generation. */
+  generation_rules?: string;
   panels: Panel[];
 }
 
@@ -130,6 +132,7 @@ export function validatePanels(text: string): string[] {
   const errors: string[] = [];
   checkString(data, 'source', 'panels', errors);
   checkString(data, 'title', 'panels', errors);
+  checkString(data, 'generation_rules', 'panels', errors, true);
   if (!Array.isArray(data.panels)) {
     errors.push('panels.panels must be an array');
   } else {

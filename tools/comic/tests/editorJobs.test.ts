@@ -75,7 +75,7 @@ it('renders selection, pending, failure and retry, with read-only refresh and a 
   const job = jobs.list()[0];
   expect(routeActions(jobs, 'GET', `/comics/${job.comic}`).location).toBe(path);
   expect(String(routeActions(jobs, 'GET', path).body)).toContain('Generation is running');
-  expect(routeActions(jobs, 'GET', path).refresh).toBe('2');
+  expect(String(routeActions(jobs, 'GET', path).body)).toContain('data-job-progress');
   expect(routeActions(jobs, 'POST', '/jobs', new URLSearchParams({ source }).toString()).location).toBe(path);
   await finished(jobs, job.id);
   expect(String(routeActions(jobs, 'GET', path).body)).toContain('offline');

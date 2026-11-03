@@ -36,5 +36,13 @@ export function assertInputsUnchanged(comicDir: string, inputs: Staged['inputs']
 export function publishHeld(comicDir: string, held: string, staged: Staged): void {
   assertInputsUnchanged(comicDir, staged.inputs);
   for (const name of staged.files) if (!existsSync(join(held, name))) throw new Error(`Candidate file missing: ${name}`);
-  for (const name of staged.files) renameSync(join(held, name), join(comicDir, name));
+  for (const name of staged.files) {
+    const target = join(comicDir, name);
+    // Keep exactly one prior version (reference-only; never composited or stitched).
+    if (existsSync(target)) renameSync(target, join(comicDir, previousFileName(name)));
+    renameSync(join(held, name), target);
+  }
 }
+
+/** `00_background.png` → `00_background_previous.png`. */
+export const previousFileName = (name: string): string => name.replace(/\.png$/i, '_previous.png');

@@ -109,7 +109,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       await ensureStyle(ctx, index);
       panel = loadCurrent().panels[index];
     }
-    const result = await ctx.codex.runNonInteractive(ctx.comicDir, characterPrompt(panel, background, destination, sheetPath));
+    const result = await ctx.codex.runNonInteractive(ctx.comicDir, characterPrompt(panel, background, destination, sheetPath), { generates: destination });
     if (!existsSync(destination)) {
       return { ok: false, message: `Codex exited ${result.exitCode} without writing ${destination}` };
     }

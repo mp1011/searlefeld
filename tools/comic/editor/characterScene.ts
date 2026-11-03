@@ -44,7 +44,7 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
         if (!path) throw new Error(`Missing character reference: ${sheet}`);
         return path;
       }, existsSync(join(dir, characterFileName(i))) ? join(dir, characterFileName(i)) : undefined);
-      const result = await codex.runNonInteractive(dir, prompt);
+      const result = await codex.runNonInteractive(dir, prompt, { generates: destination });
       if (result.exitCode !== 0) throw new Error(`Character generation failed (exit ${result.exitCode}): ${result.output}`);
       bytes = readFileSync(destination);
     } else { bytes = readFileSync(background); writeFileSync(destination, bytes); }

@@ -1,7 +1,34 @@
 import { escape } from './views';
 import type { Job } from './jobs';
 
-const STYLE = '<style>@keyframes spin{to{transform:rotate(360deg)}}.spinner{width:1.5rem;height:1.5rem;border:3px solid #ccc;border-top-color:#333;border-radius:50%;animation:spin 1s linear infinite}.prompt pre{max-height:16rem;overflow:auto;white-space:pre-wrap}</style>';
+const STYLE = '<style>@keyframes spin{to{transform:rotate(360deg)}}.spinner{width:1.5rem;height:1.5rem;border:3px solid #ccc;border-top-color:#333;border-radius:50%;animation:spin 1s linear infinite}.prompt pre{max-height:16rem;overflow:auto;white-space:pre-wrap}.spinner-button{background:none;border:0;padding:4px;margin:0;cursor:pointer}#agent-output{width:min(60rem,92vw)}#agent-output pre{max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#1d1e24;color:#eee;padding:12px}</style>';
+
+/** Spinner that opens a live agent-output modal (with Terminate Session). SPINNER_SCRIPT polls and reloads once the work ends. */
+function spinnerBlock(job: Job, message: string): string {
+  const id = encodeURIComponent(job.id);
+  return `<div data-job-progress="${id}"><button type="button" class="spinner-button" data-open-agent-output aria-label="Show agent output"><span class="spinner" role="presentation" style="display:block"></span></button><p role="status">${message} This page checks progress automatically.</p><a href="/jobs/${id}">Check progress</a>`
+    + `<dialog id="agent-output" aria-label="Agent output"><h2>Agent output</h2><pre id="agent-output-text" aria-live="polite">Waiting for output…</pre><form method="post" action="/jobs/${id}/terminate"><button>Terminate Session</button> <button type="button" data-close-agent-output>Close</button></form></dialog></div>`;
+}
+
+/** Polls /jobs/<id>/progress (CSP forbids inline scripts); updates only the modal text, and reloads once the job stops being busy. */
+export const SPINNER_SCRIPT = `(function () {
+  var box = document.querySelector('[data-job-progress]');
+  if (!box) return;
+  var id = box.getAttribute('data-job-progress'), text = document.getElementById('agent-output-text'), dialog = document.getElementById('agent-output');
+  box.addEventListener('click', function (e) {
+    var t = e.target;
+    if (t.closest && t.closest('[data-open-agent-output]') && dialog.showModal) dialog.showModal();
+    if (t.closest && t.closest('[data-close-agent-output]')) dialog.close();
+  });
+  function poll() {
+    fetch('/jobs/' + id + '/progress', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+      if (!p.busy) { location.reload(); return; }
+      if (p.output) { var atEnd = text.scrollTop + text.clientHeight >= text.scrollHeight - 4; text.textContent = p.output; if (atEnd) text.scrollTop = text.scrollHeight; }
+      setTimeout(poll, 2000);
+    }).catch(function () { setTimeout(poll, 5000); });
+  }
+  setTimeout(poll, 1000);
+})();`;
 
 function modeLine(job: Job): string {
   if (job.mode === 'mechanical') return `<p>This image is cropped/copied from a source image${job.imageSource ? ` (${escape(job.imageSource)})` : ''}, with no image generation by the agent.</p>`;
@@ -34,27 +61,26 @@ export function candidateUrl(job: Job): string | undefined {
   return `/assets/comics/${encodeURIComponent(job.comic)}/.candidates/${encodeURIComponent(`${job.kind}-${job.panel ?? 0}`)}/${encodeURIComponent(shown)}?v=${Date.now()}`;
 }
 
-/** Review page body: the held candidate with Accept and Reject. `embedded` omits the page chrome. */
+/** Review page body for region edits: the held candidate with Accept and Reject. `embedded` omits the page chrome. */
 function candidateView(job: Job, embedded = false): string {
   const id = encodeURIComponent(job.id);
   const url = candidateUrl(job);
   const image = url ? `<img id="candidate-image" src="${url}" alt="Generated ${escape(job.kind)} candidate" style="max-width:100%">` : '';
   const head = embedded ? STYLE : `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Review ${escape(job.kind)} for panel ${job.panel}</h1><p>${escape(job.comic)}</p>`;
-  if (job.tweaking) return `${head}<div class="spinner" role="presentation"></div><p role="status">Tweaking the image. This page checks progress automatically.</p><a href="/jobs/${id}">Check progress</a>${image}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
+  if (job.tweaking) return `${head}${spinnerBlock(job, 'Tweaking the image.')}${image}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
   const failed = job.error ? `<p role="alert">${escape(job.error)}</p>${job.lastTweak ? `<form method="post" action="/jobs/${id}/tweak"><input type="hidden" name="request" value="${escape(job.lastTweak)}"><button>Retry tweak</button></form>` : ''}` : '';
-  const tweakForm = `<details${job.error ? ' open' : ''}><summary>Tweak</summary><form method="post" action="/jobs/${id}/tweak"><label>Describe the changes you want <textarea name="request" rows="4" required></textarea></label><button>Submit tweak</button></form></details>`;
-  return `${head}<p role="status">The new image is ready. It is not saved until you accept it.</p>${failed}${image}<form method="post" action="/jobs/${id}/accept"><button>Accept</button></form><form method="post" action="/jobs/${id}/reject"><button>Reject</button></form>${tweakForm}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
+  return `${head}<p role="status">The new image is ready. It is not saved until you accept it.</p>${job.warning ? `<p role="alert">${escape(job.warning)}</p>` : ''}${failed}${image}<form method="post" action="/jobs/${id}/accept"><button>Accept</button></form><form method="post" action="/jobs/${id}/reject"><button>Reject</button></form>${job.region ? `<form method="post" action="/jobs/${id}/seams"><button>Fix Seams</button></form>` : ''}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
 }
 
 /** True for jobs that act on one panel and so are shown inside the comic editor. */
-export const isPanelJob = (job: Job): boolean => job.kind === 'background' || job.kind === 'character' || job.kind === 'speech';
+export const isPanelJob = (job: Job): boolean => job.kind === 'background' || job.kind === 'character' || job.kind === 'speech' || job.kind === 'sketch';
 
 /** Content of the editor's main section for an unsettled panel job (no page chrome). */
 export function jobPanelSection(job: Job): string {
   if (job.state === 'awaiting_review') return candidateView(job, true);
   const id = encodeURIComponent(job.id);
   const status = job.state === 'running'
-    ? `<div class="spinner" role="presentation"></div><p role="status">Generation is running. This page checks progress automatically.</p><a href="/jobs/${id}">Check progress</a>`
+    ? spinnerBlock(job, 'Generation is running.')
     : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind}</button></form>`;
   return `${STYLE}${status}${modeLine(job)}${promptsView(job)}`;
 }
@@ -65,7 +91,7 @@ export function progressView(job: Job): string {
   const id = encodeURIComponent(job.id);
   const title = job.kind !== 'panels' ? (job.kind === 'stitch' ? 'full comic' : `${job.kind} for panel ${job.panel}`) : 'panel descriptions';
   const status = job.state === 'running'
-    ? `<div class="spinner" role="presentation"></div><p role="status">Generation is running. This page checks progress automatically.</p><a href="/jobs/${id}">Check progress</a>`
+    ? spinnerBlock(job, 'Generation is running.')
     : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind !== 'panels' ? job.kind : 'panel descriptions'}</button></form>`;
   return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Generating ${title}</h1><p>${escape(job.comic)}</p>${status}${modeLine(job)}${promptsView(job)}`;
 }

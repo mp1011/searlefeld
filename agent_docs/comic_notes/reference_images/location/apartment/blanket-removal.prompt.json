@@ -1,0 +1,20 @@
+{
+  "tool": "built-in image_gen",
+  "date": "2026-11-03",
+  "input_roles": "Each existing apartment PNG was its own edit target; no other references.",
+  "prompt": "Remove only the white/cream knitted throw blanket from the sage sectional chaise, reconstructing upholstery and any exposed rug. Preserve all pillows, original dimensions, composition, focus/blur, lighting and all other in-frame details.",
+  "files": [
+    "couch.png",
+    "couch_focus.png",
+    "door_closed.png",
+    "door_closed_couch_focus.png",
+    "door_open.png",
+    "door_open_hall_blur.png",
+    "monitor_wall.png",
+    "monitor_wall_couch_focus.png",
+    "monitor_wall_workbench_focus.png",
+    "workbench.png",
+    "workbench_chair_focus.png"
+  ],
+  "publication": "Generated edit cropped and feathered over original only around blanket; all pixels outside local edit region preserved. Original 1536x1024 dimensions retained."
+}

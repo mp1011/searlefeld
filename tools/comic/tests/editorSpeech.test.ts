@@ -49,7 +49,7 @@ it.each([false, true])('generates and approves speech (silent=%s)', async silent
   expect(createHash('sha256').update(pixels).digest('hex')).toBe(createHash('sha256').update(await sharp(expected).removeAlpha().raw().toBuffer()).digest('hex'));
   expect(readStatus(dir).accepted?.['6']).toBeUndefined();
   expect(routeActions(jobs, 'GET', '/jobs/000_test').location).toContain('stage=6');
-  expect(String(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=6').body)).toContain('Regenerate speech');
+  expect(String(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=6').body)).toContain('Regenerate Image (discard current)');
   expect(routeActions(jobs, 'POST', '/comics/000_test/approve', form).location).toBe('/comics/000_test?panel=0&stage=7');
   expect(readStatus(dir).editorSelection).toEqual({ stage: 7, panel: 0 });
   expect(readStatus(dir).accepted?.['6']).toEqual([0]);

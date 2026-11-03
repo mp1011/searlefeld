@@ -2,10 +2,12 @@ import { routeEditor, renderComicWithJob, type EditorResponse } from './app';
 import { page, escape } from './views';
 import type { EditorJobs, Job } from './jobs';
 import { progressView, jobPanelSection, candidateUrl, isPanelJob } from './progressView';
+import { chooseReference } from './referenceChoice';
 import { approvePanel, PanelError, savePanel } from './panelEditor';
 
+const jobStage = (job: Job): number => job.kind === 'sketch' ? job.stage ?? 4 : job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4;
 const editorLocation = (job: Job): string =>
-  `/comics/${encodeURIComponent(job.comic)}${job.kind !== 'panels' ? `?panel=${job.panel}&stage=${job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4}` : ''}`;
+  `/comics/${encodeURIComponent(job.comic)}${job.kind !== 'panels' ? `?panel=${job.panel}&stage=${jobStage(job)}` : ''}`;
 
 /** GET only observes state; every mutation uses POST followed by a redirect. */
 export function routeActions(jobs: EditorJobs, method: string, rawPath: string, body = ''): EditorResponse {
@@ -15,11 +17,29 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
   try {
     const stitch = /^\/comics\/([^/]+)\/stitch$/.exec(path);
     if (method === 'POST' && stitch) return redirect(`/jobs/${encodeURIComponent(jobs.stitch(decodeURIComponent(stitch[1])).id)}`);
-    const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech)$/.exec(path);
+    const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);
       const form = new URLSearchParams(body);
+      if (edit[2] === 'reference') {
+        if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);
+        const next = chooseReference(jobs.root, name, form);
+        return redirect(`/comics/${encodeURIComponent(name)}?panel=${next.panel}&stage=${next.stage}`);
+      }
       if (edit[2] === 'background' || edit[2] === 'character' || edit[2] === 'speech') return redirect(`/jobs/${encodeURIComponent(jobs.background(name, Number(form.get('panel')), edit[2], form.get('instructions') ?? '').id)}`);
+      if (edit[2] === 'sketch') return redirect(`/jobs/${encodeURIComponent(jobs.sketch(name, Number(form.get('panel')), Number(form.get('stage')), form.get('scope') ?? '').id)}`);
+      if (edit[2] === 'region') {
+        const generator = form.get('generator');
+        if (generator !== 'background' && generator !== 'character') throw new PanelError('Edit Region is not available for this stage.', 400);
+        const num = (key: string) => form.get(key)?.trim() ? Number(form.get(key)) : NaN;
+        const box = { x: num('x'), y: num('y'), width: num('width'), height: num('height') };
+        return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '', box).id)}`);
+      }
+      if (edit[2] === 'tweak') {
+        const generator = form.get('generator');
+        if (generator !== 'background' && generator !== 'character') throw new PanelError('Tweak Image is not available for this stage.', 400);
+        return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '').id)}`);
+      }
       if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);
       const next = edit[2] === 'approve' ? approvePanel(jobs.root, name, form)
         : (savePanel(jobs.root, name, form), { panel: Number(form.get('panel')), stage: 3 });
@@ -27,17 +47,29 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       return redirect(`/comics/${encodeURIComponent(name)}?panel=${next.panel}&stage=${next.stage}`);
     }
     if (method === 'POST' && path === '/jobs') return redirect(`/jobs/${encodeURIComponent(jobs.start(new URLSearchParams(body).get('source') || '').id)}`);
-    const match = /^\/jobs\/([^/]+)(\/retry|\/accept|\/reject|\/tweak)?$/.exec(path);
-    if (method === 'POST' && match?.[2] === '/tweak') {
+    const match = /^\/jobs\/([^/]+)(\/retry|\/accept|\/reject|\/tweak|\/seams|\/terminate|\/progress)?$/.exec(path);
+    if (method === 'POST' && match?.[2] === '/tweak') { // Only reached by the Retry tweak button after a failed region edit.
       const id = decodeURIComponent(match[1]);
       jobs.tweak(id, new URLSearchParams(body).get('request') ?? '');
       return redirect(`/jobs/${encodeURIComponent(id)}`);
     }
+    if (method === 'POST' && match?.[2] === '/terminate') {
+      const id = decodeURIComponent(match[1]);
+      jobs.terminate(id);
+      return redirect(`/jobs/${encodeURIComponent(id)}`);
+    }
+    if (method === 'POST' && match?.[2] === '/seams') {
+      const id = decodeURIComponent(match[1]);
+      jobs.fixSeams(id);
+      return redirect(`/jobs/${encodeURIComponent(id)}`);
+    }
     if (method === 'POST' && (match?.[2] === '/accept' || match?.[2] === '/reject')) {
       const id = decodeURIComponent(match[1]);
-      return redirect(editorLocation(match[2] === '/accept' ? jobs.accept(id) : jobs.reject(id)));
+      const settled = match[2] === '/accept' ? jobs.accept(id) : jobs.reject(id);
+      return redirect(editorLocation(settled) + (settled.region && settled.resolution === 'rejected' ? '&region=1' : ''));
     }
-    if (method === 'POST' && match?.[2]) return redirect(`/jobs/${encodeURIComponent(jobs.retry(decodeURIComponent(match[1])).id)}`);
+    if (method === 'POST' && match?.[2] && match[2] !== '/progress') return redirect(`/jobs/${encodeURIComponent(jobs.retry(decodeURIComponent(match[1])).id)}`);
+    if (method === 'GET' && match?.[2] === '/progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.progress(decodeURIComponent(match[1]))) };
     if (method !== 'GET' && method !== 'HEAD') return html(405, 'Method not allowed', 'Use the page forms to start generation.');
     const comic = /^\/comics\/([^/]+)$/.exec(path);
     const pending = comic && jobs.list().find(job => job.comic === decodeURIComponent(comic[1]) && job.state !== 'succeeded');
@@ -48,13 +80,13 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       const job = jobs.get(decodeURIComponent(match[1]));
       if (job.kind === 'stitch' && job.state === 'succeeded') return redirect(`/comics/${encodeURIComponent(job.comic)}?panel=0&stage=7`);
       if (job.state === 'succeeded') return redirect(editorLocation(job));
-      const stage = job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4;
+      const stage = jobStage(job);
       const embedded = isPanelJob(job) && job.panel ? renderComicWithJob(jobs.root, job.comic, new URLSearchParams(search), { panel: job.panel, stage, html: jobPanelSection(job), image: candidateUrl(job) }) : undefined;
-      if (embedded) return { status: 200, type: 'text/html; charset=utf-8', body: embedded, ...(job.state === 'running' || job.tweaking ? { refresh: '2' } : {}) };
-      return { ...html(200, 'Panel descriptions', progressView(job)), ...(job.state === 'running' || job.tweaking ? { refresh: '2' } : {}) };
+      if (embedded) return { status: 200, type: 'text/html; charset=utf-8', body: embedded };
+      return { ...html(200, 'Panel descriptions', progressView(job)) };
     }
     return routeEditor(jobs.root, rawPath);
-  } catch (error) { return html(error instanceof PanelError ? error.status : 409, 'Cannot complete action', `<p role="alert">${escape((error as Error).message)}</p><p>Your last valid files are preserved. Use Back to recover your form entries, or reopen to load current data.</p><a href="${/^\/comics\/[^/]+\/(save|approve|background|character|speech)$/.test(path) ? escape(path.replace(/\/(save|approve|background|character|speech)$/, '')) : '/new'}">Reopen</a>`); }
+  } catch (error) { return html(error instanceof PanelError ? error.status : 409, 'Cannot complete action', `<p role="alert">${escape((error as Error).message)}</p><p>Your last valid files are preserved. Use Back to recover your form entries, or reopen to load current data.</p><a href="${/^\/comics\/[^/]+\/(save|approve|background|character|speech|tweak|region|reference|sketch)$/.test(path) ? escape(path.replace(/\/(save|approve|background|character|speech|tweak|region|reference|sketch)$/, '')) : '/new'}">Reopen</a>`); }
 }
 
 

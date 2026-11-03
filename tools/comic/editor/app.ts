@@ -7,11 +7,14 @@ import { backgroundFileName } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { speechFileName } from '../stages/speech';
 import { COMIC_FILE, colorFileName } from '../stages/stitch';
-import { sketchFileName } from '../stages/sketch';
+import { previousFileName } from '../staged';
 import { page, catalog, comicView } from './views';
 import type { JobOverride } from './panelView';
 import { revision } from './panelEditor';
-import { referenceCompareView } from './referenceCompare';
+import { referenceCompareView, listReferences, referenceUrl } from './referenceCompare';
+import { REGION_SCRIPT } from './regionView';
+import { SPINNER_SCRIPT } from './progressView';
+import { stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { comparisonOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
 
 export interface Comic {
@@ -25,7 +28,14 @@ export interface Comic {
   revision?: string;
   fullImage?: string;
   stageImages?: Record<number, (string | undefined)[]>;
+  previousImages?: Record<number, (string | undefined)[]>;
   comparisons?: Comparison[][];
+  /** Box and request of the last region edit job (kept after Reject), to preselect the rectangle. */
+  lastRegion?: { panel: number; kind: string; x: number; y: number; width: number; height: number; request: string };
+  /** Reference library ids with preview URLs, for the stage-4-6 picker. */
+  references?: { id: string; url: string }[];
+  /** Chosen reference per stage (4-6), indexed by panel. */
+  chosenReferences?: Record<number, (string | undefined)[]>;
 }
 const imageTypes: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 function inside(root: string, path: string): boolean {
@@ -59,10 +69,21 @@ function readComic(root: string, name: string): Comic {
       const file = stage === 4 ? backgroundFileName(index) : stage === 5 ? characterFileName(index) : speechFileName(index);
       const path = confined(dir, file); return path ? `${assetUrl(name, file)}?v=${statSync(path).mtimeMs}` : undefined;
     })]));
+    comic.previousImages = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((_, index) => {
+      const file = previousFileName(stage === 4 ? backgroundFileName(index) : stage === 5 ? characterFileName(index) : speechFileName(index));
+      const path = confined(dir, file); return path ? `${assetUrl(name, file)}?v=${statSync(path).mtimeMs}` : undefined;
+    })]));
+    comic.references = listReferences(root).map(id => ({ id, url: referenceUrl(id, statSync(join(root, REFERENCE_ROOT, id)).mtimeMs) }));
+    comic.chosenReferences = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((panel, i) => stage === 4 ? panel.background.reference?.trim() || undefined : stageReference(dir, stage, i + 1))]));
     comic.comparisons = comic.panels.panels.map((panel, i) => comparisonOptions(root, panel, comic.stageImages?.[4]?.[i]));
+    try {
+      const jobPath = confined(dir, 'editor-job.json');
+      const job = jobPath && JSON.parse(readFileSync(jobPath, 'utf8'));
+      if (job?.region) comic.lastRegion = { panel: job.panel, kind: job.kind, ...job.region };
+    } catch { /* A missing or malformed job file only loses the preselected rectangle. */ }
     const candidates: string[] = [COMIC_FILE];
     comic.panelImages = comic.panels.panels.map((_, index) => {
-      const files = [colorFileName(index), speechFileName(index), characterFileName(index), backgroundFileName(index), sketchFileName(index)];
+      const files = [colorFileName(index), speechFileName(index), characterFileName(index), backgroundFileName(index)];
       candidates.push(...files);
       const file = files.find(file => { const path = confined(dir, file); return path && statSync(path).isFile(); });
       return file ? assetUrl(name, file) : undefined;
@@ -83,12 +104,14 @@ export function renderComicWithJob(repoRoot: string, name: string, query: URLSea
     return page(comic.title, comicView(comic, query, job));
   } catch { return undefined; }
 }
-export interface EditorResponse { status: number; type: string; body: string | Buffer; location?: string; refresh?: string }
+export interface EditorResponse { status: number; type: string; body: string | Buffer; location?: string; }
 export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
   const html = (status: number, title: string, body: string): EditorResponse => ({ status, type: 'text/html; charset=utf-8', body: page(title, body) });
   try {
     const parts = rawPath.split('?')[0].split('/').slice(1).map(decodeURIComponent);
     if (parts.some(part => /[\\/:\0]/.test(part) || part === '.' || part === '..')) return html(404, 'Not found', 'Path not found.');
+    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'region.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: REGION_SCRIPT };
+    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'spinner.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPINNER_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'comparison.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: COMPARISON_SCRIPT };
     if (parts[0] === 'assets') {
       const root = parts[1] === 'comics' ? join(repoRoot, COMIC_SRC_DIR)

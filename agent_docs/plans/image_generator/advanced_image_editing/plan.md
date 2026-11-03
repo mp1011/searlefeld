@@ -1,5 +1,13 @@
 ---
-status: Not Started
+status: Ready for Review
+plan_order:
+  - plans/image_generator/advanced_image_editing/01_unified_image_actions.md
+  - plans/image_generator/advanced_image_editing/02_previous_image_retention.md
+  - plans/image_generator/advanced_image_editing/03_tweak_existing_image.md
+  - plans/image_generator/advanced_image_editing/04_choose_reference_any_stage.md
+  - plans/image_generator/advanced_image_editing/05_preview_sketches_in_editor.md
+  - plans/image_generator/advanced_image_editing/06a_region_edit.md
+  - plans/image_generator/advanced_image_editing/06b_fix_seams.md
 ---
 
 # GOAL

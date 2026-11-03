@@ -54,7 +54,7 @@ it('reports absent, unmapped and missing references while preserving the panel v
   const response = routeEditor(root, '/comics/000_missing?panel=1&stage=5&compare=unmapped%3AGuest');
   expect(response.status).toBe(200);
   expect(String(response.body)).toContain('No reference mapping for Guest');
-  expect(String(response.body)).toContain('Generate character scene');
+  expect(String(response.body)).toContain('Generate Image');
   panel.background.reference = ''; panel.characters = [];
   const empty = comparisonOptions(root, panel);
   expect(empty.map(o => o.id)).toEqual(['background', 'location-empty', 'cast-empty']);

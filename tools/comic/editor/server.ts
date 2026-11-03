@@ -28,10 +28,9 @@ const server = createServer(async (request, response) => {
   response.writeHead(result.status, {
     'Content-Type': result.type,
     ...(result.location ? { Location: result.location } : {}),
-    ...(result.refresh ? { Refresh: result.refresh } : {}),
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; connect-src 'self'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   });
   response.end(request.method === 'HEAD' ? undefined : result.body);
 });

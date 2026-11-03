@@ -29,6 +29,32 @@ export function sketchPrompt(panel: Panel, destination: string, resolveSheet: (s
   ].filter(Boolean).join('\n');
 }
 
+export type SketchStage = 'background' | 'character' | 'speech';
+
+/** Sketch of just what one stage adds; coexists with the whole-panel `NN_sketch.png`. */
+export function stageSketchFileName(index: number, stage: SketchStage): string {
+  return `${String(index).padStart(2, '0')}_${stage}_sketch.png`;
+}
+
+/**
+ * Rough sketch limited to a stage's content: background = the room only; character = room plus characters,
+ * no speech; speech = the whole panel.
+ */
+export function stageSketchPrompt(panel: Panel, stage: SketchStage, destination: string, resolveSheet: (sheet: string) => string): string {
+  if (stage === 'speech') return sketchPrompt(panel, destination, resolveSheet);
+  const { width, height } = panelPixelSize(panel);
+  const bg = panel.background;
+  const cast = stage === 'character' ? panel.characters.filter((c) => c.character.trim()) : [];
+  return [
+    `Draw a rough "sketch" of ${stage === 'background' ? 'only the background (the room, with no characters and no speech bubbles)' : 'the background and characters (no speech bubbles)'} of a comic panel as a ${width}x${height} pixel image.`,
+    'Use simple line shapes that focus on form, omitting fine detail, texture and shading. Sizes, positions and angles of every character and object must be 100% faithful to the description; only the detail is reduced.',
+    `Background: ${bg.description.trim() || '(see reference)'}${bg.reference?.trim() ? ` (reference image: ${bg.reference.trim()})` : ''}`,
+    cast.length ? 'Characters:' : undefined,
+    ...cast.map((c) => `- ${characterDescription(c, resolveSheet)}`),
+    `Store the result as a PNG in ${destination}.`,
+  ].filter(Boolean).join('\n');
+}
+
 export function sketchTweakPrompt(sketchPath: string): string {
   return `Work with the user to adjust the rough panel sketch ${sketchPath}. The user will specify what they want to change. Keep it a rough sketch. Save the edited image over the same path.`;
 }
@@ -50,7 +76,7 @@ export async function offerPanelSketch(ctx: StageContext, index: number): Promis
   for (;;) {
     if (needsGeneration) {
       rmSync(sketch, { force: true });
-      const result = await ctx.codex.runNonInteractive(ctx.comicDir, sketchPrompt(current(), sketch, sheetPath));
+      const result = await ctx.codex.runNonInteractive(ctx.comicDir, sketchPrompt(current(), sketch, sheetPath), { generates: sketch });
       if (!existsSync(sketch)) {
         ctx.log(`Codex exited ${result.exitCode} without writing ${sketch}`);
         return;

@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCodex } from './codex';
+import { withGenerationRules } from './generationRules';
 import { dispatch } from './dispatch';
 import { modifyPrompt, runMainMenu } from './mainMenu';
 import { createAsk } from './menu';
@@ -29,7 +30,7 @@ async function main(args: string[]): Promise<void> {
   }
   const { ask, close } = createAsk();
   try {
-    const codex = createCodex();
+    const codex = withGenerationRules(createCodex(), console.log);
     const comicPath = (name: string) => join(repoRoot, COMIC_SRC_DIR, name);
     const run = (dir: string) => dispatch(dir, { handlers: stageHandlers, codex, ask, log: console.log });
     if (args[0]) return await run(resolve(args[0]));

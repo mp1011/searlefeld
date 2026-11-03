@@ -76,7 +76,7 @@ All apartment images live in `comic_notes/reference_images/location/apartment/`,
 
 | State suffix | When to use | Contents |
 |---|---|---|
-| `lived_in` | Default for normal scenes in the roommates' home | Four character decorations where visible, pillows, knitted throw, rug, manuals, charging equipment, workshop machinery, tools and parts |
+| `lived_in` | Default for normal scenes in the roommates' home | Four character decorations where visible, pillows, rug, manuals, charging equipment, workshop machinery, tools and parts |
 | `decorated` | Clean presentation of the four chosen decorations, or a base for controlled furnishing changes | Bare furniture plus paperclip bonsai, Vlad portrait, unfilled collage, calligraphy and restored monitor where visible |
 | `undecorated` | Empty set, redecorating, or furniture/architecture studies | Bare furniture and architecture; monitor and loose contents were removed in these images |
 
@@ -101,7 +101,7 @@ Show only what the camera can see. The entrance shot can show all four decoratio
 
 ### Lived-in continuity
 
-Use the actual `lived_in` reference for placement, color and clutter density. Keep cream and rusty-orange cushions, cream throw, neutral rug and robot maintenance details consistent. The workshop has pegboard tools, parts organizers, soldering equipment, an articulated arm project, and an enclosed desktop fabrication machine toward the window end. Preserve comfortable residential space around the machinery. Do not turn it into a factory or add random decor that competes with the four character props. For a new sequence, keep any newly introduced object in the same physical location across camera changes.
+Use the actual `lived_in` reference for placement, color and clutter density. Keep cream and rusty-orange cushions, neutral rug and robot maintenance details consistent. The couch has no throw blanket; do not add one in any camera angle or focus variant. The workshop has pegboard tools, parts organizers, soldering equipment, an articulated arm project, and an enclosed desktop fabrication machine toward the window end. Preserve comfortable residential space around the machinery. Do not turn it into a factory or add random decor that competes with the four character props. For a new sequence, keep any newly introduced object in the same physical location across camera changes.
 
 ## Assemble the generation request
 

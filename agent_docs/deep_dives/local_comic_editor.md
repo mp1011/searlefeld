@@ -262,3 +262,22 @@ to load, still use the standalone `progressView` page. Accept/Reject redirect to
 Background, character and speech generate/Regenerate forms have an optional "Extra instructions" textarea (`instructions`,
 trimmed, max 2000 chars, stored on the job). Every agent prompt of that job gets it appended as a quoted JSON string under
 `ADDITIONAL USER INSTRUCTIONS`, and the recorded prompt shows it. Mechanical (crop/copy) results ignore it.
+
+## Preview sketches (stages 4–6)
+- Action menu entries "Generate Preview Sketch (stage only)" / "(all stages)" POST to `/comics/<name>/sketch` (`panel`, `stage`, `scope`) and start a `sketch` job (`EditorJobs.sketch`) that reuses the held-candidate Accept/Reject flow.
+- Files: all stages → `NN_sketch.png` (same prompt as the CLI `sketchPrompt`); stage only → `NN_<background|character|speech>_sketch.png` (`stageSketchPrompt`: background = room only, character = room + characters, speech = whole panel). They are reference-only: no input digests, so stage images, approvals and `status.json` are never touched, and they are never stitched.
+- Accepted sketches appear in the Compare `<select>` ("Preview sketch (stage only)/(all stages)"). Accepting over an existing sketch keeps one `_previous.png`.
+
+## Edit Region (stages 4-5)
+- Action menu "Edit Region" (only with an image; not Speech) links to `?panel&stage&region=1`, which shows the image with a drag-to-draw rectangle (`regionView.ts`, script served at `/assets/region.js` because the CSP forbids inline scripts) plus numeric x/y/width/height fields in source-image pixels (the no-JS fallback) and the request.
+- `POST /comics/<name>/region` → `EditorJobs.tweakImage(..., box)`. The box is validated synchronously against the PNG header (whole pixels, size > 0, inside the image; 400 otherwise, no job starts). The job is a held `awaiting_review` candidate whose `job.region` stores box + request.
+- `runTweak` with a region: the agent gets `regionEditPrompt` (published image path, size, pixel box, JSON-quoted request) and edits a copy of the **published** image; the script extracts the box from the result and composites it over the published image with `sharp` (no blending of edges), so everything outside the box is the original. A size mismatch fails the job and leaves files unchanged. The paste assumes opaque images (stages 4-5 are opaque).
+- Reject keeps `job.region` in `editor-job.json`; the redirect carries `region=1` and `readComic` exposes it as `lastRegion` so the next drawing step is pre-filled. The review page's generic Tweak form re-runs the region edit with the new text on the same box. Fix Seams is subtask 06b.
+- Test: `tools/comic/tests/editorRegionEdit.test.ts`.
+
+## Waiting spinner, live agent output and Terminate
+
+- `Codex.runNonInteractive(dir, prompt, hooks?)` takes optional `RunHooks`: `onOutput` receives stdout/stderr chunks as they arrive, and aborting `signal` force-kills the process tree (`taskkill /T /F` on Windows).
+- `EditorJobs` keeps an in-memory `Session` per job (output tail capped at 200 kB, abort controller). Every agent call goes through `exec()`, which streams into the session and refuses to start once the session is terminated, so a terminated panel-description job does not retry. `terminate(id)` fails the job (or reports a failed tweak) with "Session terminated by user."; Retry works as usual.
+- `GET /jobs/<id>/progress` returns `{ busy, state, output }`; `POST /jobs/<id>/terminate` kills the session.
+- The spinner is a button opening a `<dialog>` with the output and **Terminate Session**. `/assets/spinner.js` (`SPINNER_SCRIPT`) polls the progress endpoint every 2 s, updates only the dialog text, and reloads the page once `busy` is false. The `Refresh` header is gone; the CSP gained `connect-src 'self'` for the fetch. Without JS, the "Check progress" link still works.

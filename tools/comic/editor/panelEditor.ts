@@ -36,7 +36,7 @@ function required(form: URLSearchParams, key: string): string {
   if (value === null) throw new PanelError(`Missing ${key}`);
   return value;
 }
-function open(root: string, name: string, form: URLSearchParams) {
+export function open(root: string, name: string, form: URLSearchParams) {
   if (!name || /[\\/:\0]/.test(name) || name === '.' || name === '..') throw new PanelError('Invalid comic name', 404);
   const dir = confined(join(root, 'comic_src'), name);
   if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new PanelError('Comic files not found', 404);
@@ -56,6 +56,8 @@ function validate(root: string, panels: Panels): void {
 export function savePanel(root: string, name: string, form: URLSearchParams): void {
   const { path, text, panels, panel } = open(root, name, form);
   panels.title = required(form, 'title');
+  const rules = form.get('generation_rules')?.trim();
+  if (rules) panels.generation_rules = rules; else if (rules !== undefined) delete panels.generation_rules;
   const target = panels.panels[panel - 1];
   for (const key of ['width', 'height', 'row', 'column'] as const) target[key] = number(form, key);
   Object.assign(target.background, { mode: required(form, 'mode'), reference: required(form, 'reference'), description: required(form, 'description'), foreground: required(form, 'foreground') });
@@ -73,6 +75,10 @@ export function savePanel(root: string, name: string, form: URLSearchParams): vo
     if (!Number.isInteger(index) || index < 0 || index >= count) throw new PanelError('Invalid character entry');
     target.characters.splice(index, 1);
   }
+  commitPanels(root, path, text, panels);
+}
+/** Validates and atomically writes panels.json, failing if it changed since `text` was read. */
+export function commitPanels(root: string, path: string, text: string, panels: Panels): void {
   const content = JSON.stringify(panels, null, 2) + '\n';
   let validated;
   try { validated = loadPanels(content); } catch (error) { throw new PanelError((error as Error).message); }

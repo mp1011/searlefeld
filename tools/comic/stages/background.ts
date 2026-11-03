@@ -103,7 +103,7 @@ async function renderBackground(ctx: StageContext, panel: Panel, destination: st
   if (plan === 'crop') return cropReference(ctx, panel, reference!, destination, undefined, onCrop);
   if (plan === 'copy') copyFileSync(reference!, destination);
   else {
-    const result = await ctx.codex.runNonInteractive(ctx.comicDir, backgroundPrompt(panel, destination, reference));
+    const result = await ctx.codex.runNonInteractive(ctx.comicDir, backgroundPrompt(panel, destination, reference), { generates: destination });
     if (result.exitCode !== 0 || !existsSync(destination)) throw new Error(`Codex exited ${result.exitCode} while generating background: ${result.output.slice(-2000)}`);
   }
 }

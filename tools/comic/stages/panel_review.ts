@@ -11,6 +11,7 @@ export const PANEL_REVIEW_STAGE = 3;
 /** Human-readable summary of a parsed panels.json. */
 export function formatSummary(panels: Panels): string {
   const lines = [`Title: ${panels.title}`, `Source: ${panels.source}`];
+  if (panels.generation_rules?.trim()) lines.push(`Generation rules: ${panels.generation_rules.trim()}`);
   panels.panels.forEach((p, i) => {
     const bg = [p.background.reference?.trim() && `reference ${p.background.reference.trim()}`, p.background.description.trim()]
       .filter(Boolean)
