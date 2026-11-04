@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPanels, type Panel } from '../panels';
-import { panelPixelSize, tweakPrompt } from './background';
+import sharp from 'sharp';
+import { bubbleTexts, defaultBubbles, loadFont, reconcileBubbles, renderBubblesLayer, speakers } from './bubbles';
 import { characterFileName } from './character';
-import { KEY_COLOR_HEX, composite, keyAndComposite, transparentLike } from './layers';
+import { composite } from './layers';
 import { reviewPanels, type PanelResult } from './review';
 import type { StageContext, StageHandler } from './index';
 import { validateCharacterPrerequisites } from '../characterValidity';
@@ -31,22 +32,36 @@ export function dialogueLines(panel: Panel): string[] {
     .map((c) => `${c.character.trim()}: "${c.dialogue.trim()}"`);
 }
 
-/** Codex prompt drawing only the panel's speech bubbles on a flat key colour, guided by the composite. */
-export function speechPrompt(panel: Panel, guide: string, destination: string): string {
-  const { width, height } = panelPixelSize(panel);
-  return [
-    `Look at the comic panel image ${guide}. Draw only speech bubbles for it, as a ${width}x${height} pixel image (the same size as that panel), with each bubble positioned over the panel so that it points at the character who speaks it.`,
-    `Draw nothing else: fill everything that is not a speech bubble with one flat, uniform ${KEY_COLOR_HEX} (pure magenta) colour, with no gradients, shadows or texture on it. Do not use that colour in the bubbles or text. Do not redraw the characters or the background.`,
-    'The lines, in reading order, are:',
-    ...dialogueLines(panel).map((l) => `- ${l}`),
-    'Spell the text of every line exactly as given, with no changes, additions or omissions.',
-    `Store the result as a PNG in ${destination}.`,
-  ].join('\n');
+/**
+ * Makes the saved bubbles match the panel's current dialogue (adding default bubbles when there are none).
+ * Returns false when panels.json already matched.
+ */
+export async function ensureBubbles(comicDir: string, index: number): Promise<boolean> {
+  const file = join(comicDir, 'panels.json');
+  const data = loadPanels(readFileSync(file, 'utf8'));
+  const panel = data.panels[index];
+  if (!panel) return false;
+  const size = await imageSize(join(comicDir, characterFileName(index)));
+  const bubbles = panel.bubbles?.length ? reconcileBubbles(panel, size, loadFont()) : speakers(panel).length ? defaultBubbles(panel, size, loadFont()) : [];
+  if (JSON.stringify(bubbles) === JSON.stringify(panel.bubbles ?? [])) return false;
+  if (bubbles.length) panel.bubbles = bubbles; else delete panel.bubbles;
+  writeFileAtomic(file, JSON.stringify(data, null, 2) + '\n');
+  return true;
 }
 
-/** Codex prompt for tweaking the speech layer, which is keyed back to transparency afterwards. */
-export function speechTweakPrompt(layerPath: string): string {
-  return `${tweakPrompt(layerPath)} The image contains only speech bubbles on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, and keep that colour out of the bubbles and text.`;
+async function imageSize(path: string): Promise<{ width: number; height: number }> {
+  const { width, height } = await sharp(path).metadata();
+  return { width: width!, height: height! };
+}
+
+/** Draws the panel's saved bubbles into a transparent layer the size of the character image, and composites it. */
+async function drawSpeech(panel: Panel, source: string, layer: string, out: string): Promise<void> {
+  const size = await imageSize(source);
+  const all = panel.bubbles ?? [];
+  const texts = bubbleTexts(panel, all);
+  const bubbles = all.filter((_, i) => texts[i]);
+  writeFileSync(layer, await renderBubblesLayer(panel, bubbles, size));
+  await composite(layer, source, out);
 }
 
 /** Browser operation: preserve published output and approvals until generation succeeds. */
@@ -61,6 +76,7 @@ export async function generatePanelSpeech(ctx: StageContext, index: number): Pro
 export async function stagePanelSpeech(ctx: StageContext, index: number): Promise<StagedTemp> {
   await validateCharacterPrerequisites(ctx.comicDir, ctx.status);
   const panelsPath = join(ctx.comicDir, 'panels.json');
+  await ensureBubbles(ctx.comicDir, index);
   const text = readFileSync(panelsPath, 'utf8');
   const panel = loadPanels(text).panels[index];
   if (!panel || panel.style === 'sketch') throw new Error('UI speech generation requires a non-sketch panel.');
@@ -70,15 +86,7 @@ export async function stagePanelSpeech(ctx: StageContext, index: number): Promis
   const layer = join(ctx.comicDir, `${randomUUID()}.speech.png`);
   const out = join(ctx.comicDir, `${randomUUID()}.speech-composite.png`);
   try {
-    if (dialogueLines(panel).length) {
-      const result = await ctx.codex.runNonInteractive(ctx.comicDir, speechPrompt(panel, source, layer));
-      if (result.exitCode !== 0) throw new Error(`Speech generation failed (exit ${result.exitCode}): ${result.output}`);
-      if (!existsSync(layer)) throw new Error('Speech generation did not write a speech layer.');
-      await keyAndComposite(layer, source, out);
-    } else {
-      writeFileSync(layer, await transparentLike(readFileSync(source)));
-      await composite(layer, source, out);
-    }
+    await drawSpeech(panel, source, layer, out);
     if (readFileSync(panelsPath, 'utf8') !== text || fileDigest(source) !== digest || !validScene(ctx.comicDir, index)) throw new Error('Speech inputs changed during generation. Retry.');
     return { files: [{ name: speechLayerFileName(index), temp: layer }, { name: speechFileName(index), temp: out }], inputs };
   } catch (error) { rmSync(layer, { force: true }); rmSync(out, { force: true }); throw error; }
@@ -90,6 +98,7 @@ export const speechStage: StageHandler = async (ctx: StageContext) => {
   const generate = async (index: number): Promise<PanelResult> => {
     let panel: Panel;
     try {
+      if (existsSync(join(ctx.comicDir, characterFileName(index)))) await ensureBubbles(ctx.comicDir, index);
       panel = loadCurrent().panels[index];
     } catch (e) {
       return { ok: false, message: (e as Error).message };
@@ -101,16 +110,7 @@ export const speechStage: StageHandler = async (ctx: StageContext) => {
     const layer = join(ctx.comicDir, speechLayerFileName(index));
     rmSync(layer, { force: true });
     rmSync(out, { force: true });
-    if (dialogueLines(panel).length === 0) {
-      writeFileSync(layer, await transparentLike(readFileSync(source)));
-      await composite(layer, source, out);
-      return { ok: true, message: out };
-    }
-    const result = await ctx.codex.runNonInteractive(ctx.comicDir, speechPrompt(panel, source, layer));
-    if (!existsSync(layer)) {
-      return { ok: false, message: `Codex exited ${result.exitCode} without writing ${layer}` };
-    }
-    await keyAndComposite(layer, source, out);
+    await drawSpeech(panel, source, layer, out);
     return { ok: true, message: out };
   };
 
@@ -123,13 +123,9 @@ export const speechStage: StageHandler = async (ctx: StageContext) => {
       const lines = panel ? dialogueLines(panel) : [];
       return lines.length ? `Expected dialogue for panel ${index}:\n${lines.join('\n')}` : undefined;
     },
-    tweak: async (index) => {
-      const layer = join(ctx.comicDir, speechLayerFileName(index));
-      await ctx.codex.runInteractive(ctx.comicDir, speechTweakPrompt(layer));
-      if (existsSync(layer)) {
-        await keyAndComposite(layer, join(ctx.comicDir, characterFileName(index)), join(ctx.comicDir, speechFileName(index)));
-      }
-    },
+    // Bubbles are drawn from code, so there is no AI layer to tweak; the speech tweak prompt was removed.
+    tweakLabel: () => 'Tweak (unavailable: bubbles are drawn from code)',
+    tweak: async () => { ctx.log('Speech bubbles are drawn from code, so there is nothing to tweak. Edit the bubbles in panels.json, then regenerate.'); },
     exists: (index) => existsSync(join(ctx.comicDir, speechFileName(index))),
   });
   if (!done) return ctx.status;

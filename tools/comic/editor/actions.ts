@@ -3,6 +3,7 @@ import { page, escape } from './views';
 import type { EditorJobs, Job } from './jobs';
 import { progressView, jobPanelSection, candidateUrl, isPanelJob } from './progressView';
 import { chooseReference } from './referenceChoice';
+import { saveSpeechPositions } from './speechPositions';
 import { approvePanel, PanelError, savePanel } from './panelEditor';
 
 const jobStage = (job: Job): number => job.kind === 'sketch' ? job.stage ?? 4 : job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4;
@@ -17,7 +18,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
   try {
     const stitch = /^\/comics\/([^/]+)\/stitch$/.exec(path);
     if (method === 'POST' && stitch) return redirect(`/jobs/${encodeURIComponent(jobs.stitch(decodeURIComponent(stitch[1])).id)}`);
-    const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|tweak|region|reference|sketch)$/.exec(path);
+    const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);
       const form = new URLSearchParams(body);
@@ -27,6 +28,13 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         return redirect(`/comics/${encodeURIComponent(name)}?panel=${next.panel}&stage=${next.stage}`);
       }
       if (edit[2] === 'background' || edit[2] === 'character' || edit[2] === 'speech') return redirect(`/jobs/${encodeURIComponent(jobs.background(name, Number(form.get('panel')), edit[2], form.get('instructions') ?? '').id)}`);
+      if (edit[2] === 'suggest-positions') return redirect(`/jobs/${encodeURIComponent(jobs.suggestPositions(name, Number(form.get('panel'))).id)}`);
+      if (edit[2] === 'speech-positions') {
+        if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);
+        // Bubbles are drawn from code, so re-rendering after the save is the ordinary speech job (no AI call).
+        const panel = saveSpeechPositions(jobs.root, name, form);
+        return redirect(`/jobs/${encodeURIComponent(jobs.background(name, panel, 'speech', '').id)}`);
+      }
       if (edit[2] === 'sketch') return redirect(`/jobs/${encodeURIComponent(jobs.sketch(name, Number(form.get('panel')), Number(form.get('stage')), form.get('scope') ?? '').id)}`);
       if (edit[2] === 'region') {
         const generator = form.get('generator');
@@ -86,7 +94,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       return { ...html(200, 'Panel descriptions', progressView(job)) };
     }
     return routeEditor(jobs.root, rawPath);
-  } catch (error) { return html(error instanceof PanelError ? error.status : 409, 'Cannot complete action', `<p role="alert">${escape((error as Error).message)}</p><p>Your last valid files are preserved. Use Back to recover your form entries, or reopen to load current data.</p><a href="${/^\/comics\/[^/]+\/(save|approve|background|character|speech|tweak|region|reference|sketch)$/.test(path) ? escape(path.replace(/\/(save|approve|background|character|speech|tweak|region|reference|sketch)$/, '')) : '/new'}">Reopen</a>`); }
+  } catch (error) { return html(error instanceof PanelError ? error.status : 409, 'Cannot complete action', `<p role="alert">${escape((error as Error).message)}</p><p>Your last valid files are preserved. Use Back to recover your form entries, or reopen to load current data.</p><a href="${/^\/comics\/[^/]+\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.test(path) ? escape(path.replace(/\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/, '')) : '/new'}">Reopen</a>`); }
 }
 
 

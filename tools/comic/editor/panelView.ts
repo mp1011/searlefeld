@@ -1,8 +1,11 @@
+import { dialogueLines } from '../stages/speech';
+import { loadFont, reconcileBubbles } from '../stages/bubbles';
 import type { Comic } from './app';
 import { escape } from './views';
 import { initialSelection, type Selection } from './panelEditor';
 import { imageActions } from './imageActions';
 import { regionEditor } from './regionView';
+import { canEditSpeechPositions, speechPositionEditor } from './speechPositions';
 import { comparisonView, fullComparisonView } from './comparison';
 
 const phases = ['Panel Review', 'Background Generation', 'Character Generation', 'Speech'];
@@ -38,9 +41,14 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     // Approval sits directly under the artwork; the longer action menu follows it.
     const background = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 4)}<button${image && status.accepted?.['3']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} background</button>${status.accepted?.['4']?.includes(selected.panel - 1) ? '<span>Background approved.</span>' : ''}</form>${menu('background')}`;
     const character = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 5)}<button${image && status.accepted?.['4']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} character scene</button>${status.accepted?.['5']?.includes(selected.panel - 1) ? '<span>Character scene approved.</span>' : ''}</form>${menu('character')}`;
-    const speech = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 6)}<button${image && status.accepted?.['5']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} speech</button>${status.accepted?.['6']?.includes(selected.panel - 1) ? '<span>Speech approved.</span>' : ''}</form><p>Dialogue comes from the saved panel form. <a href="${url(selected.panel, 3)}">Edit dialogue</a></p>${menu('speech')}`;
+    const sceneImage = comic.stageImages?.[5]?.[selected.panel - 1];
+    const sceneSize = comic.characterSizes?.[selected.panel - 1];
+    const canEditPositions = !!sceneSize && canEditSpeechPositions(panel, !!sceneImage);
+    const speech = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 6)}<button${image && status.accepted?.['5']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} speech</button>${status.accepted?.['6']?.includes(selected.panel - 1) ? '<span>Speech approved.</span>' : ''}</form><p>Dialogue comes from the saved panel form. <a href="${url(selected.panel, 3)}">Edit dialogue</a></p>${canEditPositions ? `<a role="button" href="${base}?panel=${selected.panel}&amp;stage=6&amp;positions=1">Edit Speech Positions</a>` : ''}${sceneImage && panel.style !== 'sketch' && dialogueLines(panel).length ? `<form method="post" action="${base}/suggest-positions" class="suggest">${token}<button>Suggest positions</button> <small>Asks the AI for a starting layout; replaces the current bubble positions.</small></form>` : ''}${menu('speech')}`;
     // Artwork first so the whole image is on screen without scrolling; controls follow.
-    const art = image && query.get('region') === '1' && selected.stage !== 6
+    const art = selected.stage === 6 && !job && query.get('positions') === '1' && canEditPositions
+      ? speechPositionEditor({ base, token, panel: selected.panel, image: sceneImage!, bubbles: reconcileBubbles(panel, sceneSize!, loadFont()), size: sceneSize! })
+      : image && query.get('region') === '1' && selected.stage !== 6
       ? regionEditor({ base, token, generator: selected.stage === 4 ? 'background' : 'character', image, panel: selected.panel, last: comic.lastRegion })
       : image ? `<img src="${escape(image)}" alt="Current stage artwork" data-zoom>` : '<p class="placeholder">No artwork for this phase yet.</p>';
     const stageView = `<div class="stage-view"><div class="stage-art">${art}</div><div class="stage-controls">${selected.stage === 4 ? background : selected.stage === 5 ? character : speech}</div></div>`;

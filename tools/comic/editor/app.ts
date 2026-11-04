@@ -12,6 +12,7 @@ import { page, catalog, comicView } from './views';
 import type { JobOverride } from './panelView';
 import { revision } from './panelEditor';
 import { referenceCompareView, listReferences, referenceUrl } from './referenceCompare';
+import { SPEECH_POSITION_SCRIPT, speechPreviewSvg, characterImageSize } from './speechPositions';
 import { REGION_SCRIPT } from './regionView';
 import { SPINNER_SCRIPT } from './progressView';
 import { stageReference, REFERENCE_ROOT } from './referenceChoice';
@@ -36,6 +37,8 @@ export interface Comic {
   references?: { id: string; url: string }[];
   /** Chosen reference per stage (4-6), indexed by panel. */
   chosenReferences?: Record<number, (string | undefined)[]>;
+  /** Pixel size of each panel's character image, for the speech position editor. */
+  characterSizes?: ({ width: number; height: number } | undefined)[];
 }
 const imageTypes: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 function inside(root: string, path: string): boolean {
@@ -73,6 +76,7 @@ function readComic(root: string, name: string): Comic {
       const file = previousFileName(stage === 4 ? backgroundFileName(index) : stage === 5 ? characterFileName(index) : speechFileName(index));
       const path = confined(dir, file); return path ? `${assetUrl(name, file)}?v=${statSync(path).mtimeMs}` : undefined;
     })]));
+    comic.characterSizes = comic.panels.panels.map((_, i) => { try { return characterImageSize(dir, i); } catch { return undefined; } });
     comic.references = listReferences(root).map(id => ({ id, url: referenceUrl(id, statSync(join(root, REFERENCE_ROOT, id)).mtimeMs) }));
     comic.chosenReferences = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((panel, i) => stage === 4 ? panel.background.reference?.trim() || undefined : stageReference(dir, stage, i + 1))]));
     comic.comparisons = comic.panels.panels.map((panel, i) => comparisonOptions(root, panel, comic.stageImages?.[4]?.[i]));
@@ -111,6 +115,11 @@ export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
     const parts = rawPath.split('?')[0].split('/').slice(1).map(decodeURIComponent);
     if (parts.some(part => /[\\/:\0]/.test(part) || part === '.' || part === '..')) return html(404, 'Not found', 'Path not found.');
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'region.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: REGION_SCRIPT };
+    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'speech-positions.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPEECH_POSITION_SCRIPT };
+    if (parts.length === 3 && parts[0] === 'comics' && parts[2] === 'speech-preview') {
+      const q = new URL(rawPath, 'http://local').searchParams;
+      return { status: 200, type: 'image/svg+xml', body: speechPreviewSvg(repoRoot, parts[1], Number(q.get('panel')), q.get('boxes')) };
+    }
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'spinner.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPINNER_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'comparison.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: COMPARISON_SCRIPT };
     if (parts[0] === 'assets') {

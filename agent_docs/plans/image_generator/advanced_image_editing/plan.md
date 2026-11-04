@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/image_generator/advanced_image_editing/01_unified_image_actions.md
   - plans/image_generator/advanced_image_editing/02_previous_image_retention.md

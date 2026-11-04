@@ -12,7 +12,10 @@ import { stagePanelBackground, resolveReference, backgroundPlan, backgroundFileN
 import { loadPanels } from '../panels';
 import { sketchPrompt, stageSketchPrompt, type SketchStage } from '../stages/sketch';
 import { confined } from './app';
-import { PanelError } from './panelEditor';
+import { PanelError, commitPanels } from './panelEditor';
+import { parseSuggestions, suggestPositionsPrompt } from '../stages/suggestBubbles';
+import { loadFont } from '../stages/bubbles';
+import { revisitPanel } from '../revisit';
 import { copyFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { imageSize } from '../stages/background_reference';
@@ -58,6 +61,8 @@ export interface Job {
   imageSource?: string;
   /** Window cut from the reference by a crop job: reference path under the reference root, and source-pixel geometry. */
   crop?: { reference: string; source: { width: number; height: number }; box: { left: number; top: number; width: number; height: number } };
+  /** Speech jobs only: ask the agent for bubble positions first and replace the saved bubbles with them. */
+  suggest?: boolean;
   /** Optional extra user instruction appended to every agent prompt of this job. */
   instructions?: string;
   /** A tweak of the held candidate is running. */
@@ -142,7 +147,7 @@ export class EditorJobs {
     if (!job) throw new Error('Job not found');
     return { ...job };
   }
-  background(comic: string, panel: number, kind: 'background' | 'character' | 'speech' = 'background', instructions = ''): Job {
+  background(comic: string, panel: number, kind: 'background' | 'character' | 'speech' = 'background', instructions = '', suggest = false): Job {
     if (!comic || /[\\/:\0]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
@@ -151,8 +156,43 @@ export class EditorJobs {
     const previous = this.jobs.get(comic);
     if (previous?.state === 'running' && previous.kind === kind && previous.panel === panel) return { ...previous };
     if (this.busy) throw new Error('Editor busy: wait for the current generation job.');
-    const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'running', ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 2000) } : {}) };
+    const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'running', ...(suggest ? { suggest } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 2000) } : {}) };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
+  }
+  /** Starts a speech job that first asks the agent for bubble boxes and tails (coordinates only), then re-renders from code. */
+  suggestPositions(comic: string, panel: number): Job {
+    const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
+    if (!dir) throw new Error('Comic not found');
+    const target = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[panel - 1];
+    if (!target) throw new Error('Invalid panel number');
+    if (target.style === 'sketch') throw new PanelError('Suggest positions is not available for sketch panels.', 400);
+    if (!dialogueLines(target).length) throw new PanelError('This panel has no dialogue.', 400);
+    if (!confined(dir, characterFileName(panel - 1)) || !validScene(dir, panel - 1)) throw new PanelError('Generate the character scene before suggesting positions.', 400);
+    if (this.jobs.get(comic)?.state === 'running') throw new PanelError('Wait for generation to finish.', 409);
+    return this.background(comic, panel, 'speech', '', true);
+  }
+  /**
+   * Asks the agent for bubble positions, validates them and saves them to panels.json. Returns an undo for
+   * when the re-render fails, so that a failed job leaves panels.json as it was.
+   */
+  private async applySuggestion(job: Job, dir: string): Promise<() => void> {
+    const path = join(dir, 'panels.json'), text = readFileSync(path, 'utf8');
+    const panels = loadPanels(text), panel = panels.panels[job.panel! - 1];
+    const image = join(dir, characterFileName(job.panel! - 1));
+    const size = pngSize(image);
+    mkdirSync(join(dir, '.candidates'), { recursive: true });
+    const out = join(dir, '.candidates', `${randomUUID()}_suggest.json`);
+    try {
+      const prompt = suggestPositionsPrompt(panel, image, size, out);
+      (job.prompts ??= []).push({ label: 'Prompt 1', text: prompt }); job.mode ??= 'agent';
+      try { this.save(job); } catch { /* Progress display is best effort. */ }
+      const result = await this.exec(job, dir, prompt);
+      if (result.exitCode !== 0) throw new Error(`Codex exited ${result.exitCode}: ${result.output.slice(-2000)}`);
+      if (!existsSync(out)) throw new Error('Codex did not write the suggested positions.');
+      panel.bubbles = parseSuggestions(readFileSync(out, 'utf8'), panel, size, loadFont());
+      commitPanels(this.root, path, text, panels);
+    } finally { rmSync(out, { force: true }); }
+    return () => writeFileSync(path, text);
   }
   /** Starts a preview sketch (reference only): held for Accept/Reject, never touching stage images, approvals or status. */
   sketch(comic: string, panel: number, stage: number, scope: string): Job {
@@ -469,7 +509,15 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       this.hold(job, { files: [{ name, temp }], inputs: [] }); return;
     }
     if (job.kind === 'speech') {
-      this.hold(job, await stagePanelSpeech({ comicDir: dir, codex: recording, status: readStatus(dir), ask: async () => { throw new Error('Interactive generation is unavailable'); }, log: () => {} }, job.panel! - 1)); return;
+      const undo = job.suggest ? await this.applySuggestion(job, dir) : undefined;
+      let staged;
+      try { staged = await stagePanelSpeech({ comicDir: dir, codex: recording, status: readStatus(dir), ask: async () => { throw new Error('Interactive generation is unavailable'); }, log: () => {} }, job.panel! - 1); }
+      catch (error) { undo?.(); throw error; }
+      if (undo) { // new bubbles: this panel's speech must be approved again
+        const status = readStatus(dir);
+        if (status.accepted?.['6']?.includes(job.panel! - 1)) writeStatus(dir, { ...status, ...revisitPanel(status, 6, job.panel! - 1) });
+      }
+      this.hold(job, staged); return;
     }
     if (job.kind === 'character') {
       this.hold(job, await stageCharacterScene(this.root, dir, job.panel! - 1, ruled)); return;

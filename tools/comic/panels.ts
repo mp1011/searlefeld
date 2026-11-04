@@ -19,6 +19,19 @@ export interface PanelBackground {
 /** 'sketch': shapes, sizes, positions and angles only, no fine detail. 'inked': the finished look. */
 export type PanelStyle = 'sketch' | 'inked';
 
+export interface BubbleBox { x: number; y: number; width: number; height: number }
+export interface BubblePoint { x: number; y: number }
+
+/** A code-drawn speech bubble; all coordinates are in panel pixels. */
+export interface Bubble {
+  speaker: string;
+  box: BubbleBox;
+  /** The tail tip. */
+  tail: BubblePoint;
+  /** Where the speaker's mouth is; the tail is aimed toward it. Optional (older files and unsuggested bubbles lack it). */
+  mouth?: BubblePoint;
+}
+
 export interface Panel {
   /** Chosen by the user before the first AI image step; asked for when absent. */
   style?: PanelStyle;
@@ -28,6 +41,8 @@ export interface Panel {
   column: number;
   background: PanelBackground;
   characters: PanelCharacter[];
+  /** Speech bubbles; absent until speech is first generated. */
+  bubbles?: Bubble[];
 }
 
 export interface Panels {
@@ -93,6 +108,39 @@ function validateCharacter(c: unknown, path: string, errors: string[]): void {
   for (const key of ['character', 'action', 'mood', 'dialogue']) checkString(c, key, path, errors);
 }
 
+function checkCoord(obj: Record<string, unknown>, key: string, path: string, errors: string[], positive: boolean): void {
+  const v = obj[key];
+  if (typeof v !== 'number' || !Number.isFinite(v)) return void errors.push(`${path}.${key} must be a number`);
+  if (positive ? v <= 0 : v < 0) errors.push(`${path}.${key} must be ${positive ? 'greater than 0' : 'at least 0'} (got ${v})`);
+}
+
+function validateBubble(b: unknown, path: string, errors: string[]): void {
+  if (!isObject(b)) return void errors.push(`${path} must be an object`);
+  checkString(b, 'speaker', path, errors);
+  if (!isObject(b.box)) {
+    errors.push(`${path}.box must be an object`);
+  } else {
+    checkCoord(b.box, 'x', `${path}.box`, errors, false);
+    checkCoord(b.box, 'y', `${path}.box`, errors, false);
+    checkCoord(b.box, 'width', `${path}.box`, errors, true);
+    checkCoord(b.box, 'height', `${path}.box`, errors, true);
+  }
+  if (!isObject(b.tail)) {
+    errors.push(`${path}.tail must be an object`);
+  } else {
+    checkCoord(b.tail, 'x', `${path}.tail`, errors, false);
+    checkCoord(b.tail, 'y', `${path}.tail`, errors, false);
+  }
+  if (b.mouth !== undefined) {
+    if (!isObject(b.mouth)) {
+      errors.push(`${path}.mouth must be an object`);
+    } else {
+      checkCoord(b.mouth, 'x', `${path}.mouth`, errors, false);
+      checkCoord(b.mouth, 'y', `${path}.mouth`, errors, false);
+    }
+  }
+}
+
 function validatePanel(p: unknown, path: string, errors: string[]): void {
   if (!isObject(p)) return void errors.push(`${path} must be an object`);
   if (p.style !== undefined && p.style !== 'sketch' && p.style !== 'inked') {
@@ -117,6 +165,10 @@ function validatePanel(p: unknown, path: string, errors: string[]): void {
     errors.push(`${path}.characters must be an array`);
   } else {
     p.characters.forEach((c, i) => validateCharacter(c, `${path}.characters[${i}]`, errors));
+  }
+  if (p.bubbles !== undefined) {
+    if (!Array.isArray(p.bubbles)) errors.push(`${path}.bubbles must be an array`);
+    else p.bubbles.forEach((b, i) => validateBubble(b, `${path}.bubbles[${i}]`, errors));
   }
 }
 

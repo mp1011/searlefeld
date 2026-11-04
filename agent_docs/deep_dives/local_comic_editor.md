@@ -143,11 +143,16 @@ live model generation or agent-started server is needed.
 ## Speech generation
 
 `POST /comics/:name/speech` runs `generatePanelSpeech` from `stages/speech.ts`
-through the shared persisted jobs, retry and lock mechanism. It loads saved dialogue
-in character-array order and reuses the CLI prompt, artifact names and magenta-key
-compositor. Silent panels create a transparent speech layer without Codex. Temporary
-outputs keep the previous speech image intact on model/compositing failure; changed
-panel data or character artwork rejects publication. No interactive prompts run.
+through the shared persisted jobs, retry and lock mechanism. Bubbles are drawn in code
+(no Codex call): `stages/bubbles.ts` lays out default bubbles (stacked from the top in
+reading order, tails pointing down toward each speaker's horizontal slot), saves them to the
+panel's `bubbles` in `panels.json` when none exist, wraps the exact dialogue with the bundled
+Comic Neue Bold (`tools/comic/fonts/`, OFL), builds an SVG with outlined text paths and
+rasterises it with sharp. The pure SVG builder is reusable for live previews. Artifact names are
+unchanged (`NN_speech.png`, `NN_background_character_speech.png`). Panels with no dialogue get a
+transparent layer. The speech tweak prompt was removed (nothing AI-drawn to tweak); the CLI
+tweak option just explains this. Temporary outputs keep the previous speech image intact on
+failure; changed panel data or character artwork rejects publication.
 
 Prerequisite validation requires approved, matching UI
 character scenes and invalidates nothing. Speech approval requires
@@ -288,3 +293,15 @@ trimmed, max 2000 chars, stored on the job). Every agent prompt of that job gets
 - Stages 4-6 render `.stage-view`: the artwork, or the region drawing step, comes **first** in `.stage-art`. After it, `.stage-controls` holds the Approve form (with its "approved" note) and then the `.image-actions` grid. Editor images marked `data-zoom` are capped at `calc(100vh - 190px)`, so the whole image fits on screen without scrolling. The region image keeps `width:auto` so its aspect ratio, and the source-pixel mapping of the drag rectangle, stay correct.
 - **Zoomable images are explicit.** Only `img[data-zoom]` opens the full-size viewer (`COMPARISON_SCRIPT`) and gets the `zoom-in` cursor. The marked images are stage artwork, the full comic, the comparison image, the held candidate, the crop original, and catalog artwork. Sidebar panel thumbnails, which are navigation links and get `cursor:pointer`, are not marked. Neither are the region drawing image and the reference-picker thumbnails. When you render a new image, add `data-zoom` only if clicking it should open the viewer.
 - Test: `tools/comic/tests/editorLayout.test.ts` (rendered DOM order and zoom markers).
+
+## Speech position editor
+
+On the Speech stage, "Edit Speech Positions" (`?panel=N&stage=6&positions=1`) appears for a non-sketch panel with a character image and saved `bubbles`. `editor/speechPositions.ts` owns the view, the client script (`/assets/speech-positions.js`) and the server logic. Design choice: the preview is rendered **on the server** — the script debounces drags and sets a transparent overlay `<img>` to `GET /comics/:name/speech-preview?panel=N&boxes=<json>`, which returns the SVG from the same `buildBubblesSvg` that writes the saved layer, so text re-wraps live with no font code in the browser. Drag handles are plain divs positioned in displayed pixels; values are converted to source pixels and written into numeric `bubble.N.*` inputs, which are also the no-JavaScript fallback.
+
+`POST /comics/:name/speech-positions` validates (same bubble count and speakers, boxes inside the character image, minimum size), writes `panels.json`, clears only that panel's `accepted['6']` via `revisitPanel`, then redirects to the ordinary speech job, which re-renders the layer and composite from the saved bubbles with no Codex call. Moving a bubble also moves its tail; tail-only dragging is subtask 03. The minimum size floor is capped at a bubble's saved size so small default bubbles can be saved unchanged. PNG dimensions are read from the header because the routes are synchronous. Tests: `tools/comic/tests/editorSpeechPositions.test.ts`. Manual check (user-run server): drag/resize, confirm, compare the saved composite with the preview.
+
+## Bubble/dialogue sync
+`reconcileBubbles(panel, size, font)` (`tools/comic/stages/bubbles.ts`) matches saved bubbles to dialogue by speaker and order of appearance. Matched bubbles keep box position and tail and only grow (height first, then width, clamped to the panel) when the text no longer fits; new speakers get the default placement; bubbles without a line are dropped. It runs on panel-form save (`savePanel`, when the character image exists), in `ensureBubbles` before speech generation, and in the speech position editor view/preview/save. `pngSize` lives in `fsutil.ts`.
+
+## AI-suggested bubble positions
+"Suggest positions" (Speech stage, inked panel with a valid character scene and dialogue) POSTs `/comics/:name/suggest-positions` → `EditorJobs.suggestPositions`, an ordinary `speech` job with `suggest: true`. Before the usual code-drawn render, `applySuggestion` runs one non-interactive Codex call (`suggestPositionsPrompt` in `stages/suggestBubbles.ts`: image path, panel pixel size, speakers/lines as quoted JSON) asking for a JSON file in `.candidates/`. `parseSuggestions` treats it as untrusted: bad JSON, wrong count or speakers throw; coordinates are clamped to the panel (min box size, `clampTail`); then `reconcileBubbles` grows boxes that cannot fit the text. The result is saved with `commitPanels`; if the re-render then fails, panels.json is restored. On success this panel's speech approval is cleared. Failures leave panels.json, status and images unchanged and surface as a failed job with Retry. Tests: `tools/comic/tests/editorSuggestPositions.test.ts` (fake Codex). Manual check (user-run server, real model): suggest on a real panel and open it in Edit Speech Positions.

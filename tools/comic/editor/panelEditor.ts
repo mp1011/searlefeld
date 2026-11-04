@@ -1,7 +1,11 @@
-import { speechFileName } from '../stages/speech';
+import { speechFileName, speechLayerFileName } from '../stages/speech';
+import { speakers } from '../stages/bubbles';
+import { characterFileName } from '../stages/character';
+import { loadFont, reconcileBubbles } from '../stages/bubbles';
+import { pngSize, writeFileAtomic } from '../fsutil';
 import { validScene } from '../uiCharacter';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { loadPanels, validateLayout, validateReferences, type Panels } from '../panels';
 import { backgroundFileName, resolveReference } from '../stages/background';
@@ -54,7 +58,7 @@ function validate(root: string, panels: Panels): void {
   if (errors.length) throw new PanelError(errors.join('\n'));
 }
 export function savePanel(root: string, name: string, form: URLSearchParams): void {
-  const { path, text, panels, panel } = open(root, name, form);
+  const { dir, path, text, panels, panel } = open(root, name, form);
   panels.title = required(form, 'title');
   const rules = form.get('generation_rules')?.trim();
   if (rules) panels.generation_rules = rules; else if (rules !== undefined) delete panels.generation_rules;
@@ -74,6 +78,11 @@ export function savePanel(root: string, name: string, form: URLSearchParams): vo
     const index = Number(operation.slice(7));
     if (!Number.isInteger(index) || index < 0 || index >= count) throw new PanelError('Invalid character entry');
     target.characters.splice(index, 1);
+  }
+  const image = join(dir, characterFileName(panel - 1));
+  if (target.bubbles?.length && existsSync(image)) {
+    const bubbles = reconcileBubbles(target, pngSize(image), loadFont());
+    if (bubbles.length) target.bubbles = bubbles; else delete target.bubbles;
   }
   commitPanels(root, path, text, panels);
 }
@@ -104,9 +113,19 @@ export function approvePanel(root: string, name: string, form: URLSearchParams):
   const status: Status = { ...raw, ...readStatus(dir) };
   status.accepted = { ...status.accepted, [stage]: [...new Set([...(status.accepted?.[stage] || []), panel - 1])] };
   const complete = panels.panels.every((_, i) => status.accepted![stage].includes(i));
-  if (complete) {
-    status.completed = [...new Set([...status.completed, stage])];
-    status.stage = Math.max(status.stage, stage + 1);
+  const finish = (st: number) => {
+    if (!panels.panels.every((_, i) => status.accepted![st].includes(i))) return;
+    status.completed = [...new Set([...status.completed, st])];
+    status.stage = Math.max(status.stage, st + 1);
+  };
+  finish(stage);
+  // A panel with no speech has nothing to draw: its character image is the panel image, and the speech stage is approved with it.
+  const thisPanel = panels.panels[panel - 1];
+  if (stage === 5 && thisPanel.style !== 'sketch' && !speakers(thisPanel).length) {
+    writeFileAtomic(join(dir, speechFileName(panel - 1)), readFileSync(join(dir, characterFileName(panel - 1))));
+    rmSync(join(dir, speechLayerFileName(panel - 1)), { force: true });
+    status.accepted = { ...status.accepted, 6: [...new Set([...(status.accepted?.['6'] || []), panel - 1])] };
+    finish(6);
   }
   // Explicit revisits walk every subsequent panel even if all later approvals already exist.
   const next = nextSelection({ stage, panel }, panels.panels.length);
