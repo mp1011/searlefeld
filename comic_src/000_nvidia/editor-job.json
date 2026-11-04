@@ -3,7 +3,7 @@
   "kind": "panels",
   "comic": "000_nvidia",
   "source": "agent_docs/comic_notes/situations/nvidia.md",
-  "state": "running",
+  "state": "succeeded",
   "prompts": [
     {
       "label": "Prompt 1",

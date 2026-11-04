@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/image_generator/advanced_image_editing/manual_speech_editor/plan.md
 ---
 

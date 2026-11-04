@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 ---
 
 # Tweak Image for the Speech stage

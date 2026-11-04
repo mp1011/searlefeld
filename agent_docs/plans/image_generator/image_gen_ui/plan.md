@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/image_generator/image_gen_ui/01_local_editor_and_comic_browser.md
   - plans/image_generator/image_gen_ui/02_new_comic.md

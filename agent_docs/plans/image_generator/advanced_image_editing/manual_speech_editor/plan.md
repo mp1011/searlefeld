@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/image_generator/advanced_image_editing/manual_speech_editor/01_code_drawn_bubbles.md
   - plans/image_generator/advanced_image_editing/manual_speech_editor/02_speech_position_editor.md

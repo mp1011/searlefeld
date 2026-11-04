@@ -1,5 +1,5 @@
 ---
-status: Not Started
+status: Cancelled
 subtask_of: plans/image_generator/image_gen_ui/plan.md
 ---
 
@@ -32,3 +32,6 @@ Regenerate a panel several times, browse prior versions, restore one, and verify
 ## Verification Plan
 
 Agree the restore and approval policy before implementation. Run focused history/restore tests and applicable type/build checks; record commands, results and a browser restoration walkthrough.
+
+# CANCELLED
+Justification: decision made to only keep the previous item and not keep a history
