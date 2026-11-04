@@ -36,5 +36,5 @@ Reuse the reference listing/preview UI from `referenceCompare.ts`. Store the cho
 ## Implementation Notes
 - `tools/comic/editor/referenceChoice.ts`: `chooseReference` (POST `/comics/<name>/reference`, empty `reference` clears) accepts only ids from `listReferences`. Stage 4 writes `panels.json` `background.reference` through `commitPanels` (shared with `savePanel`); stages 5/6 persist to `<comic>/stage-references.json` (`"<stage>-<panel>"` keys), so the choice survives a restart.
 - `referenceNote` appends a `USER-CHOSEN REFERENCE IMAGE` line (absolute path) to every character/speech agent prompt and tweak prompt; background keeps the existing reference behavior.
-- The picker (thumbnail radios) is opened with `&pick=1`; the menu always shows the "Choose Reference Image" control, current choice and Clear. The choice is listed in the Compare pane as "Chosen reference · …".
+- The picker is a dropdown (`<select name="reference">`) with a preview image underneath that updates on change; the menu always shows it, the current choice and Clear. The choice is listed in the Compare pane as "Chosen reference · …".
 - Assumption from Context kept: stage 5/6 references are extra visual input only. Tests: `tests/editorChooseReference.test.ts`.

@@ -40,8 +40,9 @@ it.each([4, 5, 6])('shows Choose Reference Image at stage %i with and without an
   for (const withImage of [false, true]) {
     const { root } = await fixture(withImage);
     expect(page(root, stage, false)).toContain('Choose Reference Image');
-    expect(page(root, stage, false)).not.toContain('location/x.png');
+    expect(page(root, stage)).toContain('<select name="reference"');
     expect(page(root, stage)).toContain('location/x.png');
+    expect(page(root, stage)).toContain('class="reference-preview"');
   }
 });
 

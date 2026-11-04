@@ -53,7 +53,7 @@ export function comparisonView(options: Comparison[], base: string, panel: numbe
   };
   const choice = (option: Comparison) => `<option value="${escape(option.id)}"${option === selected ? ' selected' : ''} data-url="${escape(option.url || '')}" data-message="${escape(fallbackMessage(option))}">${escape(option.label)}</option>`;
   const status = selected.url ? 'Loading comparison image…' : fallbackMessage(selected);
-  return `<section aria-label="Comparison"><h2>Compare</h2><form method="get" action="${base}"><input type="hidden" name="panel" value="${panel}"><input type="hidden" name="stage" value="${stage}"><input type="hidden" name="full" value="1"><label>Comparison image<select name="compare">${options.map(choice).join('')}</select></label><button>Show comparison</button></form><nav aria-label="Comparison navigation">${link(-1, 'Previous reference')} · ${link(1, 'Next reference')}</nav><h3 id="comparison-title">${escape(selected.label)}</h3><p role="status" id="comparison-status">${escape(status)}</p><img id="comparison-image"${selected.url ? ` src="${escape(selected.url)}"` : ' hidden'} alt="${escape(selected.label)}"></section>`;
+  return `<section aria-label="Comparison"><h2>Compare</h2><form method="get" action="${base}"><input type="hidden" name="panel" value="${panel}"><input type="hidden" name="stage" value="${stage}"><input type="hidden" name="full" value="1"><label>Comparison image<select name="compare">${options.map(choice).join('')}</select></label><button>Show comparison</button></form><nav aria-label="Comparison navigation">${link(-1, 'Previous reference')} · ${link(1, 'Next reference')}</nav><h3 id="comparison-title">${escape(selected.label)}</h3><p role="status" id="comparison-status">${escape(status)}</p><img id="comparison-image" data-zoom${selected.url ? ` src="${escape(selected.url)}"` : ' hidden'} alt="${escape(selected.label)}"></section>`;
 }
 
 /** Full-screen modal: panel image left, comparison right; Back / Side by Side / Flip. Behavior lives in COMPARISON_SCRIPT (CSP forbids inline scripts). */
@@ -87,7 +87,7 @@ document.addEventListener('error', function (e) {
   if (e.target && e.target.id === 'comparison-image') document.getElementById('comparison-status').textContent = 'Comparison image could not be loaded. Restore the reference file and refresh.';
 }, true);
 document.addEventListener('click', function (e) {
-  var t = e.target, im = t && t.closest ? t.closest('img') : null;
+  var t = e.target, im = t && t.closest ? t.closest('img[data-zoom]') : null; // only data-zoom images open the viewer (and get the zoom-in cursor)
   if (im && im.src && !im.closest('.modal') && !im.closest('a')) {
     var m = document.createElement('div');
     m.className = 'modal'; m.id = 'image-viewer'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Full-size image');

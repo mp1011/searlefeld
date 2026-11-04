@@ -37,7 +37,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       }
       if (edit[2] === 'tweak') {
         const generator = form.get('generator');
-        if (generator !== 'background' && generator !== 'character') throw new PanelError('Tweak Image is not available for this stage.', 400);
+        if (generator !== 'background' && generator !== 'character' && generator !== 'speech') throw new PanelError('Tweak Image is not available for this stage.', 400);
         return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '').id)}`);
       }
       if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);

@@ -45,7 +45,7 @@ function cropView(job: Job): string {
   const src = `/assets/references/${c.reference.split('/').map(encodeURIComponent).join('/')}`;
   const rect = `left:${pct(b.left, s.width)};top:${pct(b.top, s.height)};width:${pct(b.width, s.width)};height:${pct(b.height, s.height)}`;
   return `<p class="crop-info">Crop: ${b.width}x${b.height} px at (${b.left}, ${b.top}) of the ${s.width}x${s.height} original.</p>`
-    + `<details class="crop-original"><summary>Show original with crop region</summary><div style="position:relative;display:inline-block;max-width:100%"><img src="${src}?v=${Date.now()}" alt="Original image" style="display:block;max-width:100%;cursor:default"><div class="crop-rect" style="position:absolute;box-sizing:border-box;border:3px solid #ffeb00;outline:1px solid #000;pointer-events:none;${rect}"></div></div></details>`;
+    + `<details class="crop-original"><summary>Show original with crop region</summary><div style="position:relative;display:inline-block;max-width:100%"><img src="${src}?v=${Date.now()}" alt="Original image" data-zoom style="display:block;max-width:100%"><div class="crop-rect" style="position:absolute;box-sizing:border-box;border:3px solid #ffeb00;outline:1px solid #000;pointer-events:none;${rect}"></div></div></details>`;
 }
 
 function promptsView(job: Job): string {
@@ -65,7 +65,7 @@ export function candidateUrl(job: Job): string | undefined {
 function candidateView(job: Job, embedded = false): string {
   const id = encodeURIComponent(job.id);
   const url = candidateUrl(job);
-  const image = url ? `<img id="candidate-image" src="${url}" alt="Generated ${escape(job.kind)} candidate" style="max-width:100%">` : '';
+  const image = url ? `<img id="candidate-image" src="${url}" alt="Generated ${escape(job.kind)} candidate" data-zoom>` : '';
   const head = embedded ? STYLE : `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Review ${escape(job.kind)} for panel ${job.panel}</h1><p>${escape(job.comic)}</p>`;
   if (job.tweaking) return `${head}${spinnerBlock(job, 'Tweaking the image.')}${image}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
   const failed = job.error ? `<p role="alert">${escape(job.error)}</p>${job.lastTweak ? `<form method="post" action="/jobs/${id}/tweak"><input type="hidden" name="request" value="${escape(job.lastTweak)}"><button>Retry tweak</button></form>` : ''}` : '';

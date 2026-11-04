@@ -112,7 +112,7 @@
       "row": 2,
       "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch_focus.png",
+        "reference": "location/apartment/couch.png",
         "description": "Return to the wider couch view from the opening. Both characters resume their game in the ordinary, comfortable apartment.",
         "mode": "reference"
       },

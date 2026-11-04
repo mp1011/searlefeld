@@ -1,10 +1,11 @@
-import { stagePanelSpeech, dialogueLines, speechFileName } from '../stages/speech';
+import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
 import { stitchComic } from '../stages/stitch';
 import { validateCharacterPrerequisites } from '../characterValidity';
 import { stageCharacterScene, writeCharacterRecord } from './characterScene';
 import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type StagedTemp } from '../staged';
 import { validScene } from '../uiCharacter';
+import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
 import type { Codex, CodexResult } from '../codex';
 import { withGenerationRules } from '../generationRules';
 import { stagePanelBackground, resolveReference, backgroundPlan, backgroundFileName } from '../stages/background';
@@ -247,17 +248,19 @@ export class EditorJobs {
     return { ...job };
   }
   /** Starts a tweak of the published image of a stage: a copy is held as a candidate and tweaked; the published file is untouched until Accept. */
-  tweakImage(comic: string, panel: number, kind: 'background' | 'character', request: string, region?: RegionBox): Job {
+  tweakImage(comic: string, panel: number, kind: 'background' | 'character' | 'speech', request: string, region?: RegionBox): Job {
     if (!comic || /[\/: ]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
-    if (kind !== 'background' && kind !== 'character') throw new Error('Tweak Image is not available for this stage.');
+    if (kind !== 'background' && kind !== 'character' && kind !== 'speech') throw new Error('Tweak Image is not available for this stage.');
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new Error('Invalid panel number');
     const text = request.trim();
     if (!text) throw new PanelError('Describe the changes you want before submitting a tweak.', 400);
-    const name = kind === 'background' ? backgroundFileName(panel - 1) : characterFileName(panel - 1);
-    if (!confined(dir, name)) throw new Error('There is no image to tweak. Generate one first.');
+    if (kind === 'speech' && region) throw new PanelError('Edit Region is not available for this stage.', 400);
+    const name = kind === 'background' ? backgroundFileName(panel - 1) : kind === 'speech' ? speechFileName(panel - 1) : characterFileName(panel - 1);
+    const layerName = speechLayerFileName(panel - 1);
+    if (!confined(dir, name) || (kind === 'speech' && !confined(dir, layerName))) throw new Error('There is no image to tweak. Generate one first.');
     if (region) {
       const { width, height } = pngSize(join(dir, name));
       const ok = [region.x, region.y, region.width, region.height].every(Number.isInteger) && region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0;
@@ -268,8 +271,10 @@ export class EditorJobs {
     const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'awaiting_review', mode: 'agent', prompts: [], ...(region ? { region: { ...region, request: text } } : {}) };
     const held = this.candidatePath(job);
     rmSync(held, { recursive: true, force: true }); mkdirSync(held, { recursive: true });
-    copyFileSync(join(dir, name), join(held, name));
-    job.candidate = { files: [name], inputs: inputDigests(dir, ['panels.json', name, ...(kind === 'character' ? [backgroundFileName(panel - 1)] : [])]) };
+    // Speech publishes a layer plus a composite: both are held and stay consistent (layer first, composite last).
+    const files = kind === 'speech' ? [layerName, name] : [name];
+    for (const f of files) copyFileSync(join(dir, f), join(held, f));
+    job.candidate = { files, inputs: inputDigests(dir, ['panels.json', ...files, ...(kind === 'character' ? [backgroundFileName(panel - 1)] : kind === 'speech' ? [characterFileName(panel - 1)] : [])]) };
     this.jobs.set(comic, job); this.busy = true;
     return this.tweak(comic, text);
   }
@@ -291,6 +296,8 @@ export class EditorJobs {
     const held = this.candidatePath(job), current = join(held, job.candidate!.files[job.candidate!.files.length - 1]);
     const temp = join(held, `${randomUUID()}_tweak.png`);
     try {
+      if (job.kind === 'speech') await this.speechTweak(job, text, held);
+      else {
       const published = join(this.root, COMIC_SRC_DIR, job.comic, job.candidate!.files[job.candidate!.files.length - 1]);
       const base = job.region ? published : current;
       const before = await imageSize(base);
@@ -311,6 +318,7 @@ export class EditorJobs {
         writeFileSync(temp, await sharp(published).composite([{ input: piece, left, top }]).png().toBuffer());
       }
       renameSync(temp, current);
+      }
       job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak;
       job.tweaking = false;
       if (this.autoAccepts(job)) this.accept(job.id);
@@ -322,6 +330,30 @@ export class EditorJobs {
       job.tweaking = false;
       try { this.save(job); } catch { /* In-memory state stays correct. */ }
     }
+  }
+  /** Tweaks the held speech layer (drawn on the key colour for the agent), then re-keys it and rebuilds the composite so both files agree. */
+  private async speechTweak(job: Job, text: string, held: string): Promise<void> {
+    const dir = join(this.root, COMIC_SRC_DIR, job.comic), index = job.panel! - 1;
+    const layer = join(held, speechLayerFileName(index)), composite = join(held, speechFileName(index));
+    const guide = join(held, `${randomUUID()}_guide.png`), temp = join(held, `${randomUUID()}_speech_tweak.png`), keyed = join(held, `${randomUUID()}_keyed.png`);
+    try {
+      const before = await imageSize(layer);
+      const flat = await sharp({ create: { width: before.width, height: before.height, channels: 3, background: KEY_COLOR } }).composite([{ input: layer }]).png().toBuffer();
+      writeFileSync(guide, flat); writeFileSync(temp, flat);
+      const originals = (job.prompts ?? []).filter(p => p.label.startsWith('Prompt '));
+      const note = ` The image contains only speech bubbles on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, keep that colour out of the bubbles and text, and keep every line of text spelled exactly as it is unless the request says otherwise.`;
+      const prompt = candidateTweakPrompt(originals[originals.length - 1]?.text, guide, temp, text) + note + referenceNote(this.root, dir, job.kind, job.panel);
+      (job.prompts ??= []).push({ label: `Tweak ${job.prompts.filter(p => p.label.startsWith('Tweak ')).length + 1}`, text: prompt });
+      try { this.save(job); } catch { /* Progress display is best effort. */ }
+      const result = await this.exec(job, dir, prompt);
+      if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} while tweaking: ${result.output.slice(-2000)}`);
+      const after = await imageSize(temp);
+      if (after.width !== before.width || after.height !== before.height) throw new Error(`Tweaked image is ${after.width}x${after.height}, expected ${before.width}x${before.height}.`);
+      writeFileSync(keyed, await keyToAlpha(readFileSync(temp)));
+      const scene = join(dir, characterFileName(index)), rebuilt = join(held, `${randomUUID()}_composite.png`);
+      try { await compositeLayer(keyed, scene, rebuilt); renameSync(rebuilt, composite); } finally { rmSync(rebuilt, { force: true }); }
+      renameSync(keyed, layer);
+    } finally { rmSync(guide, { force: true }); rmSync(keyed, { force: true }); }
   }
   /** Blends the border of a held region-edit candidate: only a band around the region border is taken from the agent's output. */
   fixSeams(id: string): Job {

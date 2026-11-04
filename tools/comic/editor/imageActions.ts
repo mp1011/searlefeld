@@ -30,16 +30,13 @@ export interface ImageActionState {
   stage?: number;
   references?: { id: string; url: string }[];
   chosen?: string;
-  /** Show the full library picker (opened via `pick=1`); otherwise only a link and the current choice. */
-  picking?: boolean;
-  pickHref?: string;
   regionHref?: string;
 }
 
 export const IMAGE_ACTIONS: ImageAction[] = [
   { label: 'Generate Image', target: '', enabled: s => !s.hasImage, instructions: true },
   { label: 'Regenerate Image (discard current)', target: '', enabled: s => s.hasImage, instructions: true },
-  { label: 'Tweak Image', target: 'tweak', enabled: s => s.hasImage && s.generator !== 'speech', request: true },
+  { label: 'Tweak Image', target: 'tweak', enabled: s => s.hasImage, request: true },
   { label: 'Edit Region', target: 'region', enabled: s => s.hasImage && s.generator !== 'speech', region: true },
   { label: 'Generate Preview Sketch (stage only)', target: 'sketch', enabled: () => true, fields: { scope: 'stage', stage: '{stage}' } },
   { label: 'Generate Preview Sketch (all stages)', target: 'sketch', enabled: () => true, fields: { scope: 'all', stage: '{stage}' } },
@@ -59,15 +56,16 @@ export function imageActions(state: ImageActionState): string {
   return `<div class="image-actions">${forms.join('')}</div>`;
 }
 
-/** Reference picker: thumbnails from the reference library (radio per image); empty choice clears. */
+/** Reference picker: a dropdown of the reference library with a preview of the selected image underneath. */
 function referencePicker(state: ImageActionState, action: ImageAction): string {
   const refs = state.references ?? [];
   const current = state.chosen ? `<p>Current reference: <strong>${escape(state.chosen)}</strong></p>` : '<p>No reference chosen.</p>';
-  const options = refs.map(r => `<label class="reference-option"><input type="radio" name="reference" value="${escape(r.id)}"${r.id === state.chosen ? ' checked' : ''}><img src="${escape(r.url)}" alt="${escape(r.id)}" loading="lazy" width="96"><span>${escape(r.id)}</span></label>`).join('');
+  const selected = refs.find(r => r.id === state.chosen) ?? refs[0];
+  const options = refs.map(r => `<option value="${escape(r.id)}" data-url="${escape(r.url)}"${r.id === selected?.id ? ' selected' : ''}>${escape(r.id)}</option>`).join('');
   const clear = state.chosen ? `<button name="reference" value="" formnovalidate>Clear reference</button>` : '';
   const hidden = `${state.token}<input type="hidden" name="stage" value="${state.stage ?? ''}">`;
-  const open = state.picking
-    ? `<form method="post" action="${state.base}/${action.target}">${hidden}<h3>${escape(action.label)}</h3><div class="reference-picker">${options || '<p>No reference images found.</p>'}</div><button>Use selected reference</button></form>`
-    : `<a role="button" href="${state.pickHref}">${escape(action.label)}</a>`;
-  return `<div class="reference-choice">${current}${open}${clear ? `<form method="post" action="${state.base}/${action.target}">${hidden}${clear}</form>` : ''}</div>`;
+  const form = refs.length
+    ? `<form method="post" action="${state.base}/${action.target}">${hidden}<label>${escape(action.label)}<select name="reference" data-preview="reference-preview">${options}</select></label><img id="reference-preview" class="reference-preview" src="${escape(selected!.url)}" alt="Reference preview"><button>Use selected reference</button></form>`
+    : '<p>No reference images found.</p>';
+  return `<div class="reference-choice">${current}${form}${clear ? `<form method="post" action="${state.base}/${action.target}">${hidden}${clear}</form>` : ''}</div>`;
 }

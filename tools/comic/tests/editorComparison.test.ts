@@ -37,7 +37,7 @@ it('filters references by location and mapped cast, confines links, and browses 
   expect(routeEditor(root, '/assets/references/location/home/b.png').body).toEqual(png);
   expect(['panels.json', 'status.json'].map(f => readFileSync(join(dir, f), 'utf8'))).toEqual(before);
   const switched = String(routeEditor(root, '/comics/000_test?panel=2&stage=5&compare=location%2Fhome%2Fb.png').body);
-  expect(switched).not.toContain('location/home/b.png');
+  expect(switched.split('aria-label="Comparison"')[1]).not.toContain('location/home/b.png');
 });
 it('reports absent, unmapped and missing references while preserving the panel view', () => {
   const root = mkdtempSync(join(tmpdir(), 'comparison-')); roots.push(root);
