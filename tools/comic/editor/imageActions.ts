@@ -65,7 +65,7 @@ function referencePicker(state: ImageActionState, action: ImageAction): string {
   const clear = state.chosen ? `<button name="reference" value="" formnovalidate>Clear reference</button>` : '';
   const hidden = `${state.token}<input type="hidden" name="stage" value="${state.stage ?? ''}">`;
   const form = refs.length
-    ? `<form method="post" action="${state.base}/${action.target}">${hidden}<label>${escape(action.label)}<select name="reference" data-preview="reference-preview">${options}</select></label><img id="reference-preview" class="reference-preview" src="${escape(selected!.url)}" alt="Reference preview"><button>Use selected reference</button></form>`
+    ? `<form method="post" action="${state.base}/${action.target}">${hidden}<label>${escape(action.label)}<select name="reference" data-preview="reference-preview">${options}</select></label><img id="reference-preview" class="reference-preview" src="${escape(selected!.url)}" alt="Reference preview"><label>Instructions for the crop (optional)<textarea name="instructions" rows="2" placeholder="e.g. zoom out a little"></textarea></label><button>Use selected reference</button></form>`
     : '<p>No reference images found.</p>';
   return `<div class="reference-choice">${current}${form}${clear ? `<form method="post" action="${state.base}/${action.target}">${hidden}${clear}</form>` : ''}</div>`;
 }

@@ -18,13 +18,20 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
   try {
     const stitch = /^\/comics\/([^/]+)\/stitch$/.exec(path);
     if (method === 'POST' && stitch) return redirect(`/jobs/${encodeURIComponent(jobs.stitch(decodeURIComponent(stitch[1])).id)}`);
+    const preview = /^\/comics\/([^/]+)\/preview-sketch$/.exec(path);
+    if (method === 'POST' && preview) return redirect(`/jobs/${encodeURIComponent(jobs.previewSketch(decodeURIComponent(preview[1])).id)}`);
     const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);
       const form = new URLSearchParams(body);
       if (edit[2] === 'reference') {
-        if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);
+        if (jobs.list().some(job => job.state === 'running' || job.state === 'awaiting_review')) throw new PanelError('Wait for the current generation or review to finish.', 409);
         const next = chooseReference(jobs.root, name, form);
+        const reference = (form.get('reference') ?? '').trim().replaceAll('\\', '/');
+        if (reference) {
+          const kind = next.stage === 4 ? 'background' : next.stage === 5 ? 'character' : 'speech';
+          return redirect(`/jobs/${encodeURIComponent(jobs.background(name, next.panel, kind, form.get('instructions') ?? '', false, reference).id)}`);
+        }
         return redirect(`/comics/${encodeURIComponent(name)}?panel=${next.panel}&stage=${next.stage}`);
       }
       if (edit[2] === 'background' || edit[2] === 'character' || edit[2] === 'speech') return redirect(`/jobs/${encodeURIComponent(jobs.background(name, Number(form.get('panel')), edit[2], form.get('instructions') ?? '').id)}`);
@@ -80,8 +87,11 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     if (method === 'GET' && match?.[2] === '/progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.progress(decodeURIComponent(match[1]))) };
     if (method !== 'GET' && method !== 'HEAD') return html(405, 'Method not allowed', 'Use the page forms to start generation.');
     const comic = /^\/comics\/([^/]+)$/.exec(path);
-    const pending = comic && jobs.list().find(job => job.comic === decodeURIComponent(comic[1]) && job.state !== 'succeeded');
     const search = rawPath.includes('?') ? rawPath.slice(rawPath.indexOf('?')) : '';
+    const query = new URLSearchParams(search);
+    // A panel job only captures its own panel/stage (or a bare comic link), so the user can browse elsewhere and return later.
+    const elsewhere = (job: Job) => isPanelJob(job) && (query.has('panel') || query.has('stage')) && (Number(query.get('panel')) !== job.panel || Number(query.get('stage')) !== jobStage(job));
+    const pending = comic && jobs.list().find(job => job.comic === decodeURIComponent(comic[1]) && job.state !== 'succeeded' && !elsewhere(job));
     if (pending) return redirect(`/jobs/${encodeURIComponent(pending.id)}${isPanelJob(pending) ? search : ''}`);
     if (path === '/new') return html(200, 'Start New Comic', `<nav><a href="/">← All comics</a></nav><h1>Start New Comic</h1>${jobs.list().filter(job => job.state !== 'succeeded').map(job => `<p><a href="/jobs/${encodeURIComponent(job.id)}">${escape(job.comic)} — ${job.state === 'running' ? 'Generation pending' : 'Generation failed: resume or retry'}</a></p>`).join('')}<p>Choose an unused situation to generate its initial panel descriptions.</p>${jobs.situations().map(source => `<form method="post" action="/jobs"><input type="hidden" name="source" value="${escape(source)}"><button type="submit">${escape(source)}</button></form>`).join('') || '<p>No unused situations available.</p>'}`);
     if (match && !match[2]) {

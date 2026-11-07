@@ -1,6 +1,6 @@
 import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
-import { stitchComic } from '../stages/stitch';
+import { stitchComic, COMIC_FILE, PREVIEW_COMIC_FILE, previewSketchFileName } from '../stages/stitch';
 import { validateCharacterPrerequisites } from '../characterValidity';
 import { stageCharacterScene, writeCharacterRecord } from './characterScene';
 import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type StagedTemp } from '../staged';
@@ -8,17 +8,17 @@ import { validScene } from '../uiCharacter';
 import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
 import type { Codex, CodexResult } from '../codex';
 import { withGenerationRules } from '../generationRules';
-import { stagePanelBackground, resolveReference, backgroundPlan, backgroundFileName } from '../stages/background';
+import { stagePanelBackground, resolveReference, backgroundPlan, backgroundFileName, panelPixelSize } from '../stages/background';
 import { loadPanels } from '../panels';
 import { sketchPrompt, stageSketchPrompt, type SketchStage } from '../stages/sketch';
 import { confined } from './app';
-import { PanelError, commitPanels } from './panelEditor';
+import { PanelError, assertValidLayout, commitPanels } from './panelEditor';
 import { parseSuggestions, suggestPositionsPrompt } from '../stages/suggestBubbles';
 import { loadFont } from '../stages/bubbles';
 import { revisitPanel } from '../revisit';
 import { copyFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { imageSize } from '../stages/background_reference';
+import { imageSize, cropPrompt, parseCropHint, cropBox, cropAndResize, boxToHint, type CropHint } from '../stages/background_reference';
 import { candidateTweakPrompt, regionEditPrompt, seamBand, seamFixPrompt, type RegionBox } from './tweak';
 import sharp from 'sharp';
 import { referenceNote } from './referenceChoice';
@@ -61,8 +61,14 @@ export interface Job {
   imageSource?: string;
   /** Window cut from the reference by a crop job: reference path under the reference root, and source-pixel geometry. */
   crop?: { reference: string; source: { width: number; height: number }; box: { left: number; top: number; width: number; height: number } };
+  /** Stitch jobs only: sketch every panel and stitch a layout preview instead of assembling the real comic. */
+  preview?: boolean;
   /** Speech jobs only: ask the agent for bubble positions first and replace the saved bubbles with them. */
   suggest?: boolean;
+  /** Apply this library reference by asking the agent for crop coordinates only. */
+  referenceCrop?: string;
+  /** Crop window an earlier job used on the same reference, passed to the agent as context when re-cropping. */
+  previousCrop?: CropHint;
   /** Optional extra user instruction appended to every agent prompt of this job. */
   instructions?: string;
   /** A tweak of the held candidate is running. */
@@ -147,16 +153,17 @@ export class EditorJobs {
     if (!job) throw new Error('Job not found');
     return { ...job };
   }
-  background(comic: string, panel: number, kind: 'background' | 'character' | 'speech' = 'background', instructions = '', suggest = false): Job {
+  background(comic: string, panel: number, kind: 'background' | 'character' | 'speech' = 'background', instructions = '', suggest = false, referenceCrop?: string): Job {
     if (!comic || /[\\/:\0]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new Error('Invalid panel number');
+    assertValidLayout(panels);
     const previous = this.jobs.get(comic);
     if (previous?.state === 'running' && previous.kind === kind && previous.panel === panel) return { ...previous };
     if (this.busy) throw new Error('Editor busy: wait for the current generation job.');
-    const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'running', ...(suggest ? { suggest } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 2000) } : {}) };
+    const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'running', ...(referenceCrop ? { referenceCrop } : {}), ...(referenceCrop && previous?.crop?.reference === referenceCrop ? { previousCrop: boxToHint(previous.crop.box, previous.crop.source) } : {}), ...(suggest ? { suggest } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 2000) } : {}) };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
   /** Starts a speech job that first asks the agent for bubble boxes and tails (coordinates only), then re-renders from code. */
@@ -203,6 +210,7 @@ export class EditorJobs {
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new Error('Invalid panel number');
+    assertValidLayout(panels);
     const previous = this.jobs.get(comic);
     if (previous?.state === 'running' && previous.kind === 'sketch' && previous.panel === panel && previous.stage === stage && previous.scope === scope) return { ...previous };
     if (this.busy) throw new Error('Editor busy: wait for the current generation job.');
@@ -240,15 +248,17 @@ export class EditorJobs {
     return { ...job };
   }
   list(): Job[] { return [...this.jobs.values()].map(job => ({ ...job })); }
-  stitch(comic: string): Job {
+  /** Sketches every panel (all stages) and stitches a preview of the layout; approvals, status and real images are untouched. */
+  previewSketch(comic: string): Job { return this.stitch(comic, true); }
+  stitch(comic: string, preview = false): Job {
     if (!comic || /[\\/:\0]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
     const previous = this.jobs.get(comic);
-    if (previous?.state === 'running' && previous.kind === 'stitch') return { ...previous };
+    if (previous?.state === 'running' && previous.kind === 'stitch' && !!previous.preview === preview) return { ...previous };
     if (this.busy) throw new Error('Editor busy: wait for the current generation job.');
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
-    const job: Job = { id: comic, comic, kind: 'stitch', source: panels.source, state: 'running' };
+    const job: Job = { id: comic, comic, kind: 'stitch', source: panels.source, state: 'running', ...(preview ? { preview } : {}) };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
   retry(id: string): Job {
@@ -279,7 +289,7 @@ export class EditorJobs {
     if (!job) return this.get(id);
     if (job.tweaking) throw new Error('A tweak is running. Wait for it to finish.');
     const dir = join(this.root, COMIC_SRC_DIR, job.comic), held = this.candidatePath(job);
-    if (job.kind === 'speech' && !validScene(dir, job.panel! - 1)) throw new Error('Character scene changed since generation. Reject this image and generate again.');
+    if (job.kind === 'speech' && !job.referenceCrop && !validScene(dir, job.panel! - 1)) throw new Error('Character scene changed since generation. Reject this image and generate again.');
     publishHeld(dir, held, job.candidate!);
     if (job.kind === 'character') writeCharacterRecord(dir, job.panel! - 1);
     rmSync(held, { recursive: true, force: true });
@@ -468,6 +478,37 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       return this.exec(job, cwd, prompt, base);
     } };
     const ruled = withGenerationRules(recording, message => { job.warning = message; });
+    if (job.referenceCrop) {
+      const reference = confined(join(this.root, 'agent_docs/comic_notes/reference_images'), job.referenceCrop);
+      if (!reference) throw new Error('Reference image is missing or outside the reference root.');
+      const index = job.panel! - 1;
+      const inputs = inputDigests(dir, ['panels.json']);
+      const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[index];
+      if (!panel) throw new Error('Panel no longer exists');
+      const sourceDigest = readFileSync(reference);
+      const source = await imageSize(reference), target = panelPixelSize(panel);
+      const description = JSON.stringify({ stage: job.kind, background: panel.background.description, characters: job.kind === 'background' ? [] : panel.characters });
+      const result = await recording.runNonInteractive(dir, cropPrompt(reference, source, target, description, job.previousCrop ? { previous: job.previousCrop, feedback: job.instructions || 'none' } : undefined));
+      const hint = parseCropHint(result.output);
+      if (result.exitCode !== 0 || !hint) throw new Error('Agent did not return a valid crop window.');
+      const box = cropBox(source, target, hint);
+      const name = job.kind === 'background' ? backgroundFileName(index) : job.kind === 'character' ? characterFileName(index) : speechFileName(index);
+      const temp = join(dir, `${randomUUID()}_reference.png`);
+      const files = [{ name, temp }];
+      try {
+        await cropAndResize(reference, box, target, temp);
+        if (job.kind === 'speech') {
+          const layer = join(dir, `${randomUUID()}_reference_speech.png`);
+          files.unshift({ name: speechLayerFileName(index), temp: layer });
+          await sharp({ create: { ...target, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toFile(layer);
+        }
+        if (!readFileSync(reference).equals(sourceDigest)) throw new Error('Reference changed during crop selection. Retry with the current image.');
+        job.mode = 'mechanical'; job.imageSource = job.referenceCrop;
+        job.crop = { reference: job.referenceCrop, source, box };
+        this.hold(job, { files, inputs });
+      } finally { for (const file of files) rmSync(file.temp, { force: true }); }
+      return;
+    }
     const mechanical = (source?: string) => { job.mode = 'mechanical'; if (source) job.imageSource = source; try { this.save(job); } catch { /* best effort */ } };
     const panelAt = () => { try { return loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[job.panel! - 1]; } catch { return undefined; } };
     if (job.kind === 'background') {
@@ -481,10 +522,28 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       const panel = panelAt();
       if (panel && dialogueLines(panel).length === 0) mechanical(characterFileName(job.panel! - 1));
     }
+    if (job.kind === 'stitch' && job.preview) {
+      const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels;
+      mkdirSync(join(dir, '.candidates'), { recursive: true });
+      const sheet = (file: string) => resolve(this.root, 'agent_docs', 'comic_notes', 'reference_images', file);
+      const made: { temp: string; name: string }[] = [];
+      try {
+        for (const [i, panel] of panels.entries()) {
+          const temp = join(dir, '.candidates', `${randomUUID()}_preview.png`);
+          made.push({ temp, name: previewSketchFileName(i) });
+          const result = await ruled.runNonInteractive(dir, sketchPrompt(panel, temp, sheet), { generates: temp });
+          if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} without writing the sketch for panel ${i + 1}: ${result.output.slice(-2000)}`);
+          await imageSize(temp);
+        }
+        for (const { temp, name } of made) renameSync(temp, join(dir, name));
+      } finally { for (const { temp } of made) rmSync(temp, { force: true }); }
+      await stitchComic(dir, { names: previewSketchFileName, output: PREVIEW_COMIC_FILE });
+      job.state = 'succeeded'; return;
+    }
     if (job.kind === 'stitch') {
       const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels;
       const status = readStatus(dir);
-      if (!panels.every((_, i) => status.accepted?.['6']?.includes(i))) throw new Error('Approve Speech for every panel before assembling the comic.');
+      if (!existsSync(join(dir, COMIC_FILE)) && !panels.every((_, i) => status.accepted?.['6']?.includes(i))) throw new Error('Approve Speech for every panel before assembling the comic.');
       if (panels.some(panel => panel.style === 'sketch')) throw new Error('Sketch assembly is unavailable in the browser editor.');
       await validateCharacterPrerequisites(dir, status);
       await stitchComic(dir);

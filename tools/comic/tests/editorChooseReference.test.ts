@@ -36,6 +36,35 @@ const page = (root: string, stage: number, pick = true) => String(routeEditor(ro
 const choose = (jobs: EditorJobs, dir: string, stage: number, reference: string) =>
   routeActions(jobs, 'POST', '/comics/000_test/reference', new URLSearchParams({ panel: '1', stage: String(stage), reference, revision: revision(readFileSync(join(dir, 'panels.json'), 'utf8')) }).toString());
 
+it('uses the agent-selected crop as the panel image when a reference is submitted', async () => {
+  const { root, dir } = await fixture();
+  const reference = join(root, 'agent_docs/comic_notes/reference_images/location/x.png');
+  const blue = await sharp({ create: { width: 100, height: 100, channels: 3, background: 'blue' } }).png().toBuffer();
+  await sharp({ create: { width: 200, height: 100, channels: 3, background: 'red' } })
+    .composite([{ input: blue, left: 100, top: 0 }]).png().toFile(reference);
+  const prompts: string[] = [];
+  const jobs = new EditorJobs(root, {
+    runInteractive: async () => { throw new Error('Unexpected interactive session'); },
+    runNonInteractive: async (_, prompt) => {
+      prompts.push(prompt);
+      return { exitCode: 0, output: '{"left":0.5,"top":0,"width":0.5}' };
+    },
+  });
+
+  // The observable is the submitted action's job and the pixels published to the stage.
+  const response = choose(jobs, dir, 4, 'location/x.png');
+  expect(response.status).toBe(303);
+  expect(response.location).toBe('/jobs/000_test');
+  for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
+  expect(jobs.get('000_test').state).toBe('succeeded');
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain(reference);
+  expect(jobs.get('000_test').crop?.box).toEqual({ left: 100, top: 0, width: 100, height: 100 });
+  const { data, info } = await sharp(join(dir, '00_background.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect({ width: info.width, height: info.height }).toEqual({ width: 800, height: 800 });
+  expect([...data.subarray(0, 3)]).toEqual([0, 0, 255]);
+});
+
 it.each([4, 5, 6])('shows Choose Reference Image at stage %i with and without an image', async stage => {
   for (const withImage of [false, true]) {
     const { root } = await fixture(withImage);
@@ -81,4 +110,28 @@ it('names the character reference in prompts, survives restart, and can be clear
   expect(calls.length).toBeGreaterThan(0);
   expect(calls[0]).not.toContain('USER-CHOSEN REFERENCE');
   expect(page(root, 5)).toContain('No reference chosen.');
+});
+
+it('shows an optional instructions box in the reference picker', async () => {
+  const { root } = await fixture();
+  expect(page(root, 4)).toMatch(/action="[^"]*\/reference"><[^]*?<textarea name="instructions"[^>]*><\/textarea><\/label><button>Use selected reference/);
+});
+
+it('passes the user instructions and the existing crop to the agent when re-cropping', async () => {
+  const { root, dir } = await fixture();
+  const reference = join(root, 'agent_docs/comic_notes/reference_images/location/x.png');
+  await sharp({ create: { width: 200, height: 100, channels: 3, background: 'red' } }).png().toFile(reference);
+  const prompts: string[] = [];
+  const jobs = new EditorJobs(root, {
+    runInteractive: async () => { throw new Error('Unexpected interactive session'); },
+    runNonInteractive: async (_, prompt) => { prompts.push(prompt); return { exitCode: 0, output: '{"left":0.5,"top":0,"width":0.5}' }; },
+  });
+  const submit = (extra: Record<string, string>) => routeActions(jobs, 'POST', '/comics/000_test/reference', new URLSearchParams({ panel: '1', stage: '4', reference: 'location/x.png', revision: revision(readFileSync(join(dir, 'panels.json'), 'utf8')), ...extra }).toString());
+  const settle = async () => { for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5)); };
+  submit({}); await settle();
+  expect(prompts[0]).not.toContain('earlier crop');
+  jobs.accept('000_test');
+  submit({ instructions: 'zoom out a little' }); await settle();
+  expect(prompts[1]).toContain('zoom out a little');
+  expect(prompts[1]).toContain('An earlier crop used {"left":0.5,"top":0,"width":0.5}');
 });

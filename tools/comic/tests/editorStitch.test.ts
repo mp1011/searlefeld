@@ -91,4 +91,15 @@ it('walks the rendered editor actions from Panel Review through automatic assemb
   await settle(jobs, '000_test');
   expect(readStatus(dir).stage).toBe(8);
 });
-
+it('offers Rebuild comic and rebuilds from existing images after a panel approval is cleared', async () => {
+  const { dir, jobs } = await fixture();
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 6, completed: [3, 4, 5, 7], accepted: { '3': [0, 1], '4': [0, 1], '5': [0, 1], '6': [0] } }));
+  writeFileSync(join(dir, 'comic_full.png'), 'previous');
+  const html = String(routeActions(jobs, 'GET', '/comics/000_test?stage=7').body);
+  expect(html).toContain('Rebuild comic');
+  expect(html).toContain('/comics/000_test/stitch');
+  routeActions(jobs, 'POST', '/comics/000_test/stitch');
+  await settle(jobs, '000_test');
+  expect(jobs.get('000_test').state).toBe('succeeded');
+  expect(readFileSync(join(dir, 'comic_full.png'), 'utf8')).not.toBe('previous');
+});

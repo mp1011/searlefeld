@@ -9,3 +9,6 @@ dist/
 
 tmp/
 output/
+
+# comic_src logs
+comic_src/**/logs/

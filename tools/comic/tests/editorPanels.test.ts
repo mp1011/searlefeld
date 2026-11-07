@@ -41,7 +41,7 @@ it('round trips editable fields, preserving unknown fields, other panels, status
 });
 it('rejects invalid schema/layout and stale forms without changing persisted data', () => {
   const f = fixture(); const original = f.text();
-  for (const [key, value] of [['width', '101'], ['row', '1'], ['height', ''], ['mode', 'other'], ['characterCount', '-1']]) {
+  for (const [key, value] of [['height', ''], ['mode', 'other'], ['characterCount', '-1']]) {
     const form = f.form(); form.set(key, value);
     expect(() => savePanel(f.root, '000_test', form)).toThrow(); expect(f.text()).toBe(original);
   }
@@ -49,6 +49,14 @@ it('rejects invalid schema/layout and stale forms without changing persisted dat
   expect(() => savePanel(f.root, '000_test', form)).toThrow(/changed|conflict/i);
   expect(f.text()).toBe(original + '\n');
   expect(() => savePanel(f.root, '../000_test', form)).toThrow();
+});
+it('saves and approves panels whose sizes are momentarily inconsistent, and only rejects them when generating an image', () => {
+  const f = fixture(); const jobs = new EditorJobs(f.root, {} as never);
+  const form = f.form(); form.set('width', '70');
+  expect(() => savePanel(f.root, '000_test', form)).not.toThrow();
+  expect(JSON.parse(f.text()).panels[0].width).toBe(70);
+  expect(() => approvePanel(f.root, '000_test', new URLSearchParams({ panel: '1', stage: '3', revision: revision(f.text()) }))).not.toThrow();
+  expect(() => jobs.background('000_test', 1)).toThrow(/summing to/);
 });
 it('persists review acceptance and next selection, including revisits with downstream approval intact', () => {
   const f = fixture();
@@ -77,9 +85,9 @@ it('routes rendered forms through save/approve redirects and reports conflict or
   const form = f.form(); form.set('mode', 'generate');
   const result = routeActions(jobs, 'POST', '/comics/000_test/save', form.toString());
   expect(result.status).toBe(303); expect(result.location).toBe('/comics/000_test?panel=1&stage=3');
-  const invalid = f.form(); invalid.set('width', '200');
+  const invalid = f.form(); invalid.set('characterCount', '-1');
   const rejected = routeActions(jobs, 'POST', '/comics/000_test/save', invalid.toString());
-  expect(rejected.status).toBe(422); expect(String(rejected.body)).toContain('width');
+  expect(rejected.status).toBe(422); expect(String(rejected.body)).toContain('character count');
   expect(routeActions(jobs, 'POST', '/comics/000_test/save', form.toString()).status).toBe(409);
   const approval = new URLSearchParams({ panel: '1', stage: '3', revision: revision(f.text()) });
   expect(routeActions(jobs, 'POST', '/comics/000_test/approve', approval.toString()).location).toBe('/comics/000_test?panel=2&stage=3');

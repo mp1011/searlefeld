@@ -6,7 +6,7 @@ import { COMIC_SRC_DIR } from '../scaffold';
 import { backgroundFileName } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { speechFileName } from '../stages/speech';
-import { COMIC_FILE, colorFileName } from '../stages/stitch';
+import { COMIC_FILE, PREVIEW_COMIC_FILE, colorFileName } from '../stages/stitch';
 import { previousFileName } from '../staged';
 import { page, catalog, comicView } from './views';
 import type { JobOverride } from './panelView';
@@ -28,6 +28,8 @@ export interface Comic {
   error?: string;
   revision?: string;
   fullImage?: string;
+  /** Layout preview stitched from sketches, when generated. */
+  previewImage?: string;
   stageImages?: Record<number, (string | undefined)[]>;
   previousImages?: Record<number, (string | undefined)[]>;
   comparisons?: Comparison[][];
@@ -68,6 +70,8 @@ function readComic(root: string, name: string): Comic {
     comic.status = readStatus(dir);
     const fullPath = confined(dir, COMIC_FILE);
     if (fullPath) comic.fullImage = `${assetUrl(name, COMIC_FILE)}?v=${statSync(fullPath).mtimeMs}`;
+    const previewPath = confined(dir, PREVIEW_COMIC_FILE);
+    if (previewPath) comic.previewImage = `${assetUrl(name, PREVIEW_COMIC_FILE)}?v=${statSync(previewPath).mtimeMs}`;
     comic.stageImages = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((_, index) => {
       const file = stage === 4 ? backgroundFileName(index) : stage === 5 ? characterFileName(index) : speechFileName(index);
       const path = confined(dir, file); return path ? `${assetUrl(name, file)}?v=${statSync(path).mtimeMs}` : undefined;

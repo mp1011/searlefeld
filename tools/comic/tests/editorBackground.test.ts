@@ -58,6 +58,10 @@ it('shows running/failure/retry, refreshes without duplication, and uses newly s
   expect(post().status).toBe(303); expect(post().status).toBe(303);
   expect(routeActions(jobs, 'GET', '/comics/000_test').location).toBe('/jobs/000_test');
   expect(routeActions(jobs, 'GET', '/jobs/000_test').body).toContain('data-job-progress');
+  // While generating, the user can browse other panels/stages and come back to the job's own panel.
+  expect(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=4').location).toBe('/jobs/000_test?panel=1&stage=4');
+  const away = routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=3');
+  expect(away.location).toBeUndefined(); expect(away.status).toBe(200);
   expect(routeActions(jobs, 'POST', '/comics/000_test/save', '').status).toBe(409);
   expect(calls).toBe(1); release();
   const wait = async () => { for (let i = 0; i < 100 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 2)); };

@@ -12,6 +12,9 @@ import type { StageContext, StageHandler } from './index';
 export const STITCH_STAGE = 7;
 export const COMIC_FILE = 'comic_full.png';
 export const COMIC_PREV_FILE = 'comic_full.prev.png';
+/** Layout preview built from whole-panel sketches; never replaces the real comic. */
+export const PREVIEW_COMIC_FILE = 'comic_preview_sketch.png';
+export const previewSketchFileName = (index: number): string => `${String(index).padStart(2, '0')}_preview_sketch.png`;
 
 export interface Rect {
   left: number;
@@ -95,9 +98,9 @@ export async function colorizeSketches(ctx: StageContext): Promise<string | unde
 }
 
 /** Composites the panel images (colour versions for sketch panels) into comic_full.png; throws, writing nothing, if any is missing. */
-export async function stitchComic(comicDir: string): Promise<string> {
+export async function stitchComic(comicDir: string, options: { names?: (index: number) => string; output?: string } = {}): Promise<string> {
   const { panels } = loadPanels(readFileSync(join(comicDir, 'panels.json'), 'utf8'));
-  const names = panels.map(stitchFileName);
+  const names = panels.map((panel, i) => options.names ? options.names(i) : stitchFileName(panel, i));
   const missing = names.filter((n) => !existsSync(join(comicDir, n)));
   if (missing.length > 0) throw new Error(`Missing panel image(s): ${missing.join(', ')}`);
   const rects = layoutPanels(panels, COMIC_WIDTH, COMIC_HEIGHT);
@@ -111,7 +114,7 @@ export async function stitchComic(comicDir: string): Promise<string> {
   const buffer = await sharp({
     create: { width: COMIC_WIDTH, height: COMIC_HEIGHT, channels: 3, background: '#ffffff' },
   }).composite(layers).png().toBuffer();
-  const destination = join(comicDir, COMIC_FILE);
+  const destination = join(comicDir, options.output ?? COMIC_FILE);
   writeFileAtomic(destination, buffer);
   return destination;
 }

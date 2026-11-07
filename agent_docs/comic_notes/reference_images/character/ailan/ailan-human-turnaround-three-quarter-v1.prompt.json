@@ -1,0 +1,14 @@
+{
+  "tool": "image_gen.imagegen",
+  "mode": "built-in",
+  "date": "2026-11-06",
+  "asset": "C:/Users/mwpas/source/repos/mp1011/searlefeld/agent_docs/comic_notes/reference_images/character/ailan/ailan-human-turnaround-three-quarter-v1.png",
+  "prompt": "Use case: illustration-story. Create a companion production character turnaround sheet using the supplied original turnaround as the identity and design authority. Landscape warm ivory sheet, matching polished inked 2D comic linework, muted colors, subtle shading, serif title and generous clean spacing. Exactly TWO full-body views of the SAME character at identical scale, heads and feet completely visible, aligned baseline, neutral relaxed standing pose, arms down. LEFT: front three-quarter, the entire character rotated 45 degrees from front toward screen-left, so face AND chest front and left-facing side are visible. RIGHT: rear three-quarter, entire character rotated 135 degrees from front toward screen-left, so back AND side are visible, only a sliver of facial silhouette. These are quarter turns toward and away from camera from the reference's left-facing side profile. Head, torso, pelvis and feet all share the same rotation; no looking back over shoulder, no torso twisting, no pure side/front/back views. Orthographic eye-level view, no foreshortening from camera elevation. Keep exact identity, anatomy, proportions, armor topology, clothing, accessories and colors from reference across both views; correctly resolve overlaps in three dimensions, don't paste a front face on a profile body. No extra figures, insets, props or scenery. Labels beneath figures exactly 'FRONT THREE-QUARTER · 45°' and 'REAR THREE-QUARTER · 135°'. Title: AILAN — HUMAN PRESENTATION. Fully human appearance, green/gold plaid overshirt, cream T-shirt, blue jeans, cream sneakers; natural skin on neck and hands, no visible mechanics.",
+  "inputs": [
+    {
+      "path": "ailan-human-turnaround-v1.png",
+      "role": "identity and design reference"
+    }
+  ],
+  "review": "Visually inspected full-body framing, front and rear three-quarter views, identity and reference style."
+}

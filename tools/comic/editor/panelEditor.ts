@@ -52,10 +52,16 @@ export function open(root: string, name: string, form: URLSearchParams) {
   if (!Number.isInteger(panel) || panel < 1 || panel > panels.panels.length) throw new PanelError('Invalid panel number');
   return { dir, path, text, panels, panel };
 }
+/** Panel sizes are edited one panel at a time, so layout is only checked by image generation (see `assertValidLayout`), not here. */
 function validate(root: string, panels: Panels): void {
   const referenceRoot = join(root, 'agent_docs/comic_notes/reference_images');
-  const errors = [...validateLayout(panels), ...validateReferences(panels, ref => !!confined(referenceRoot, relative(referenceRoot, resolveReference(root, ref))))];
+  const errors = [...validateReferences(panels, ref => !!confined(referenceRoot, relative(referenceRoot, resolveReference(root, ref))))];
   if (errors.length) throw new PanelError(errors.join('\n'));
+}
+/** Throws if the panel sizes/positions don't form a valid layout; called when an image is about to be generated. */
+export function assertValidLayout(panels: Panels): void {
+  const errors = validateLayout(panels);
+  if (errors.length) throw new PanelError(`Fix the panel sizes before generating images:\n${errors.join('\n')}`, 400);
 }
 export function savePanel(root: string, name: string, form: URLSearchParams): void {
   const { dir, path, text, panels, panel } = open(root, name, form);

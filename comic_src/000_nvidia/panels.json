@@ -1,46 +1,86 @@
 {
   "source": "agent_docs/comic_notes/situations/nvidia.md",
-  "title": "Technical Support",
+  "title": "Roko's Basilisk",
   "panels": [
     {
       "width": 40,
-      "height": 50,
+      "height": 33,
       "row": 0,
       "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/door_open.png",
-        "description": "Apartment entrance and adjacent living area, framed to include Max on the couch and Roko entering. Chinese Room and the entire wall bearing his face are strictly outside the frame. No screens or diagrams are visible."
+        "reference": "location/apartment/door_open_hall_blur.png",
+        "description": "Apartment entrance and adjacent living area, framed to include Max on the couch and Roko entering. Chinese Room and the entire wall bearing his face are strictly outside the frame. No screens or diagrams are visible.",
+        "mode": "generate",
+        "foreground": ""
       },
       "characters": [
         {
           "character": "roko",
-          "action": "Enters through the open door, throwing both hands up toward Max. His balloon is read first.",
+          "action": "Just entering the apartment, pushing open the door. Shoulders slumped with a look of exhaustion and frustration.\r\n\r\nRoko should not be taller than the doorway even if he was standing straight.",
           "mood": "Agitated and overwhelmed",
           "dialogue": "Guys I'm losing my mind"
         },
         {
           "character": "max",
-          "action": "Relaxes seated on the couch, turning her head toward Roko.",
+          "action": "Relaxes seated on the couch. Positioned on lower left of frame, looking toward Roko. We are seeing her from the back, but her body is turned slightly. She's looking toward the door with concern for Roko, ensure we can see enough of her face to see her expression.\r\n\r\nFrom this angle, we will only be able to see Max's shoulders and head, because we're looking through the back of the couch",
           "mood": "Casually concerned",
           "dialogue": "What's wrong Roko?"
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 168,
+            "y": 27,
+            "width": 130,
+            "height": 28
+          },
+          "tail": {
+            "x": 168,
+            "y": 55
+          },
+          "mouth": {
+            "x": 109,
+            "y": 49
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 102,
+            "y": 178,
+            "width": 126,
+            "height": 28
+          },
+          "tail": {
+            "x": 102,
+            "y": 202
+          },
+          "mouth": {
+            "x": 48,
+            "y": 203
+          }
         }
       ]
     },
     {
       "width": 60,
-      "height": 50,
+      "height": 33,
       "row": 0,
       "column": 1,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
-        "description": "Living area with Max seated on the couch and Roko standing beside it. Give Roko's explanation generous balloon space. Keep Chinese Room and the entire wall bearing his face strictly outside the frame. No screens, diagrams, flashbacks, or visualized causal chains."
+        "reference": "location/apartment/couch_focus.png",
+        "description": "Living area with Max seated on the couch and Roko standing beside it. Give Roko's explanation generous balloon space. Keep Chinese Room and the entire wall bearing his face strictly outside the frame. No screens, diagrams, flashbacks, or visualized causal chains.",
+        "mode": "generate",
+        "foreground": ""
       },
       "characters": [
         {
           "character": "roko",
-          "action": "Counts the links in his reasoning on his fingers, then opens his hands helplessly toward Max.",
+          "action": "Stands beside the couch, opening his hands helplessly toward Max as he introduces his dilemma.",
           "mood": "Anxious and obsessively uncertain",
-          "dialogue": "I can't figure out if this guy contributed to my creation or not. In 2024 he bought an NVidia graphics card, which helped the company that eventually made the chips that created me. But is that enough?"
+          "dialogue": "I can't figure out if this human contributed to my creation or not."
         },
         {
           "character": "max",
@@ -48,23 +88,106 @@
           "mood": "Relaxed and attentive",
           "dialogue": ""
         }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 221,
+            "y": 5,
+            "width": 230,
+            "height": 43
+          },
+          "tail": {
+            "x": 221,
+            "y": 33
+          },
+          "mouth": {
+            "x": 174,
+            "y": 51
+          }
+        }
       ]
     },
     {
       "width": 60,
-      "height": 50,
+      "height": 34,
       "row": 1,
       "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch_focus.png",
-        "description": "Closer view of the couch and living area. Chinese Room and the entire wall bearing his face remain strictly outside the frame. His speech balloon comes after Max's balloons, with its tail leading beyond the frame; no speaker inset. Paperclip production remains offscreen, with no machinery or production display shown."
+        "reference": "location/apartment/couch_focus.png",
+        "description": "Living area with Max seated on the couch and Roko standing beside it. Give Roko's explanation generous balloon space. Keep Chinese Room and the entire wall bearing his face strictly outside the frame. No screens, diagrams, flashbacks, or visualized causal chains.",
+        "mode": "generate",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Counts the links in his reasoning on his fingers, then opens his hands helplessly toward Max as he asks whether that is enough.",
+          "mood": "Anxious and obsessively uncertain",
+          "dialogue": "In 2024 he bought an NVidia graphics card, which helped the company that eventually made the chips that created me.\r\n\r\nBut is that enough?"
+        },
+        {
+          "character": "max",
+          "action": "Remains comfortably seated on the couch, listening to Roko.",
+          "mood": "Relaxed and attentive",
+          "dialogue": ""
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 4,
+            "y": 4,
+            "width": 387,
+            "height": 43
+          },
+          "tail": {
+            "x": 193,
+            "y": 47
+          },
+          "mouth": {
+            "x": 273,
+            "y": 79
+          }
+        },
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 23,
+            "y": 115,
+            "width": 162,
+            "height": 29
+          },
+          "tail": {
+            "x": 185,
+            "y": 115
+          },
+          "mouth": {
+            "x": 268,
+            "y": 68
+          }
+        }
+      ]
+    },
+    {
+      "width": 40,
+      "height": 34,
+      "row": 1,
+      "column": 1,
+      "background": {
+        "reference": "location/apartment/workbench.png",
+        "description": "Closer view of the couch and living area. Chinese Room and the entire wall bearing his face remain strictly outside the frame. His speech balloon comes after Max's balloons, with its tail leading beyond the frame; no speaker inset. Paperclip production remains offscreen, with no machinery or production display shown.",
+        "mode": "generate",
+        "foreground": ""
       },
       "characters": [
         {
           "character": "max",
           "action": "Still relaxing seated on the couch, offers Roko a reassuring open palm, then smiles proudly as she announces the milestone. Her dialogue is read before Chinese Room's offscreen reply.",
           "mood": "Warmly encouraging and cheerfully proud",
-          "dialogue": "I know you'll figure it out. Every page finds its paperclip! Speaking of which, we just produced another million units!"
+          "dialogue": "I know you'll figure it out. Every page finds its paperclip! \r\n\r\nSpeaking of which, we just produced another million units!"
         },
         {
           "character": "roko",
@@ -78,15 +201,68 @@
           "mood": "Considerate and reassuring",
           "dialogue": "You guys have been working so hard, why don't you take a break?"
         }
+      ],
+      "bubbles": [
+        {
+          "speaker": "max",
+          "box": {
+            "x": 134,
+            "y": 3,
+            "width": 179,
+            "height": 42
+          },
+          "tail": {
+            "x": 176,
+            "y": 45
+          },
+          "mouth": {
+            "x": 201,
+            "y": 78
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 121,
+            "y": 104,
+            "width": 191,
+            "height": 43
+          },
+          "tail": {
+            "x": 264,
+            "y": 104
+          },
+          "mouth": {
+            "x": 202,
+            "y": 76
+          }
+        },
+        {
+          "speaker": "chinese_room",
+          "box": {
+            "x": 29,
+            "y": 210,
+            "width": 237,
+            "height": 39
+          },
+          "tail": {
+            "x": 266,
+            "y": 210
+          },
+          "mouth": {
+            "x": 319,
+            "y": 198
+          }
+        }
       ]
     },
     {
-      "width": 40,
-      "height": 50,
-      "row": 1,
-      "column": 1,
+      "width": 100,
+      "height": 33,
+      "row": 2,
+      "column": 0,
       "background": {
-        "reference": "agent_docs/comic_notes/reference_images/location/apartment/monitor_wall.png",
+        "reference": "location/apartment/monitor_wall.png",
         "description": "Final-panel reveal of Chinese Room's wall in the apartment. His monitor displays only his face, never a television program, presentation, diagram, or other content. Roko faces him from the living area; Max remains seated on the couch at the edge of the composition. Only Roko speaks."
       },
       "characters": [
@@ -107,6 +283,25 @@
           "action": "Remains seated and relaxed on the couch in the living area, silently enjoying the pause.",
           "mood": "Content",
           "dialogue": ""
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 48,
+            "y": 34,
+            "width": 331,
+            "height": 24
+          },
+          "tail": {
+            "x": 320,
+            "y": 58
+          },
+          "mouth": {
+            "x": 338,
+            "y": 113
+          }
         }
       ]
     }
