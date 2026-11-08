@@ -28,7 +28,40 @@ const lines = transcriptLines(transcript ?? '');
     </details>
   )}
 </article>
+<script>
+  import { FULLSCREEN_QUERY, nextFullscreen, exitsFullscreen } from '../lib/fullscreen';
+  const strip = document.querySelector<HTMLElement>('.comic .strip');
+  if (strip) {
+    const root = document.documentElement;
+    const mq = window.matchMedia(FULLSCREEN_QUERY);
+    const active = () => root.classList.contains('comic-full');
+    const set = (on: boolean) => {
+      root.classList.toggle('comic-full', on);
+      strip.setAttribute('aria-expanded', String(on));
+    };
+    strip.addEventListener('click', () => set(nextFullscreen(active(), mq.matches)));
+    document.addEventListener('keydown', (e) => {
+      if (exitsFullscreen(e.key, active())) set(false);
+    });
+    mq.addEventListener('change', () => { if (!mq.matches) set(false); });
+  }
+</script>
 <style>
+  @media (min-width: 50rem) and (hover: hover) {
+    .strip { cursor: zoom-in; }
+    :global(html.comic-full) { overflow: hidden; }
+    :global(html.comic-full .comic > :not(.strip):not(.comic-nav:last-of-type)) { display: none; }
+    :global(html.comic-full) .strip {
+      position: fixed; inset: 0 0 3.5rem 0; z-index: 100; max-width: none; width: auto; margin: 0;
+      display: flex; align-items: center; justify-content: center; cursor: zoom-out;
+      background: var(--bg); border: 0; box-shadow: none; padding: 0;
+    }
+    :global(html.comic-full) .strip img { width: 100%; height: 100%; object-fit: contain; }
+    :global(html.comic-full .comic > .comic-nav:last-of-type) {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 101; height: 3.5rem; align-items: center;
+      background: var(--bg); border-top: 1px solid var(--line);
+    }
+  }
   .comic { display: flex; flex-direction: column; align-items: center; gap: 1rem; text-align: center; }
   header { display: grid; gap: 0.2rem; }
   .eyebrow, h1 { margin: 0; }
