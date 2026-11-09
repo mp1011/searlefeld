@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { routeActions } from './actions';
+import { routeActions, routeCropAction } from './actions';
 import { EditorJobs } from './jobs';
 import { createCodex } from '../codex';
 
@@ -24,7 +24,7 @@ const server = createServer(async (request, response) => {
       if (Buffer.byteLength(body) > 262144) { response.writeHead(413); response.end(); return; }
     }
   }
-  const result = routeActions(jobs, request.method || 'GET', request.url || '/', body);
+  const result = (await routeCropAction(jobs, request.method || 'GET', request.url || '/', body)) ?? routeActions(jobs, request.method || 'GET', request.url || '/', body);
   response.writeHead(result.status, {
     'Content-Type': result.type,
     ...(result.location ? { Location: result.location } : {}),

@@ -38,33 +38,24 @@ async function fixture(cast = false) {
 const form = (dir: string) => new URLSearchParams({ panel: '1', revision: revision(readFileSync(join(dir, 'panels.json'), 'utf8')) }).toString();
 const status = (dir: string) => readFileSync(join(dir, 'status.json'), 'utf8');
 
-it('saves a generated background immediately, keeps the previous one and returns to the editor', async () => {
+it('saves a regenerated character scene immediately, keeps the previous one and returns to the editor', async () => {
   const { dir, red, blue, jobs } = await fixture();
+  writeFileSync(join(dir, '00_background.png'), blue);
+  writeFileSync(join(dir, '00_background_and_character.png'), red);
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '3': [0], '4': [0], '5': [0] } }));
   const approvals = status(dir);
-  routeActions(jobs, 'POST', '/comics/000_test/background', form(dir));
+  routeActions(jobs, 'POST', '/comics/000_test/character', form(dir));
   const job = await waitReview(jobs);
   expect(job).toMatchObject({ state: 'succeeded', resolution: 'accepted' });
-  expect(readFileSync(join(dir, '00_background.png'))).toEqual(blue);
-  expect(readFileSync(join(dir, '00_background_previous.png'))).toEqual(red);
-  expect(existsSync(join(dir, '.candidates/background-1'))).toBe(false);
+  expect(readFileSync(join(dir, '00_background_and_character.png'))).toEqual(blue);
+  expect(readFileSync(join(dir, '00_background_and_character_previous.png'))).toEqual(red);
+  expect(existsSync(join(dir, '.candidates/character-1'))).toBe(false);
   expect(status(dir)).toBe(approvals);
   const res = routeActions(jobs, 'GET', '/jobs/000_test');
-  expect(res.status).toBe(303); expect(res.location).toBe('/comics/000_test?panel=1&stage=4');
-  const page = String(routeEditor(jobs.root, '/comics/000_test?panel=1&stage=4').body);
+  expect(res.status).toBe(303); expect(res.location).toBe('/comics/000_test?panel=1&stage=5');
+  const page = String(routeEditor(jobs.root, '/comics/000_test?panel=1&stage=5').body);
   expect(page).not.toContain('/accept"'); expect(page).not.toContain('/reject"');
   expect(page).toContain('Tweak Image');
-});
-
-it('fails the job and keeps the artifact when panels.json changed during a character-scene generation', async () => {
-  const { dir, red, jobs, codex } = await fixture();
-  const changing = new EditorJobs(jobs.root, { ...codex, runNonInteractive: async (cwd: string, prompt: string) => {
-    writeFileSync(join(dir, 'panels.json'), readFileSync(join(dir, 'panels.json'), 'utf8').replace('A room', 'Other room'));
-    return codex.runNonInteractive(cwd, prompt);
-  } });
-  routeActions(changing, 'POST', '/comics/000_test/background', form(dir));
-  const job = await waitReview(changing);
-  expect(job.state).not.toBe('awaiting_review');
-  expect(readFileSync(join(dir, '00_background.png'))).toEqual(red);
 });
 
 it.each([true, false])('publishes a character scene (cast=%s) and speech immediately', async cast => {
@@ -81,25 +72,12 @@ it.each([true, false])('publishes a character scene (cast=%s) and speech immedia
 
 it('shows a running panel job inside the comic editor with the Compare pane, keeping the query across redirects', async () => {
   const { jobs } = await fixture();
-  routeActions(jobs, 'POST', '/comics/000_test/background', form(join(jobs.root, 'comic_src/000_test')));
+  routeActions(jobs, 'POST', '/comics/000_test/character', form(join(jobs.root, 'comic_src/000_test')));
   const running = routeActions(jobs, 'GET', '/jobs/000_test?compare=background');
   expect(String(running.body)).toContain('aria-label="Comparison"');
   expect(String(running.body)).toContain('aria-label="Panels"');
   expect(String(running.body)).toContain('class="spinner"');
-  expect(routeActions(jobs, 'GET', '/comics/000_test?compare=background&panel=1&stage=4').location).toBe('/jobs/000_test?compare=background&panel=1&stage=4');
+  expect(routeActions(jobs, 'GET', '/comics/000_test?compare=background&panel=1&stage=5').location).toBe('/jobs/000_test?compare=background&panel=1&stage=5');
   await waitReview(jobs);
   expect(routeActions(jobs, 'GET', '/jobs/000_test?full=1&compare=background').status).toBe(303);
-});
-
-it('passes optional extra instructions to the agent prompt and shows the field on the generate form', async () => {
-  const { dir, jobs, calls } = await fixture();
-  expect(String(routeEditor(jobs.root, '/comics/000_test?panel=1&stage=4').body)).toContain('name="instructions"');
-  routeActions(jobs, 'POST', '/comics/000_test/background', `${form(dir)}&instructions=${encodeURIComponent('make the lamp "warm"')}`);
-  await waitReview(jobs);
-  expect(calls[0]).toContain('ADDITIONAL USER INSTRUCTIONS');
-  expect(calls[0]).toContain(JSON.stringify('make the lamp "warm"'));
-  expect(jobs.get('000_test').prompts![0].text).toContain('make the lamp');
-  routeActions(jobs, 'POST', '/comics/000_test/background', form(dir));
-  await waitReview(jobs);
-  expect(calls[1]).not.toContain('ADDITIONAL USER INSTRUCTIONS');
 });

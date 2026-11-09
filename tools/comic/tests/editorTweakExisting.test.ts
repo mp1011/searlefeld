@@ -22,7 +22,8 @@ async function fixture(withImage: boolean, outputSize = 800) {
   const text = JSON.stringify(panels);
   writeFileSync(join(dir, 'panels.json'), text);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 6, completed: [3, 4, 5], accepted: { '3': [0], '4': [0], '5': [0] } }));
-  if (withImage) writeFileSync(join(dir, '00_background.png'), await solid('red'));
+  writeFileSync(join(dir, '00_background.png'), await solid('red'));
+  if (withImage) writeFileSync(join(dir, '00_background_and_character.png'), await solid('red'));
   const calls: string[] = [];
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
     calls.push(prompt);
@@ -30,16 +31,16 @@ async function fixture(withImage: boolean, outputSize = 800) {
     return { exitCode: 0, output: '' };
   } };
   const jobs = new EditorJobs(root, codex);
-  const body = (request: string) => new URLSearchParams({ panel: '1', revision: revision(text), generator: 'background', request }).toString();
+  const body = (request: string) => new URLSearchParams({ panel: '1', revision: revision(text), generator: 'character', request }).toString();
   const settle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
   return { root, dir, jobs, calls, body, settle };
 }
 
 it('offers Tweak Image only when an image exists', async () => {
   const none = await fixture(false);
-  expect(String(routeEditor(none.root, '/comics/000_test?panel=1&stage=4').body)).not.toContain('Tweak Image');
+  expect(String(routeEditor(none.root, '/comics/000_test?panel=1&stage=5').body)).not.toContain('Tweak Image');
   const some = await fixture(true);
-  const html = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=4').body);
+  const html = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=5').body);
   expect(html).toContain('Tweak Image'); expect(html).toContain('/comics/000_test/tweak');
 });
 
@@ -61,12 +62,12 @@ it('saves the tweaked image immediately and keeps the previous one', async () =>
   const response = routeActions(jobs, 'POST', '/comics/000_test/tweak', body('make the lamp warmer'));
   expect(response.status).toBe(303);
   await settle();
-  expect(calls[0]).toContain(join(dir, '00_background.png'));
+  expect(calls[0]).toContain(join(dir, '00_background_and_character.png'));
   expect(calls[0]).toContain(JSON.stringify('make the lamp warmer'));
   expect(calls[0]).toContain('exactly the same pixel dimensions');
   expect(jobs.get('000_test').state).toBe('succeeded');
-  expect(await pixel(join(dir, '00_background.png'))).toEqual([0, 0, 255]);
-  expect(await pixel(join(dir, '00_background_previous.png'))).toEqual([255, 0, 0]);
+  expect(await pixel(join(dir, '00_background_and_character.png'))).toEqual([0, 0, 255]);
+  expect(await pixel(join(dir, '00_background_and_character_previous.png'))).toEqual([255, 0, 0]);
 });
 
 it('reports a size mismatch and leaves files unchanged', async () => {
@@ -75,7 +76,7 @@ it('reports a size mismatch and leaves files unchanged', async () => {
   await settle();
   expect(jobs.get('000_test')).toMatchObject({ state: 'failed' });
   expect(jobs.get('000_test').error).toContain('400x400');
-  expect(await pixel(join(dir, '00_background.png'))).toEqual([255, 0, 0]);
-  expect(existsSync(join(dir, '00_background_previous.png'))).toBe(false);
-  expect(readFileSync(join(dir, '00_background.png')).length).toBeGreaterThan(0);
+  expect(await pixel(join(dir, '00_background_and_character.png'))).toEqual([255, 0, 0]);
+  expect(existsSync(join(dir, '00_background_and_character_previous.png'))).toBe(false);
+  expect(readFileSync(join(dir, '00_background_and_character.png')).length).toBeGreaterThan(0);
 });

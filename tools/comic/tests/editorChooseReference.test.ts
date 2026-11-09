@@ -10,7 +10,7 @@ import { revision } from '../editor/panelEditor';
 import { routeEditor } from '../editor/app';
 
 const roots: string[] = [];
-afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
+afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })));
 async function fixture(withImage = true) {
   const root = mkdtempSync(join(tmpdir(), 'editor-choose-ref-')); roots.push(root);
   const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
@@ -52,7 +52,7 @@ it('uses the agent-selected crop as the panel image when a reference is submitte
   });
 
   // The observable is the submitted action's job and the pixels published to the stage.
-  const response = choose(jobs, dir, 4, 'location/x.png');
+  const response = choose(jobs, dir, 5, 'location/x.png');
   expect(response.status).toBe(303);
   expect(response.location).toBe('/jobs/000_test');
   for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
@@ -60,12 +60,12 @@ it('uses the agent-selected crop as the panel image when a reference is submitte
   expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain(reference);
   expect(jobs.get('000_test').crop?.box).toEqual({ left: 100, top: 0, width: 100, height: 100 });
-  const { data, info } = await sharp(join(dir, '00_background.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(join(dir, '00_background_and_character.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   expect({ width: info.width, height: info.height }).toEqual({ width: 800, height: 800 });
   expect([...data.subarray(0, 3)]).toEqual([0, 0, 255]);
 });
 
-it.each([4, 5, 6])('shows Choose Reference Image at stage %i with and without an image', async stage => {
+it.each([5, 6])('shows Choose Reference Image at stage %i with and without an image', async stage => {
   for (const withImage of [false, true]) {
     const { root } = await fixture(withImage);
     expect(page(root, stage, false)).toContain('Choose Reference Image');
@@ -75,21 +75,28 @@ it.each([4, 5, 6])('shows Choose Reference Image at stage %i with and without an
   }
 });
 
+it('offers no reference picker at the manual Background stage', async () => {
+  const { root } = await fixture();
+  expect(page(root, 4, false)).not.toContain('Choose Reference Image');
+  expect(page(root, 4)).not.toContain('<select name="reference"');
+});
+
 it('rejects a choice outside the reference library and stores nothing', async () => {
   const { dir, jobs } = await fixture();
   const before = readFileSync(join(dir, 'panels.json'), 'utf8');
   for (const bad of ['../../secret.png', '../../../secret.png', 'nope.png']) {
     const res = choose(jobs, dir, 5, bad); expect(res.status).toBe(400);
-    expect(choose(jobs, dir, 4, bad).status).toBe(400);
   }
   expect(readFileSync(join(dir, 'panels.json'), 'utf8')).toBe(before);
   expect(() => readFileSync(join(dir, 'stage-references.json'))).toThrow();
 });
 
-it('sets the background reference at stage 4', async () => {
+it('refuses to set a reference at the manual Background stage', async () => {
   const { dir, jobs } = await fixture();
-  expect(choose(jobs, dir, 4, 'location/x.png').status).toBe(303);
-  expect(JSON.parse(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[0].background.reference).toBe('location/x.png');
+  const before = readFileSync(join(dir, 'panels.json'), 'utf8');
+  expect(choose(jobs, dir, 4, 'location/x.png').status).toBe(400);
+  expect(readFileSync(join(dir, 'panels.json'), 'utf8')).toBe(before);
+  expect(jobs.list()).toHaveLength(0);
 });
 
 it('names the character reference in prompts, survives restart, and can be cleared', async () => {
@@ -114,7 +121,7 @@ it('names the character reference in prompts, survives restart, and can be clear
 
 it('shows an optional instructions box in the reference picker', async () => {
   const { root } = await fixture();
-  expect(page(root, 4)).toMatch(/action="[^"]*\/reference"><[^]*?<textarea name="instructions"[^>]*><\/textarea><\/label><button>Use selected reference/);
+  expect(page(root, 5)).toMatch(/action="[^"]*\/reference"><[^]*?<textarea name="instructions"[^>]*><\/textarea><\/label><button>Use selected reference/);
 });
 
 it('passes the user instructions and the existing crop to the agent when re-cropping', async () => {
@@ -126,7 +133,7 @@ it('passes the user instructions and the existing crop to the agent when re-crop
     runInteractive: async () => { throw new Error('Unexpected interactive session'); },
     runNonInteractive: async (_, prompt) => { prompts.push(prompt); return { exitCode: 0, output: '{"left":0.5,"top":0,"width":0.5}' }; },
   });
-  const submit = (extra: Record<string, string>) => routeActions(jobs, 'POST', '/comics/000_test/reference', new URLSearchParams({ panel: '1', stage: '4', reference: 'location/x.png', revision: revision(readFileSync(join(dir, 'panels.json'), 'utf8')), ...extra }).toString());
+  const submit = (extra: Record<string, string>) => routeActions(jobs, 'POST', '/comics/000_test/reference', new URLSearchParams({ panel: '1', stage: '5', reference: 'location/x.png', revision: revision(readFileSync(join(dir, 'panels.json'), 'utf8')), ...extra }).toString());
   const settle = async () => { for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5)); };
   submit({}); await settle();
   expect(prompts[0]).not.toContain('earlier crop');

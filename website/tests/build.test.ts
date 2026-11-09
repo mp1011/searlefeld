@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { cast } from '../src/lib/cast';
 import { banners, wideBanners } from '../src/lib/banner';
 import { darkTheme, lightTheme } from '../src/lib/theme';
@@ -7,17 +7,28 @@ import { runInNewContext } from 'node:vm';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 
+// Comic content is data, not behaviour: derive the comics from the build output
+// instead of asserting on specific titles, images or numbers.
+const comicNumbers = (): number[] =>
+  readdirSync('dist/comic').filter((d) => /^\d+$/.test(d)).map(Number).sort((a, b) => a - b);
+const latestNumber = () => comicNumbers().at(-1)!;
+const comicFiles = () => comicNumbers().map((n) => `comic/${n}/index.html`);
+const meta = (html: string, property: string) =>
+  html.match(new RegExp(`property="${property}" content="([^"]*)"`))?.[1];
+
 describe('build output', () => {
   it('index.html shows the latest comic image with its alt text', () => {
     execSync('npm run build', { stdio: 'pipe' });
-    const html = readFileSync('dist/index.html', 'utf8');
-    const img = html.match(/<img[^>]*>/g)?.find((t) => t.includes('/comics/0002-human.png'));
-    expect(img).toBeDefined();
-    expect(img).toContain('alt="Ailan shows off his new human appearance to Max and Roko."');
+    const strip = (file: string) =>
+      readFileSync(file, 'utf8').match(/<figure\b[^>]*class="strip[^"]*"[^>]*>\s*(<img[^>]*>)/)?.[1];
+    const img = strip('dist/index.html');
+    expect(img).toMatch(/src="\/comics\/[^"]+\.png"/);
+    expect(img).toMatch(/alt="[^"]+"/);
+    expect(img).toBe(strip(`dist/comic/${latestNumber()}/index.html`));
   });
 
   it('renders a linked, accessible 6:1 banner on every page and ships every rotation image', () => {
-    for (const file of ['index.html', '404.html', 'about/index.html', 'archive/index.html', 'comic/1/index.html', 'comic/2/index.html']) {
+    for (const file of ['index.html', '404.html', 'about/index.html', 'archive/index.html', ...comicFiles()]) {
       const html = readFileSync(`dist/${file}`, 'utf8');
       expect(html).toMatch(/<a\b[^>]*href="\/"[^>]*aria-label="Searlefeld home"/);
       const image = html.match(/<img\b[^>]*id="site-banner-image"[^>]*>/)?.[0];
@@ -58,27 +69,29 @@ describe('build output', () => {
   });
 
   it('emits a permalink per comic with correct nav links', () => {
-    for (const n of [1, 2]) expect(existsSync(`dist/comic/${n}/index.html`)).toBe(true);
-    const html1 = readFileSync('dist/comic/1/index.html', 'utf8');
-    expect(html1).toContain('href="/comic/2"');
-    expect(html1).not.toContain('data-nav="prev"');
-    const html2 = readFileSync('dist/comic/2/index.html', 'utf8');
-    expect(html2).toContain('href="/comic/1"');
-    expect(html2).not.toContain('data-nav="next"');
+    const numbers = comicNumbers();
+    expect(numbers.length).toBeGreaterThan(0);
+    numbers.forEach((n, i) => {
+      const html = readFileSync(`dist/comic/${n}/index.html`, 'utf8');
+      if (i === 0) expect(html).not.toContain('data-nav="prev"');
+      else expect(html).toContain(`href="/comic/${numbers[i - 1]}"`);
+      if (i === numbers.length - 1) expect(html).not.toContain('data-nav="next"');
+      else expect(html).toContain(`href="/comic/${numbers[i + 1]}"`);
+    });
   });
 
   it('renders comic social metadata and RSS discovery on every page', () => {
-    const html = readFileSync('dist/comic/1/index.html', 'utf8');
-    expect(html).toContain('<title>Roko&#39;s Basilisk</title>');
-    for (const [property, value] of Object.entries({
-      'og:title': "Roko's Basilisk",
-      'og:description': 'Roko storms into the apartment, worried about whether an NVidia customer helped create him.',
-      'og:image': 'http://localhost:4321/comics/0001-nvidia.png',
-      'og:url': 'http://localhost:4321/comic/1/',
-      'og:type': 'website',
-    })) expect(html).toContain(`property="${property}" content="${value}"`);
+    const n = latestNumber();
+    const html = readFileSync(`dist/comic/${n}/index.html`, 'utf8');
+    const title = meta(html, 'og:title');
+    expect(title).toBeTruthy();
+    expect(html.match(/<title>([^<]+)<\/title>/)?.[1].replaceAll('&#39;', "'")).toBe(title);
+    expect(meta(html, 'og:description')).toBeTruthy();
+    expect(meta(html, 'og:image')).toMatch(/^http:\/\/localhost:4321\/comics\/[^"]+\.png$/);
+    expect(meta(html, 'og:url')).toBe(`http://localhost:4321/comic/${n}/`);
+    expect(meta(html, 'og:type')).toBe('website');
     expect(html).toContain('name="twitter:card" content="summary_large_image"');
-    for (const file of ['index.html', '404.html', 'about/index.html', 'archive/index.html', ...[1, 2].map((n) => `comic/${n}/index.html`)]) {
+    for (const file of ['index.html', '404.html', 'about/index.html', 'archive/index.html', ...comicFiles()]) {
       const page = readFileSync(`dist/${file}`, 'utf8');
       expect(page).toMatch(/<link\b[^>]*rel="alternate"[^>]*type="application\/rss\+xml"[^>]*href="http:\/\/localhost:4321\/rss.xml"/);
       expect(page).toMatch(/<footer\b[\s\S]*href="\/rss.xml"[^>]*>RSS<\/a>[\s\S]*<\/footer>/);
@@ -92,10 +105,11 @@ describe('build output', () => {
     const feed = new XMLParser({ ignoreAttributes: false }).parse(xml);
     expect(feed.rss['@_version']).toBe('2.0');
     const items = feed.rss.channel.item;
-    expect(items).toHaveLength(2);
-    expect(items.map((item: { title: string }) => item.title)).toEqual(['More Human than Human', "Roko's Basilisk"]);
-    items.forEach((item: { link: string; description: string }, index: number) => {
-      expect(item.link).toMatch(new RegExp(`^http://localhost:4321/comic/${2 - index}/?$`));
+    const numbers = comicNumbers();
+    expect([items].flat()).toHaveLength(numbers.length);
+    [items].flat().forEach((item: { title: string; link: string; description: string }, index: number) => {
+      expect(item.title).toBeTruthy();
+      expect(item.link).toMatch(new RegExp(`^http://localhost:4321/comic/${numbers[numbers.length - 1 - index]}/?$`));
       expect(item.description).toMatch(/<img src="http:\/\/localhost:4321\/comics\/[^ "]+\.png" alt="[^"]+"/);
     });
   });
@@ -103,20 +117,15 @@ describe('build output', () => {
   it('renders the chronological archive with linked thumbnails, metadata and current navigation', () => {
     const html = readFileSync('dist/archive/index.html', 'utf8');
     const entries = [...html.matchAll(/<a\b[^>]*href="\/comic\/(\d+)"[^>]*>([\s\S]*?)<\/a>/g)];
-    expect(entries.map((entry) => Number(entry[1]))).toEqual([1, 2]);
-    const expected = [
-      ['Roko&#39;s Basilisk', '/comics/0001-nvidia.png', 'Roko storms into the apartment, worried about whether an NVidia customer helped create him.'],
-      ['More Human than Human', '/comics/0002-human.png', 'Ailan shows off his new human appearance to Max and Roko.'],
-    ];
+    const numbers = comicNumbers();
+    expect(entries.map((entry) => Number(entry[1]))).toEqual(numbers);
     entries.forEach((entry, index) => {
       const [, , body] = entry;
-      const [title, image, alt] = expected[index];
-      expect(body).toContain(`#${index + 1}`);
-      expect(body).toContain(title);
+      expect(body).toContain(`#${numbers[index]}`);
       expect(body).not.toContain('<time');
       const img = body.match(/<img\b[^>]*>/)?.[0];
-      expect(img).toContain(`src="${image}"`);
-      expect(img).toContain(`alt="${alt}"`);
+      expect(img).toMatch(/src="\/comics\/[^"]+\.png"/);
+      expect(img).toMatch(/alt="[^"]+"/);
     });
     const header = html.match(/<header\b[\s\S]*?<\/header>/)?.[0];
     expect(header).toMatch(/<a\b[^>]*href="\/archive"[^>]*aria-current="page"[^>]*>Archive<\/a>/);
@@ -124,7 +133,7 @@ describe('build output', () => {
   });
 
   it('styles every page with the warm theme and the self-hosted fonts', () => {
-    for (const file of ['index.html', '404.html', 'about/index.html', 'archive/index.html', 'comic/1/index.html']) {
+    for (const file of ['index.html', '404.html', 'about/index.html', 'archive/index.html', comicFiles()[0]]) {
       const html = readFileSync(`dist/${file}`, 'utf8');
       const linked = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => readFileSync(`dist${m[1]}`, 'utf8'));
       const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
@@ -143,9 +152,9 @@ describe('build output', () => {
   it('labels the comic with an eyebrow, speaker-tagged transcript and worded nav buttons', () => {
     const html = readFileSync('dist/index.html', 'utf8');
     const article = html.match(/<article\b[^>]*class="comic[^"]*"[^>]*>([\s\S]*?)<\/article>/)?.[1] ?? '';
-    expect(article).toMatch(/Comic #2/);
-    expect(article).toMatch(/<h1\b[^>]*>More Human than Human<\/h1>/);
-    expect(article).toMatch(/<[a-z]+\b[^>]*class="speaker[^"]*"[^>]*>Ailan<\/[a-z]+>\s*Hey gang!/);
+    expect(article).toContain(`Comic #${latestNumber()}`);
+    expect(article).toMatch(/<h1\b[^>]*>[^<]+<\/h1>/);
+    expect(article).toMatch(/<[a-z]+\b[^>]*class="speaker[^"]*"[^>]*>[^<]+<\/[a-z]+>/);
     const nav = html.match(/<nav\b[^>]*class="comic-nav[^"]*"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
     for (const word of ['First', 'Prev', 'Random', 'Next', 'Latest']) expect(nav).toContain(word);
   });
@@ -160,16 +169,15 @@ describe('build output', () => {
     expect(html).toContain('/cast/cast-portrait-v2.webp');
     const cards = [...html.matchAll(/<article\b[^>]*data-character="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
     expect(cards.map((card) => card[1])).toEqual(['roko', 'max', 'ailan', 'chinese_room']);
-    const expectedAppearances: Record<string, number[]> = {
-      roko: [1, 2], max: [1, 2], ailan: [2], chinese_room: [1],
-    };
+    const numbers = comicNumbers();
     const approvedScenes: Record<string, string> = {
       roko: 'roko-bio-v3', max: 'max-bio-v2', ailan: 'ailan-bio-v2', chinese_room: 'chinese-room-bio-v1',
     };
     for (const [, key, body] of cards) {
       expect(body).toMatch(/<img\b[^>]*alt="[^"]+"/);
-      expect([...body.matchAll(/href="\/comic\/(\d+)"/g)].map((match) => Number(match[1])))
-        .toEqual(expectedAppearances[key]);
+      const appearances = [...body.matchAll(/href="\/comic\/(\d+)"/g)].map((match) => Number(match[1]));
+      expect(appearances).toEqual([...appearances].sort((a, b) => a - b));
+      for (const n of appearances) expect(numbers).toContain(n);
       const portrait = cast[key as keyof typeof cast].image;
       expect(body).toContain(`src="${portrait}"`);
       expect(existsSync(`dist${portrait}`)).toBe(true);

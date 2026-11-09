@@ -8,7 +8,7 @@ import { validScene } from '../uiCharacter';
 import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
 import type { Codex, CodexResult } from '../codex';
 import { withGenerationRules } from '../generationRules';
-import { stagePanelBackground, resolveReference, backgroundPlan, backgroundFileName, panelPixelSize } from '../stages/background';
+import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { loadPanels } from '../panels';
 import { sketchPrompt, stageSketchPrompt, type SketchStage } from '../stages/sketch';
 import { confined } from './app';
@@ -23,6 +23,7 @@ import { candidateTweakPrompt, regionEditPrompt, seamBand, seamFixPrompt, type R
 import sharp from 'sharp';
 import { referenceNote } from './referenceChoice';
 import { join, relative, resolve, sep } from 'node:path';
+import { LayerJobs } from './layerJobs';
 import { scaffoldComic, SITUATIONS_DIR, COMIC_SRC_DIR } from '../scaffold';
 import { writeFileAtomic } from '../fsutil';
 import { readStatus, writeStatus } from '../status';
@@ -89,7 +90,10 @@ export class EditorJobs {
   private jobs = new Map<string, Job>();
   private sessions = new Map<string, Session>();
   private busy = false;
+  /** Background layer extractions (separate from comic jobs; they are not tied to a comic). */
+  readonly layers: LayerJobs;
   constructor(readonly root: string, readonly codex: Codex) {
+    this.layers = new LayerJobs(root, codex);
     for (const comic of this.comics()) {
       const path = join(root, COMIC_SRC_DIR, comic, 'editor-job.json');
       if (!existsSync(path)) continue;
@@ -153,7 +157,9 @@ export class EditorJobs {
     if (!job) throw new Error('Job not found');
     return { ...job };
   }
-  background(comic: string, panel: number, kind: 'background' | 'character' | 'speech' = 'background', instructions = '', suggest = false, referenceCrop?: string): Job {
+  /** Starts an agent generation job for the character or speech stage. The Background stage is manual and has no agent job. */
+  background(comic: string, panel: number, kind: 'character' | 'speech', instructions = '', suggest = false, referenceCrop?: string): Job {
+    if ((kind as string) === 'background') throw new PanelError('The Background stage is manual: crop the image in the editor.', 400);
     if (!comic || /[\\/:\0]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
@@ -204,7 +210,7 @@ export class EditorJobs {
   /** Starts a preview sketch (reference only): held for Accept/Reject, never touching stage images, approvals or status. */
   sketch(comic: string, panel: number, stage: number, scope: string): Job {
     if (!comic || /[\\/:\0]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
-    if (![4, 5, 6].includes(stage)) throw new PanelError('Preview sketches are available at the image generation stages.', 400);
+    if (![5, 6].includes(stage)) throw new PanelError('Preview sketches are available at the character and speech stages.', 400);
     if (scope !== 'stage' && scope !== 'all') throw new PanelError('Choose a sketch scope.', 400);
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
@@ -298,9 +304,9 @@ export class EditorJobs {
     return { ...job };
   }
   /** Starts a tweak of the published image of a stage: a copy is held as a candidate and tweaked; the published file is untouched until Accept. */
-  tweakImage(comic: string, panel: number, kind: 'background' | 'character' | 'speech', request: string, region?: RegionBox): Job {
+  tweakImage(comic: string, panel: number, kind: 'character' | 'speech', request: string, region?: RegionBox): Job {
     if (!comic || /[\/: ]/.test(comic) || comic === '.' || comic === '..') throw new Error('Invalid comic');
-    if (kind !== 'background' && kind !== 'character' && kind !== 'speech') throw new Error('Tweak Image is not available for this stage.');
+    if (kind !== 'character' && kind !== 'speech') throw new Error('Tweak Image is not available for this stage.');
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
@@ -308,7 +314,7 @@ export class EditorJobs {
     const text = request.trim();
     if (!text) throw new PanelError('Describe the changes you want before submitting a tweak.', 400);
     if (kind === 'speech' && region) throw new PanelError('Edit Region is not available for this stage.', 400);
-    const name = kind === 'background' ? backgroundFileName(panel - 1) : kind === 'speech' ? speechFileName(panel - 1) : characterFileName(panel - 1);
+    const name = kind === 'speech' ? speechFileName(panel - 1) : characterFileName(panel - 1);
     const layerName = speechLayerFileName(panel - 1);
     if (!confined(dir, name) || (kind === 'speech' && !confined(dir, layerName))) throw new Error('There is no image to tweak. Generate one first.');
     if (region) {
@@ -487,12 +493,12 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       if (!panel) throw new Error('Panel no longer exists');
       const sourceDigest = readFileSync(reference);
       const source = await imageSize(reference), target = panelPixelSize(panel);
-      const description = JSON.stringify({ stage: job.kind, background: panel.background.description, characters: job.kind === 'background' ? [] : panel.characters });
+      const description = JSON.stringify({ stage: job.kind, background: panel.background.description, characters: panel.characters });
       const result = await recording.runNonInteractive(dir, cropPrompt(reference, source, target, description, job.previousCrop ? { previous: job.previousCrop, feedback: job.instructions || 'none' } : undefined));
       const hint = parseCropHint(result.output);
       if (result.exitCode !== 0 || !hint) throw new Error('Agent did not return a valid crop window.');
       const box = cropBox(source, target, hint);
-      const name = job.kind === 'background' ? backgroundFileName(index) : job.kind === 'character' ? characterFileName(index) : speechFileName(index);
+      const name = job.kind === 'character' ? characterFileName(index) : speechFileName(index);
       const temp = join(dir, `${randomUUID()}_reference.png`);
       const files = [{ name, temp }];
       try {
@@ -511,11 +517,8 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
     }
     const mechanical = (source?: string) => { job.mode = 'mechanical'; if (source) job.imageSource = source; try { this.save(job); } catch { /* best effort */ } };
     const panelAt = () => { try { return loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[job.panel! - 1]; } catch { return undefined; } };
-    if (job.kind === 'background') {
-      const panel = panelAt();
-      const plan = panel && backgroundPlan(panel);
-      if (panel && (plan === 'crop' || plan === 'copy')) mechanical(panel.background.reference?.trim());
-    } else if (job.kind === 'character') {
+    if (job.kind === 'background') throw new Error('The Background stage is manual: crop the image in the editor.');
+    if (job.kind === 'character') {
       const panel = panelAt();
       if (panel && !panel.characters.some(c => c.character.trim())) mechanical(backgroundFileName(job.panel! - 1));
     } else if (job.kind === 'speech') {
@@ -554,8 +557,8 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
     if (job.kind === 'sketch') {
       const panel = panelAt();
       if (!panel) throw new Error('Panel no longer exists');
-      const stage: SketchStage = job.stage === 4 ? 'background' : job.stage === 5 ? 'character' : 'speech';
-      const name = job.stage === 4 ? backgroundFileName(job.panel! - 1) : job.stage === 5 ? characterFileName(job.panel! - 1) : speechFileName(job.panel! - 1); // A sketch is saved as the stage's panel image.
+      const stage: SketchStage = job.stage === 5 ? 'character' : 'speech';
+      const name = job.stage === 5 ? characterFileName(job.panel! - 1) : speechFileName(job.panel! - 1); // A sketch is saved as the stage's panel image.
       mkdirSync(join(dir, '.candidates'), { recursive: true });
       const temp = join(dir, '.candidates', `${randomUUID()}_sketch.png`);
       const sheet = (file: string) => resolve(this.root, 'agent_docs', 'comic_notes', 'reference_images', file);
@@ -580,16 +583,6 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
     }
     if (job.kind === 'character') {
       this.hold(job, await stageCharacterScene(this.root, dir, job.panel! - 1, ruled)); return;
-    }
-    if (job.kind === 'background') {
-      const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[job.panel! - 1];
-      if (!panel) throw new Error('Panel no longer exists');
-      const ref = panel.background.reference?.trim();
-      const referenceRoot = join(this.root, 'agent_docs/comic_notes/reference_images');
-      if (ref && !confined(referenceRoot, relative(referenceRoot, resolveReference(this.root, ref)))) throw new Error('Reference image is missing or outside the reference root.');
-      this.hold(job, await stagePanelBackground({ comicDir: dir, codex: ruled, status: readStatus(dir), ask: async () => { throw new Error('Interactive generation is unavailable'); }, log: () => {} }, job.panel! - 1, info => {
-        job.crop = { reference: relative(referenceRoot, resolveReference(this.root, ref!)).split('\\').join('/'), ...info };
-      })); return;
     }
     const path = join(dir, 'panels.json');
     const prompt = panelDescriptionsPrompt({ panelsPath: path, sourcePath: resolve(this.root, job.source), cast: listCast(this.root), references: listReferences(this.root) });

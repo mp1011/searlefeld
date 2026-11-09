@@ -1,9 +1,10 @@
 import { escape } from './views';
+import { ASPECT_MATH } from './cropMath';
 
 interface RegionEditorState {
   base: string;
   token: string;
-  generator: 'background' | 'character';
+  generator: 'character';
   image: string;
   panel: number;
   /** Last region job (may be rejected), used to preselect the rectangle for the same panel and stage. */
@@ -21,8 +22,15 @@ export function regionEditor(s: RegionEditorState): string {
     + `<label>Describe the change inside the region<textarea name="request" rows="3" required placeholder="e.g. replace the lamp with a candle">${escape(last?.request ?? '')}</textarea></label><button>Edit Region</button></form></div>`;
 }
 
+/** Pure box maths shared with the browser script (kept as source text because the CSP forbids inline scripts). */
+export const REGION_MATH = `function regionBox(a, b) {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
+}`;
+
 /** Drawing behaviour (the CSP forbids inline scripts). Coordinates are converted from displayed to source pixels. */
 export const REGION_SCRIPT = `(function () {
+  ${REGION_MATH}
+  ${ASPECT_MATH}
   function init(root) {
     var img = root.querySelector('[data-region-image]'), rect = root.querySelector('[data-region-rect]');
     var f = {}; ['x', 'y', 'width', 'height'].forEach(function (n) { f[n] = root.querySelector('[data-region-field="' + n + '"]'); });
@@ -33,7 +41,28 @@ export const REGION_SCRIPT = `(function () {
       rect.hidden = false; rect.style.left = v.x / s.x + 'px'; rect.style.top = v.y / s.y + 'px';
       rect.style.width = v.width / s.x + 'px'; rect.style.height = v.height / s.y + 'px';
     }
-    var start = null;
+    var start = null, ratio = (root.getAttribute('data-aspect') || '').split(':').map(Number);
+    var aspect = ratio.length === 2 && ratio[1] > 0 ? ratio[0] / ratio[1] : 0;
+    var pick = root.querySelector('[data-region-source]');
+    if (pick) pick.addEventListener('change', function () {
+      var o = pick.options[pick.selectedIndex]; for (var n in f) f[n].value = ''; img.src = o.getAttribute('data-url'); show();
+      root.querySelectorAll('[data-blur-for]').forEach(function (fs) { var on = fs.getAttribute('data-blur-for') === pick.value; fs.disabled = !on; fs.hidden = !on; });
+    });
+    var form = root.querySelector('#crop-form'), live = root.querySelector('[data-live-preview]'), timer = null;
+    function preview() {
+      if (!form || !live) return;
+      var v = {}; for (var n in f) v[n] = Number(f[n].value);
+      if (!(v.width > 0 && v.height > 0)) { live.hidden = true; return; }
+      var q = new URLSearchParams();
+      new FormData(form).forEach(function (val, key) { q.append(key, val); });
+      live.hidden = false; live.src = live.getAttribute('data-preview-url') + '?' + q.toString();
+    }
+    function schedulePreview() { clearTimeout(timer); timer = setTimeout(preview, 100); }
+    root.querySelectorAll('[data-blur-slider]').forEach(function (s) {
+      s.addEventListener('input', function () { s.parentNode.querySelector('[data-blur-output]').textContent = s.value; schedulePreview(); });
+    });
+    if (form) { for (var m in f) f[m].addEventListener('input', schedulePreview); schedulePreview(); }
+    if (pick) pick.addEventListener('change', schedulePreview);
     function point(e) {
       var b = img.getBoundingClientRect(), s = scale();
       var px = Math.min(Math.max(e.clientX - b.left, 0), b.width), py = Math.min(Math.max(e.clientY - b.top, 0), b.height);
@@ -42,10 +71,9 @@ export const REGION_SCRIPT = `(function () {
     img.addEventListener('pointerdown', function (e) { e.preventDefault(); start = point(e); img.setPointerCapture(e.pointerId); });
     img.addEventListener('pointermove', function (e) {
       if (!start) return; var p = point(e);
-      f.x.value = Math.min(start.x, p.x); f.y.value = Math.min(start.y, p.y);
-      f.width.value = Math.abs(p.x - start.x); f.height.value = Math.abs(p.y - start.y); show();
+      var b = aspect ? lockedRect(start, p, { width: img.naturalWidth, height: img.naturalHeight }, aspect) : regionBox(start, p); for (var k in b) f[k].value = b[k]; show();
     });
-    img.addEventListener('pointerup', function () { start = null; });
+    img.addEventListener('pointerup', function () { start = null; if (typeof schedulePreview === 'function') schedulePreview(); });
     for (var n in f) f[n].addEventListener('input', show);
     img.addEventListener('load', show); window.addEventListener('resize', show); show();
   }

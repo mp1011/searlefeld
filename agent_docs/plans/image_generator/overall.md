@@ -36,18 +36,12 @@ This tool exclusively uses Codex for anything requiring an LLM.
    - the human reads over panels.json, making any desired edits
    - the human may choose "edit panels.json interactively" which launchse an interactive agent prompt. "Work with the user to improve the contenst of <path to panels.json>. The user will specify what they want to change"
    - the user can approve the files with a menu option
-4. Background Generation
-   - a separate image file is created with a non-interactive agent prompt, one panel at a time
-   - one file per panel, filename `00_background.png` with a 0-based index number
-   - reference image provided, description not provided: take the reference image exactly as is, don't use an agent session at all
-   - reference image and description provided: launch a non-interactive agent session with this prompt: "Create a comic background image of size <size determined from attributes of panel>, using reference image <path to reference image>. Additional adjustments: <text from "description">. Store the result in <00_background.png>"
-   - description provided but no image reference:  "Create a comic background image of size <size determined from attributes of panel>. <text from "description">. Store the result in <00_background.png>"
-   - ask the user for feedback after each image is generated, before moving onto the next:
-      "Background image <destination path> created. Continue? (y/n)
-         - if yes, move to next panel. If all panels are done, move to Stage 5.
-         - if no, provide these options
-            1. Tweak image with a prompt (if so opens an interactive session where user can explain what they want to change)
-            2. Edit panels.json and re-generate (if so, repeats the image generation again after user confirms they've updated panels.json
+4. Background (manual, no agent)
+   - one file per panel, filename `00_background.png` with a 0-based index number, plus a record `00_background.json` (source image, crop region, per-layer blur)
+   - the human picks a location reference image in the editor, drags an aspect-locked crop rectangle and optionally sets blur per extracted layer (see `agent_docs/deep_dives/background_layer_splitter.md`); the PNG is rendered by code from that record
+   - the editor's Background page has no Generate, Tweak, Edit Region, preview-sketch or reference-picker control; the matching POST routes for stage 4 return 400
+   - the CLI stage renders each panel from its saved `00_background.json` (and tells the user to crop in the editor when none exists); it never calls the agent
+   - legacy `panels.json` `background.mode` / `description` / `reference` fields are kept and ignored by this stage (the crop dropdown only preselects from `reference`)
 5. Character Generation
 - a separate image file is created with a non-interactive agent prompt, one panel at a time
 - one file per panel, filename `00_background_and_character.png` with a 0-based index number

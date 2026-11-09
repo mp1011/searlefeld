@@ -1,0 +1,13 @@
+{
+  "source": "apartment/door_open.png",
+  "name": "chair",
+  "order": 1,
+  "region": {
+    "x": 350,
+    "y": 411,
+    "width": 249,
+    "height": 233
+  },
+  "prompt": "white chair. don't worry about the parts of the table and centerpiece that obscure it.",
+  "created": "2026-11-09T02:10:18.865Z"
+}

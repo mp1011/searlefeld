@@ -80,8 +80,12 @@ it('walks the rendered editor actions from Panel Review through automatic assemb
     const page = routeActions(jobs, 'GET', `/comics/000_test?panel=${panel}&stage=${stage}`);
     expect(page.status).toBe(200);
     const form = new URLSearchParams({ panel: String(panel), stage: String(stage), revision: revision(text) }).toString();
-    if (stage > 3) {
-      const action = stage === 4 ? 'background' : stage === 5 ? 'character' : 'speech';
+    if (stage === 4) { // The Background stage is manual: it offers no generate action, so the crop's PNG is written directly.
+      expect(String(page.body)).not.toContain('/comics/000_test/background');
+      await sharp({ create: { width: 400, height: 800, channels: 3, background: 'green' } }).png().toFile(join(dir, `0${panel - 1}_background.png`));
+    }
+    if (stage > 4) {
+      const action = stage === 5 ? 'character' : 'speech';
       expect(String(page.body)).toContain(`/comics/000_test/${action}`);
       expect(routeActions(jobs, 'POST', `/comics/000_test/${action}`, form).status).toBe(303);
       await settle(jobs, '000_test');

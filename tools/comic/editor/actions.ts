@@ -4,11 +4,40 @@ import type { EditorJobs, Job } from './jobs';
 import { progressView, jobPanelSection, candidateUrl, isPanelJob } from './progressView';
 import { chooseReference } from './referenceChoice';
 import { saveSpeechPositions } from './speechPositions';
+import { layerSplitterView, parseSplitRequest } from './layerSplitterView';
+import { layerJobView } from './layerJobs';
+import { deleteLayer, listLayers, updateLayer } from './layerStore';
+import { confirmDeleteView } from './layerListView';
 import { approvePanel, PanelError, savePanel } from './panelEditor';
+import { applyCrop, previewCrop } from './backgroundCrop';
 
 const jobStage = (job: Job): number => job.kind === 'sketch' ? job.stage ?? 4 : job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4;
 const editorLocation = (job: Job): string =>
   `/comics/${encodeURIComponent(job.comic)}${job.kind !== 'panels' ? `?panel=${job.panel}&stage=${jobStage(job)}` : ''}`;
+
+/** Manual background crop (async: it renders with sharp). Undefined when the request is not a crop POST. */
+export async function routeCropAction(jobs: EditorJobs, method: string, rawPath: string, body = ''): Promise<EditorResponse | undefined> {
+  const match = /^\/comics\/([^/]+)\/crop$/.exec(rawPath.split('?')[0]);
+  const previewMatch = /^\/comics\/([^/]+)\/crop-preview$/.exec(rawPath.split('?')[0]);
+  if (method === 'GET' && previewMatch) {
+    try {
+      const query = new URL(rawPath, 'http://local').searchParams;
+      return { status: 200, type: 'image/png', body: await previewCrop(jobs.root, decodeURIComponent(previewMatch[1]), query) };
+    } catch (error) {
+      return { status: error instanceof PanelError ? error.status : 400, type: 'text/plain; charset=utf-8', body: (error as Error).message };
+    }
+  }
+  if (method !== 'POST' || !match) return undefined;
+  const name = decodeURIComponent(match[1]);
+  try {
+    if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
+    const panel = await applyCrop(jobs.root, name, new URLSearchParams(body));
+    return { status: 303, type: 'text/plain', body: '', location: `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=4` };
+  } catch (error) {
+    const status = error instanceof PanelError ? error.status : 409;
+    return { status, type: 'text/html; charset=utf-8', body: page('Cannot apply crop', `<p role="alert">${escape((error as Error).message)}</p><p>Nothing was changed. Use Back to adjust the crop.</p>`) };
+  }
+}
 
 /** GET only observes state; every mutation uses POST followed by a redirect. */
 export function routeActions(jobs: EditorJobs, method: string, rawPath: string, body = ''): EditorResponse {
@@ -16,6 +45,42 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
   const redirect = (location: string): EditorResponse => ({ status: 303, type: 'text/plain', body: '', location });
   const path = rawPath.split('?')[0];
   try {
+    if (method === 'POST' && path === '/layer-splitter') {
+      try {
+        const request = parseSplitRequest(jobs.root, new URLSearchParams(body));
+        return redirect(`/layer-splitter/jobs/${encodeURIComponent(jobs.layers.start(request).id)}`);
+      } catch (error) {
+        if (!(error instanceof PanelError)) throw error;
+        return html(error.status, 'Background Layer Splitter', layerSplitterView(jobs.root, `<p role="alert">${escape(error.message)}</p>`, '', jobs.layers.running()));
+      }
+    }
+    const layerEdit = /^\/layer-splitter\/layers\/(update|delete)$/.exec(path);
+    if (method === 'POST' && layerEdit) {
+      const form = new URLSearchParams(body);
+      const source = form.get('source') ?? '', slug = form.get('slug') ?? '';
+      const back = `/layer-splitter?source=${encodeURIComponent(source)}`;
+      try {
+        if (layerEdit[1] === 'update') updateLayer(jobs.root, source, slug, form.get('name') ?? '', form.get('order') ?? '');
+        else if (form.get('confirm') !== '1') {
+          const layer = listLayers(jobs.root, source).find(l => l.slug === slug);
+          if (!layer) throw new PanelError('That layer no longer exists.', 404);
+          return html(200, 'Delete layer', confirmDeleteView(source, layer));
+        } else deleteLayer(jobs.root, source, slug);
+        return redirect(back);
+      } catch (error) {
+        if (!(error instanceof PanelError)) throw error;
+        return html(error.status, 'Background Layer Splitter', layerSplitterView(jobs.root, `<p role="alert">${escape(error.message)}</p>`, source, jobs.layers.running()));
+      }
+    }
+    if (method === 'GET' && path === '/layer-splitter') return html(200, 'Background Layer Splitter', layerSplitterView(jobs.root, '', new URL(rawPath, 'http://local').searchParams.get('source') ?? '', jobs.layers.running()));
+    const layerAgent = /^\/layer-splitter\/jobs\/([^/]+)\/(progress|terminate)$/.exec(path);
+    if (layerAgent) {
+      const id = decodeURIComponent(layerAgent[1]);
+      if (method === 'POST' && layerAgent[2] === 'terminate') { jobs.layers.terminate(id); return redirect('/layer-splitter'); }
+      if (method === 'GET' && layerAgent[2] === 'progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.layers.progress(id)) };
+    }
+    const layerJob = /^\/layer-splitter\/jobs\/([^/]+)$/.exec(path);
+    if (method === 'GET' && layerJob) return html(200, 'Background Layer Splitter', layerJobView(jobs.layers.get(decodeURIComponent(layerJob[1]))));
     const stitch = /^\/comics\/([^/]+)\/stitch$/.exec(path);
     if (method === 'POST' && stitch) return redirect(`/jobs/${encodeURIComponent(jobs.stitch(decodeURIComponent(stitch[1])).id)}`);
     const preview = /^\/comics\/([^/]+)\/preview-sketch$/.exec(path);
@@ -24,17 +89,20 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);
       const form = new URLSearchParams(body);
+      const manual = 'The Background stage is manual: crop the image in the editor.';
+      if (edit[2] === 'background' || ((edit[2] === 'tweak' || edit[2] === 'region') && form.get('generator') === 'background')) throw new PanelError(manual, 400);
+      if ((edit[2] === 'reference' || edit[2] === 'sketch') && form.get('stage') === '4') throw new PanelError(manual, 400);
       if (edit[2] === 'reference') {
         if (jobs.list().some(job => job.state === 'running' || job.state === 'awaiting_review')) throw new PanelError('Wait for the current generation or review to finish.', 409);
         const next = chooseReference(jobs.root, name, form);
         const reference = (form.get('reference') ?? '').trim().replaceAll('\\', '/');
         if (reference) {
-          const kind = next.stage === 4 ? 'background' : next.stage === 5 ? 'character' : 'speech';
+          const kind = next.stage === 5 ? 'character' : 'speech';
           return redirect(`/jobs/${encodeURIComponent(jobs.background(name, next.panel, kind, form.get('instructions') ?? '', false, reference).id)}`);
         }
         return redirect(`/comics/${encodeURIComponent(name)}?panel=${next.panel}&stage=${next.stage}`);
       }
-      if (edit[2] === 'background' || edit[2] === 'character' || edit[2] === 'speech') return redirect(`/jobs/${encodeURIComponent(jobs.background(name, Number(form.get('panel')), edit[2], form.get('instructions') ?? '').id)}`);
+      if (edit[2] === 'character' || edit[2] === 'speech') return redirect(`/jobs/${encodeURIComponent(jobs.background(name, Number(form.get('panel')), edit[2], form.get('instructions') ?? '').id)}`);
       if (edit[2] === 'suggest-positions') return redirect(`/jobs/${encodeURIComponent(jobs.suggestPositions(name, Number(form.get('panel'))).id)}`);
       if (edit[2] === 'speech-positions') {
         if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);
@@ -45,14 +113,14 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       if (edit[2] === 'sketch') return redirect(`/jobs/${encodeURIComponent(jobs.sketch(name, Number(form.get('panel')), Number(form.get('stage')), form.get('scope') ?? '').id)}`);
       if (edit[2] === 'region') {
         const generator = form.get('generator');
-        if (generator !== 'background' && generator !== 'character') throw new PanelError('Edit Region is not available for this stage.', 400);
+        if (generator !== 'character') throw new PanelError('Edit Region is not available for this stage.', 400);
         const num = (key: string) => form.get(key)?.trim() ? Number(form.get(key)) : NaN;
         const box = { x: num('x'), y: num('y'), width: num('width'), height: num('height') };
         return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '', box).id)}`);
       }
       if (edit[2] === 'tweak') {
         const generator = form.get('generator');
-        if (generator !== 'background' && generator !== 'character' && generator !== 'speech') throw new PanelError('Tweak Image is not available for this stage.', 400);
+        if (generator !== 'character' && generator !== 'speech') throw new PanelError('Tweak Image is not available for this stage.', 400);
         return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '').id)}`);
       }
       if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);

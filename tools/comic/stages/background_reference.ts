@@ -1,8 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
-import { extname, join, relative } from 'node:path';
 import sharp from 'sharp';
-
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
 export interface CropBox {
   left: number;
@@ -16,22 +12,6 @@ export interface CropHint {
   left: number;
   top: number;
   width: number;
-}
-
-/** Image files under `dir`, as paths relative to it (forward slashes), sorted. */
-export function listReferenceImages(dir: string): string[] {
-  const found: string[] = [];
-  const walk = (current: string) => {
-    for (const name of readdirSync(current).sort()) {
-      const full = join(current, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (IMAGE_EXTENSIONS.has(extname(name).toLowerCase())) {
-        found.push(relative(dir, full).split('\\').join('/'));
-      }
-    }
-  };
-  walk(dir);
-  return found;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));

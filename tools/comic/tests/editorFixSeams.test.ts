@@ -27,6 +27,7 @@ async function fixture() {
   const text = JSON.stringify(panels);
   writeFileSync(join(dir, 'panels.json'), text);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 6, completed: [3, 4, 5], accepted: { '3': [0], '4': [0], '5': [0] } }));
+  writeFileSync(join(dir, '00_background_and_character.png'), await solid('red'));
   writeFileSync(join(dir, '00_background.png'), await solid('red'));
   const calls: string[] = []; const state = { failSeams: false };
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
@@ -37,9 +38,9 @@ async function fixture() {
   } };
   const jobs = new EditorJobs(root, codex);
   const settle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
-  routeActions(jobs, 'POST', '/comics/000_test/region', new URLSearchParams({ panel: '1', revision: revision(text), generator: 'background', request: 'add a window', ...box }).toString());
+  routeActions(jobs, 'POST', '/comics/000_test/region', new URLSearchParams({ panel: '1', revision: revision(text), generator: 'character', request: 'add a window', ...box }).toString());
   await settle();
-  const held = () => join(jobs.candidatePath(jobs.get('000_test')), '00_background.png');
+  const held = () => join(jobs.candidatePath(jobs.get('000_test')), '00_background_and_character.png');
   return { root, dir, jobs, calls, state, settle, held };
 }
 
@@ -65,7 +66,7 @@ it('can run twice and Accept publishes the latest candidate', async () => {
   expect(jobs.get('000_test').prompts!.filter(p => p.label.startsWith('Fix seams'))).toHaveLength(2);
   const latest = readFileSync(held());
   jobs.accept('000_test');
-  expect(readFileSync(join(dir, '00_background.png')).equals(latest)).toBe(true);
+  expect(readFileSync(join(dir, '00_background_and_character.png')).equals(latest)).toBe(true);
 });
 
 it('keeps the candidate and shows the error when the agent fails, still offering Fix Seams', async () => {
@@ -81,13 +82,13 @@ it('reject after seam fixes keeps the original and returns to region drawing', a
   const { dir, jobs, settle } = await fixture();
   routeActions(jobs, 'POST', '/jobs/000_test/seams'); await settle();
   expect(routeActions(jobs, 'POST', '/jobs/000_test/reject').location).toContain('region=1');
-  expect(await at(join(dir, '00_background.png'), 150, 150)).toEqual([255, 0, 0]);
+  expect(await at(join(dir, '00_background_and_character.png'), 150, 150)).toEqual([255, 0, 0]);
 });
 
 it('is not offered for a normal held candidate', async () => {
   const { jobs, settle } = await fixture();
   routeActions(jobs, 'POST', '/jobs/000_test/reject');
-  routeActions(jobs, 'POST', '/comics/000_test/tweak', new URLSearchParams({ panel: '1', generator: 'background', request: 'tweak it' }).toString());
+  routeActions(jobs, 'POST', '/comics/000_test/tweak', new URLSearchParams({ panel: '1', generator: 'character', request: 'tweak it' }).toString());
   await settle();
   expect(String(routeActions(jobs, 'GET', '/jobs/000_test').body)).not.toContain('Fix Seams');
   expect(routeActions(jobs, 'POST', '/jobs/000_test/seams').status).toBe(400);

@@ -25,7 +25,8 @@ async function fixture(withImage = true, outputSize = 400) {
   const text = JSON.stringify(panels);
   writeFileSync(join(dir, 'panels.json'), text);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 6, completed: [3, 4, 5], accepted: { '3': [0], '4': [0], '5': [0] } }));
-  if (withImage) writeFileSync(join(dir, '00_background.png'), await solid('red'));
+  writeFileSync(join(dir, '00_background.png'), await solid('red'));
+  if (withImage) writeFileSync(join(dir, '00_background_and_character.png'), await solid('red'));
   const calls: string[] = [];
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
     calls.push(prompt);
@@ -33,7 +34,7 @@ async function fixture(withImage = true, outputSize = 400) {
     return { exitCode: 0, output: '' };
   } };
   const jobs = new EditorJobs(root, codex);
-  const body = (box: Record<string, string>, request = 'add a window') => new URLSearchParams({ panel: '1', revision: revision(text), generator: 'background', request, ...box }).toString();
+  const body = (box: Record<string, string>, request = 'add a window') => new URLSearchParams({ panel: '1', revision: revision(text), generator: 'character', request, ...box }).toString();
   const settle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
   return { root, dir, jobs, calls, body, settle };
 }
@@ -41,11 +42,11 @@ const box = { x: '100', y: '100', width: '200', height: '150' };
 
 it('offers Edit Region only when an image exists, and shows the drawing step', async () => {
   const none = await fixture(false);
-  expect(String(routeEditor(none.root, '/comics/000_test?panel=1&stage=4').body)).not.toContain('Edit Region');
+  expect(String(routeEditor(none.root, '/comics/000_test?panel=1&stage=5').body)).not.toContain('Edit Region');
   const some = await fixture();
-  const html = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=4').body);
+  const html = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=5').body);
   expect(html).toContain('Edit Region'); expect(html).toContain('region=1');
-  const draw = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=4&region=1').body);
+  const draw = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=5&region=1').body);
   expect(draw).toContain('data-region-image'); expect(draw).toContain('name="x"'); expect(draw).toContain('/comics/000_test/region');
   expect(String(routeEditor(some.root, '/assets/region.js').body)).toContain('pointerdown');
 });
@@ -54,14 +55,14 @@ it('pastes only the region and names image, box and request in the prompt', asyn
   const { dir, jobs, body, calls, settle } = await fixture();
   expect(routeActions(jobs, 'POST', '/comics/000_test/region', body(box)).status).toBe(303);
   await settle();
-  for (const text of [join(dir, '00_background.png'), '100', '150', '200', JSON.stringify('add a window'), 'exactly the same pixel dimensions']) expect(calls[0]).toContain(text);
-  expect(await at(join(dir, '00_background.png'), 150, 150)).toEqual([255, 0, 0]);
-  const held = join(jobs.candidatePath(jobs.get('000_test')), '00_background.png');
+  for (const text of [join(dir, '00_background_and_character.png'), '100', '150', '200', JSON.stringify('add a window'), 'exactly the same pixel dimensions']) expect(calls[0]).toContain(text);
+  expect(await at(join(dir, '00_background_and_character.png'), 150, 150)).toEqual([255, 0, 0]);
+  const held = join(jobs.candidatePath(jobs.get('000_test')), '00_background_and_character.png');
   for (const [x, y, colour] of [[0, 0, [255, 0, 0]], [399, 399, [255, 0, 0]], [99, 100, [255, 0, 0]], [100, 99, [255, 0, 0]], [100, 100, [0, 0, 255]], [299, 249, [0, 0, 255]], [300, 249, [255, 0, 0]], [299, 250, [255, 0, 0]]] as const)
     expect(await at(held, x, y)).toEqual(colour);
   jobs.accept('000_test');
-  expect(await at(join(dir, '00_background.png'), 100, 100)).toEqual([0, 0, 255]);
-  expect(await at(join(dir, '00_background_previous.png'), 100, 100)).toEqual([255, 0, 0]);
+  expect(await at(join(dir, '00_background_and_character.png'), 100, 100)).toEqual([0, 0, 255]);
+  expect(await at(join(dir, '00_background_and_character_previous.png'), 100, 100)).toEqual([255, 0, 0]);
 });
 
 it('rejects out-of-bounds and empty regions without starting a job', async () => {
@@ -80,7 +81,7 @@ it('reject keeps the original and preselects the previous box', async () => {
   await settle();
   const response = routeActions(jobs, 'POST', '/jobs/000_test/reject');
   expect(response.location).toContain('region=1');
-  expect(await at(join(dir, '00_background.png'), 150, 150)).toEqual([255, 0, 0]);
+  expect(await at(join(dir, '00_background_and_character.png'), 150, 150)).toEqual([255, 0, 0]);
   const html = String(routeEditor(root, response.location!).body);
   for (const name of ['x', 'y', 'width', 'height']) expect(html).toContain(`data-region-field="${name}" value="${box[name as keyof typeof box]}"`);
   expect(html).toContain('add a window');
@@ -91,5 +92,5 @@ it('fails with a size error and leaves the original unchanged', async () => {
   routeActions(jobs, 'POST', '/comics/000_test/region', body(box));
   await settle();
   expect(jobs.get('000_test').error).toContain('200x200');
-  expect(await at(join(dir, '00_background.png'), 150, 150)).toEqual([255, 0, 0]);
+  expect(await at(join(dir, '00_background_and_character.png'), 150, 150)).toEqual([255, 0, 0]);
 });

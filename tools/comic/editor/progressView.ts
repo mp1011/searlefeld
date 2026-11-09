@@ -3,25 +3,28 @@ import type { Job } from './jobs';
 
 const STYLE = '<style>@keyframes spin{to{transform:rotate(360deg)}}.spinner{width:1.5rem;height:1.5rem;border:3px solid #ccc;border-top-color:#333;border-radius:50%;animation:spin 1s linear infinite}.prompt pre{max-height:16rem;overflow:auto;white-space:pre-wrap}.spinner-button{background:none;border:0;padding:4px;margin:0;cursor:pointer}#agent-output{width:min(60rem,92vw)}#agent-output pre{max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#1d1e24;color:#eee;padding:12px}</style>';
 
-/** Spinner that opens a live agent-output modal (with Terminate Session). SPINNER_SCRIPT polls and reloads once the work ends. */
-function spinnerBlock(job: Job, message: string): string {
+/** Spinner that opens a live agent-output modal (with Terminate Session). SPINNER_SCRIPT polls and reloads once the work ends. `base` is the URL prefix of the job routes. */
+export function spinnerBlock(job: { id: string }, message: string, base = '/jobs'): string {
   const id = encodeURIComponent(job.id);
-  return `<div data-job-progress="${id}"><button type="button" class="spinner-button" data-open-agent-output aria-label="Show agent output"><span class="spinner" role="presentation" style="display:block"></span></button><p role="status">${message} This page checks progress automatically.</p><a href="/jobs/${id}">Check progress</a>`
-    + `<dialog id="agent-output" aria-label="Agent output"><h2>Agent output</h2><pre id="agent-output-text" aria-live="polite">Waiting for output…</pre><form method="post" action="/jobs/${id}/terminate"><button>Terminate Session</button> <button type="button" data-close-agent-output>Close</button></form></dialog></div>`;
+  return `<div data-job-progress="${id}" data-progress-url="${base}/${id}/progress"><button type="button" class="spinner-button" data-open-agent-output aria-label="Show agent output"><span class="spinner" role="presentation" style="display:block"></span></button><p role="status">${message} This page checks progress automatically.</p><a href="${base}/${id}">Check progress</a>`
+    + `<dialog id="agent-output" aria-label="Agent output"><h2>Agent output</h2><pre id="agent-output-text" aria-live="polite">Waiting for output…</pre><form method="post" action="${base}/${id}/terminate"><button>Terminate Session</button> <button type="button" data-close-agent-output>Close</button></form></dialog></div>`;
 }
+
+/** The shared spinner stylesheet. */
+export const SPINNER_STYLE = STYLE;
 
 /** Polls /jobs/<id>/progress (CSP forbids inline scripts); updates only the modal text, and reloads once the job stops being busy. */
 export const SPINNER_SCRIPT = `(function () {
   var box = document.querySelector('[data-job-progress]');
   if (!box) return;
-  var id = box.getAttribute('data-job-progress'), text = document.getElementById('agent-output-text'), dialog = document.getElementById('agent-output');
+  var id = box.getAttribute('data-job-progress'), url = box.getAttribute('data-progress-url') || '/jobs/' + id + '/progress', text = document.getElementById('agent-output-text'), dialog = document.getElementById('agent-output');
   box.addEventListener('click', function (e) {
     var t = e.target;
     if (t.closest && t.closest('[data-open-agent-output]') && dialog.showModal) dialog.showModal();
     if (t.closest && t.closest('[data-close-agent-output]')) dialog.close();
   });
   function poll() {
-    fetch('/jobs/' + id + '/progress', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+    fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
       if (!p.busy) { location.reload(); return; }
       if (p.output) { var atEnd = text.scrollTop + text.clientHeight >= text.scrollHeight - 4; text.textContent = p.output; if (atEnd) text.scrollTop = text.scrollHeight; }
       setTimeout(poll, 2000);

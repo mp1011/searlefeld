@@ -6,7 +6,7 @@ import type { Codex } from '../codex';
 import { panelsTemplate, validatePanels, type Panel } from '../panels';
 import { readStatus, writeStatus } from '../status';
 import type { StageContext } from '../stages';
-import { backgroundPrompt, tweakPrompt } from '../stages/background';
+import { tweakPrompt } from '../stages/background';
 import { characterPrompt } from '../stages/character';
 import { enforceStyle, ensureStyle, stylePrompt, verifyPrompt } from '../stages/style';
 
@@ -17,11 +17,9 @@ const panel = (style?: 'sketch' | 'inked'): Panel => ({
 });
 
 describe('style prompts', () => {
-  it('adds the sketch instruction to background and character prompts, but not for inked', () => {
-    expect(backgroundPrompt(panel('sketch'), '/d.png')).toContain('sketch');
+  it('adds the sketch instruction to character prompts, but not for inked', () => {
     expect(characterPrompt(panel('sketch'), '/b.png', '/d.png', (s) => s)).toContain('100% faithful');
     expect(stylePrompt(panel('inked'))).toBeUndefined();
-    expect(backgroundPrompt(panel('inked'), '/d.png')).not.toContain('sketch');
   });
 
   it('validates the style field', () => {

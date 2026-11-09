@@ -14,6 +14,8 @@ import { revision } from './panelEditor';
 import { referenceCompareView, listReferences, referenceUrl } from './referenceCompare';
 import { SPEECH_POSITION_SCRIPT, speechPreviewSvg, characterImageSize } from './speechPositions';
 import { REGION_SCRIPT } from './regionView';
+import { readBackgroundRecord, type BackgroundRecord } from './backgroundCrop';
+import { layerSplitterView, LAYER_SPLITTER_SCRIPT } from './layerSplitterView';
 import { SPINNER_SCRIPT } from './progressView';
 import { stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { comparisonOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
@@ -40,6 +42,10 @@ export interface Comic {
   /** Chosen reference per stage (4-6), indexed by panel. */
   chosenReferences?: Record<number, (string | undefined)[]>;
   /** Pixel size of each panel's character image, for the speech position editor. */
+  /** Repo root, for listing location references in the manual crop editor. */
+  root?: string;
+  /** Saved manual-crop record (background.json) per panel. */
+  backgroundRecords?: (BackgroundRecord | undefined)[];
   characterSizes?: ({ width: number; height: number } | undefined)[];
 }
 const imageTypes: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -80,6 +86,8 @@ function readComic(root: string, name: string): Comic {
       const file = previousFileName(stage === 4 ? backgroundFileName(index) : stage === 5 ? characterFileName(index) : speechFileName(index));
       const path = confined(dir, file); return path ? `${assetUrl(name, file)}?v=${statSync(path).mtimeMs}` : undefined;
     })]));
+    comic.root = root;
+    comic.backgroundRecords = comic.panels.panels.map((_, i) => readBackgroundRecord(dir, i));
     comic.characterSizes = comic.panels.panels.map((_, i) => { try { return characterImageSize(dir, i); } catch { return undefined; } });
     comic.references = listReferences(root).map(id => ({ id, url: referenceUrl(id, statSync(join(root, REFERENCE_ROOT, id)).mtimeMs) }));
     comic.chosenReferences = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((panel, i) => stage === 4 ? panel.background.reference?.trim() || undefined : stageReference(dir, stage, i + 1))]));
@@ -124,6 +132,8 @@ export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
       const q = new URL(rawPath, 'http://local').searchParams;
       return { status: 200, type: 'image/svg+xml', body: speechPreviewSvg(repoRoot, parts[1], Number(q.get('panel')), q.get('boxes')) };
     }
+    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'layer-splitter.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: LAYER_SPLITTER_SCRIPT };
+    if (parts.length === 1 && parts[0] === 'layer-splitter') return html(200, 'Background Layer Splitter', layerSplitterView(repoRoot, '', new URL(rawPath, 'http://local').searchParams.get('source') ?? ''));
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'spinner.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPINNER_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'comparison.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: COMPARISON_SCRIPT };
     if (parts[0] === 'assets') {

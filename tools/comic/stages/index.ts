@@ -1,7 +1,7 @@
 import type { Codex } from '../codex';
 import type { Ask } from '../menu';
 import type { Status } from '../status';
-import { backgroundStage } from './background';
+import { backgroundStage } from './backgroundStage';
 import { characterStage } from './character';
 import { panelReviewStage } from './panel_review';
 import { panelDescriptionsStage } from './panels';

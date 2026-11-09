@@ -1,0 +1,13 @@
+{
+  "source": "apartment/door_open.png",
+  "name": "couch",
+  "order": 3,
+  "region": {
+    "x": 10,
+    "y": 705,
+    "width": 1525,
+    "height": 319
+  },
+  "prompt": "keep the couch and the round side table only",
+  "created": "2026-11-09T01:48:46.509Z"
+}

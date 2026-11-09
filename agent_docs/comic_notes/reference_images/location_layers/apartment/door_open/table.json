@@ -1,0 +1,13 @@
+{
+  "source": "apartment/door_open.png",
+  "name": "table",
+  "order": 2,
+  "region": {
+    "x": 373,
+    "y": 488,
+    "width": 502,
+    "height": 308
+  },
+  "prompt": "table and paperclip centerpiece",
+  "created": "2026-11-09T02:05:00.857Z"
+}

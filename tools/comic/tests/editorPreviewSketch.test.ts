@@ -24,6 +24,7 @@ async function fixture() {
   const status = JSON.stringify({ stage: 6, completed: [3, 4, 5], accepted: { '3': [0], '4': [0] } });
   writeFileSync(join(dir, 'status.json'), status);
   writeFileSync(join(dir, '00_background.png'), await solid('red'));
+  writeFileSync(join(dir, '00_background_and_character.png'), await solid('red'));
   const bg = readFileSync(join(dir, '00_background.png'));
   const calls: string[] = [];
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
@@ -38,26 +39,27 @@ async function fixture() {
   return { root, dir, jobs, calls, body, settle, status, bg };
 }
 
-it('offers both sketch actions at stages 4-6 with or without an image', async () => {
+it('offers both sketch actions at the character and speech stages, but not Background', async () => {
   const { root } = await fixture();
-  for (const stage of [4, 5, 6]) {
+  for (const stage of [5, 6]) {
     const html = String(routeEditor(root, `/comics/000_test?panel=1&stage=${stage}`).body);
     expect(html).toContain('Generate Preview Sketch (stage only)');
     expect(html).toContain('Generate Preview Sketch (all stages)');
     expect(html).toContain('/comics/000_test/sketch');
   }
+  expect(String(routeEditor(root, '/comics/000_test?panel=1&stage=4').body)).not.toContain('Preview Sketch');
 });
 
-it('stage-only sketch at Background omits characters and speech; all-stages includes them', async () => {
+it('stage-only sketch at Character omits speech; all-stages includes it', async () => {
   const f = await fixture();
-  expect(routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(4, 'stage')).status).toBe(303);
+  expect(routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(5, 'stage')).status).toBe(303);
   await f.settle();
   expect(f.calls[0]).toContain('A cosy loft');
-  expect(f.calls[0]).not.toContain('Roko');
+  expect(f.calls[0]).toContain('Roko');
   expect(f.calls[0]).not.toContain('Hello there friend');
   expect(f.calls[0]).toContain('100% faithful');
   f.jobs.reject('000_test');
-  routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(4, 'all'));
+  routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(5, 'all'));
   await f.settle();
   expect(f.calls[1]).toContain('Roko');
   expect(f.calls[1]).toContain('Hello there friend');
@@ -65,14 +67,14 @@ it('stage-only sketch at Background omits characters and speech; all-stages incl
 
 it('saves a sketch as the stage panel image, keeping the previous one, with no sketch file', async () => {
   const f = await fixture();
-  routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(4, 'stage'));
+  routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(5, 'stage'));
   await f.settle();
   expect(f.jobs.get('000_test').state).toBe('succeeded');
-  expect(readFileSync(join(f.dir, '00_background.png')).equals(f.bg)).toBe(false);
-  expect(readFileSync(join(f.dir, '00_background_previous.png')).equals(f.bg)).toBe(true);
-  expect(existsSync(join(f.dir, '00_background_sketch.png'))).toBe(false);
+  expect(readFileSync(join(f.dir, '00_background_and_character.png')).equals(f.bg)).toBe(false);
+  expect(readFileSync(join(f.dir, '00_background_and_character_previous.png')).equals(f.bg)).toBe(true);
+  expect(existsSync(join(f.dir, '00_background_and_character_sketch.png'))).toBe(false);
   expect(readFileSync(join(f.dir, 'status.json'), 'utf8')).toBe(f.status);
-  expect(routeActions(f.jobs, 'GET', '/jobs/000_test').location).toBe('/comics/000_test?panel=1&stage=4');
+  expect(routeActions(f.jobs, 'GET', '/jobs/000_test').location).toBe('/comics/000_test?panel=1&stage=5');
 });
 
 it('an all-stages sketch at the Character stage becomes the character image', async () => {

@@ -21,6 +21,8 @@ async function fixture() {
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '3': [0, 1], '4': [0, 1] } }));
   writeFileSync(join(dir, '00_background.png'), red);
   writeFileSync(join(dir, '01_background.png'), red);
+  writeFileSync(join(dir, '00_background_and_character.png'), red);
+  writeFileSync(join(dir, '01_background_and_character.png'), red);
   return root;
 }
 const render = (root: string, query: string) => String(routeEditor(root, `/comics/000_test?${query}`).body);
@@ -28,7 +30,7 @@ const images = (html: string) => html.match(/<img\b[^>]*>/g) ?? [];
 const zoomable = (tag: string) => /\sdata-zoom[\s>=]/.test(tag);
 
 it('shows the stage artwork before the image action menu so it is visible without scrolling', async () => {
-  const html = render(await fixture(), 'panel=1&stage=4');
+  const html = render(await fixture(), 'panel=1&stage=5');
   const art = html.indexOf('alt="Current stage artwork"');
   const actions = html.indexOf('class="image-actions"');
   expect(art).toBeGreaterThan(-1);
@@ -37,7 +39,7 @@ it('shows the stage artwork before the image action menu so it is visible withou
 });
 
 it('shows the region drawing image before the image action menu', async () => {
-  const html = render(await fixture(), 'panel=1&stage=4&region=1');
+  const html = render(await fixture(), 'panel=1&stage=5&region=1');
   expect(html.indexOf('data-region-image')).toBeGreaterThan(-1);
   expect(html.indexOf('data-region-image')).toBeLessThan(html.indexOf('class="image-actions"'));
 });

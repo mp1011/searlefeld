@@ -1,6 +1,5 @@
-import { settle } from './editorAccept';
 import { afterEach, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -11,99 +10,40 @@ import { revision } from '../editor/panelEditor';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
-it('generates a saved reference mechanically, separates approval, and preserves downstream work', async () => {
+
+async function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'editor-background-')); roots.push(root);
   const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
-  const refs = join(root, 'agent_docs/comic_notes/reference_images'); mkdirSync(refs, { recursive: true });
-  await sharp({ create: { width: 20, height: 20, channels: 3, background: 'red' } }).png().toFile(join(refs, 'room.png'));
   const panels = panelsTemplate('scene.md');
-  panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, background: { mode: 'reference', reference: 'room.png', description: '' } }];
+  panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, background: { mode: 'generate', description: 'a room', reference: '' } }];
   const text = JSON.stringify(panels);
   writeFileSync(join(dir, 'panels.json'), text);
-  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [1, 2, 3], accepted: { '3': [0], '5': [0] } }));
-  writeFileSync(join(dir, '00_background_and_character.png'), 'keep');
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [1, 2, 3], accepted: { '3': [0] } }));
+  await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toFile(join(dir, '00_background.png'));
   let calls = 0;
-  const jobs = new EditorJobs(root, { runNonInteractive: async () => { calls++; throw new Error('unexpected model'); }, runInteractive: async () => { throw new Error('interactive'); } });
-  const form = new URLSearchParams({ panel: '1', revision: revision(text), stage: '4' }).toString();
-  expect(routeActions(jobs, 'POST', '/comics/000_test/background', form).status).toBe(303);
-  for (let i = 0; i < 100 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 2));
-  expect(jobs.get('000_test').state).toBe('succeeded');
-  expect(calls).toBe(0);
-  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 800, height: 800 });
-  expect(JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')).accepted['4']).toBeUndefined();
-  expect(routeActions(jobs, 'POST', '/comics/000_test/approve', form).location).toContain('stage=5');
-  expect(JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')).accepted).toMatchObject({ '4': [0], '5': [0] });
-  expect(readFileSync(join(dir, '00_background_and_character.png'), 'utf8')).toBe('keep');
-  expect(new EditorJobs(root, jobs.codex).get('000_test').state).toBe('succeeded');
+  const jobs = new EditorJobs(root, { runNonInteractive: async () => { calls++; throw new Error('agent must not run'); }, runInteractive: async () => { calls++; throw new Error('agent must not run'); } });
+  return { root, dir, jobs, text, calls: () => calls };
+}
+
+it('shows no Generate, Tweak, Edit Region, sketch or reference-picker control on the Background stage', async () => {
+  const { jobs } = await fixture();
+  for (const url of ['/comics/000_test?panel=1&stage=4', '/comics/000_test?panel=1&stage=4&region=1']) {
+    const page = String(routeActions(jobs, 'GET', url).body);
+    expect(page).toContain('Approve Panel 1 background');
+    for (const gone of ['Generate Image', 'Regenerate Image', 'Tweak Image', 'Edit Region', 'Preview Sketch', 'Choose Reference Image', 'name="instructions"', '/comics/000_test/background"', '/comics/000_test/tweak"', '/comics/000_test/region"']) expect(page).not.toContain(gone);
+  }
 });
-it('shows running/failure/retry, refreshes without duplication, and uses newly saved descriptions', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'editor-background-')); roots.push(root);
-  const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
-  const panels = panelsTemplate('scene.md'); panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, background: { mode: 'generate', description: 'First room' } }];
-  writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));
-  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [3], accepted: { '3': [0] } }));
-  const old = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer();
-  writeFileSync(join(dir, '00_background.png'), old);
-  let release!: () => void;
-  const gate = new Promise<void>(r => { release = r; });
-  let calls = 0; let prompt = '';
-  const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, p) => {
-    calls++; prompt = p;
-    if (calls === 1) { await gate; return { exitCode: 1, output: 'offline' }; }
-    const destination = /Store the result as a PNG in (.+)\.$/.exec(p)![1];
-    await sharp({ create: { width: 800, height: 800, channels: 3, background: 'blue' } }).png().toFile(destination);
-    return { exitCode: 0, output: '' };
-  } });
-  const post = () => routeActions(jobs, 'POST', '/comics/000_test/background', 'panel=1');
-  expect(post().status).toBe(303); expect(post().status).toBe(303);
-  expect(routeActions(jobs, 'GET', '/comics/000_test').location).toBe('/jobs/000_test');
-  expect(routeActions(jobs, 'GET', '/jobs/000_test').body).toContain('data-job-progress');
-  // While generating, the user can browse other panels/stages and come back to the job's own panel.
-  expect(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=4').location).toBe('/jobs/000_test?panel=1&stage=4');
-  const away = routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=3');
-  expect(away.location).toBeUndefined(); expect(away.status).toBe(200);
-  expect(routeActions(jobs, 'POST', '/comics/000_test/save', '').status).toBe(409);
-  expect(calls).toBe(1); release();
-  const wait = async () => { for (let i = 0; i < 100 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 2)); };
-  await wait();
-  expect(String(routeActions(jobs, 'GET', '/jobs/000_test').body)).toContain('offline');
-  expect(readFileSync(join(dir, '00_background.png'))).toEqual(old);
-  panels.panels[0].background.description = 'New saved room'; writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));
-  routeActions(jobs, 'POST', '/jobs/000_test/retry'); await wait();
-  expect(prompt).toContain('New saved room'); expect(jobs.get('000_test').state).toBe('succeeded');
-  const url = '/comics/000_test?panel=1&stage=4';
-  expect(String(routeActions(jobs, 'GET', url).body)).toContain('Regenerate Image (discard current)');
-  expect(readFileSync(join(dir, '00_background.png'))).not.toEqual(old);
-  expect(routeActions(jobs, 'GET', '/jobs/000_test').location).toBe(url);
-});
-it('reports a reference-only background as cropped/copied with its source file', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'editor-background-')); roots.push(root);
-  const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
-  const refs = join(root, 'agent_docs/comic_notes/reference_images'); mkdirSync(refs, { recursive: true });
-  await sharp({ create: { width: 20, height: 20, channels: 3, background: 'red' } }).png().toFile(join(refs, 'room.png'));
-  const panels = panelsTemplate('scene.md');
-  panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, background: { mode: 'reference', reference: 'room.png', description: '' } }];
-  writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));
-  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [1, 2, 3], accepted: { '3': [0] } }));
-  const jobs = new EditorJobs(root, { runNonInteractive: async () => ({ exitCode: 1, output: 'x' }), runInteractive: async () => { throw new Error('interactive'); } });
-  jobs.background('000_test', 1);
-  const body = routeActions(jobs, 'GET', '/jobs/000_test').body;
-  expect(body).toContain('cropped/copied');
-  expect(body).toContain('room.png');
-  expect(body).not.toContain('generated by the agent');
-});
-it('records the crop window and and saves the image without a review step', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'editor-background-')); roots.push(root);
-  const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
-  const refs = join(root, 'agent_docs/comic_notes/reference_images'); mkdirSync(refs, { recursive: true });
-  await sharp({ create: { width: 200, height: 100, channels: 3, background: 'red' } }).png().toFile(join(refs, 'room.png'));
-  const panels = panelsTemplate('scene.md');
-  panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, background: { mode: 'reference', reference: 'room.png', description: '' } }];
-  const text = JSON.stringify(panels);
-  writeFileSync(join(dir, 'panels.json'), text);
-  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [1, 2, 3], accepted: { '3': [0] } }));
-  const jobs = new EditorJobs(root, { runNonInteractive: async () => { throw new Error('unexpected model'); }, runInteractive: async () => { throw new Error('interactive'); } });
-  routeActions(jobs, 'POST', '/comics/000_test/background', new URLSearchParams({ panel: '1', revision: revision(text), stage: '4' }).toString());
-  for (let i = 0; i < 100 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 2));
-  expect(jobs.get('000_test').crop).toEqual({ reference: 'room.png', source: { width: 200, height: 100 }, box: { left: 50, top: 0, width: 100, height: 100 } });
+
+it('rejects every agent route for stage 4 without starting a job', async () => {
+  const { jobs, text, calls } = await fixture();
+  const rev = revision(text);
+  const post = (path: string, fields: Record<string, string>) => routeActions(jobs, 'POST', `/comics/000_test/${path}`, new URLSearchParams({ panel: '1', revision: rev, ...fields }).toString());
+  expect(post('background', { stage: '4' }).status).toBe(400);
+  expect(post('tweak', { generator: 'background', request: 'warmer' }).status).toBe(400);
+  expect(post('region', { generator: 'background', request: 'x', x: '0', y: '0', width: '4', height: '4' }).status).toBe(400);
+  expect(post('reference', { stage: '4', reference: 'room.png' }).status).toBe(400);
+  expect(post('sketch', { stage: '4', scope: 'stage' }).status).toBe(400);
+  expect(jobs.list()).toEqual([]);
+  expect(calls()).toBe(0);
+  expect(readFileSync(join(jobs.root, 'comic_src/000_test/panels.json'), 'utf8')).toBe(text);
 });
