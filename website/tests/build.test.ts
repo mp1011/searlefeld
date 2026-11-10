@@ -1,5 +1,7 @@
 import { execSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { cast } from '../src/lib/cast';
 import { banners, wideBanners } from '../src/lib/banner';
 import { darkTheme, lightTheme } from '../src/lib/theme';
@@ -18,7 +20,22 @@ const meta = (html: string, property: string) =>
 
 describe('build output', () => {
   it('index.html shows the latest comic image with its alt text', () => {
-    execSync('npm run build', { stdio: 'pipe' });
+    // Build from a fixture so the test does not depend on the in-progress comic_src content.
+    const fixture = mkdtempSync(join(tmpdir(), 'comic-src-'));
+    const dir = join(fixture, '000_nvidia');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 8 }));
+    writeFileSync(join(dir, 'panels.json'), JSON.stringify({
+      title: 'Fixture comic',
+      panels: [{ characters: [
+        { character: 'roko', dialogue: 'Hello' },
+        { character: 'max', dialogue: 'Hi' },
+        { character: 'ailan', dialogue: 'Hey' },
+        { character: 'chinese_room', dialogue: 'Greetings' },
+      ] }],
+    }));
+    copyFileSync('public/comics/0001-nvidia.png', join(dir, 'comic_full.png'));
+    execSync('npm run build', { stdio: 'pipe', env: { ...process.env, COMIC_SRC_DIR: fixture } });
     const strip = (file: string) =>
       readFileSync(file, 'utf8').match(/<figure\b[^>]*class="strip[^"]*"[^>]*>\s*(<img[^>]*>)/)?.[1];
     const img = strip('dist/index.html');

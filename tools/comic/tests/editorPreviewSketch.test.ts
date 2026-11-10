@@ -41,7 +41,7 @@ async function fixture() {
 
 it('offers both sketch actions at the character and speech stages, but not Background', async () => {
   const { root } = await fixture();
-  for (const stage of [5, 6]) {
+  for (const stage of [6]) {
     const html = String(routeEditor(root, `/comics/000_test?panel=1&stage=${stage}`).body);
     expect(html).toContain('Generate Preview Sketch (stage only)');
     expect(html).toContain('Generate Preview Sketch (all stages)');

@@ -29,21 +29,6 @@ const render = (root: string, query: string) => String(routeEditor(root, `/comic
 const images = (html: string) => html.match(/<img\b[^>]*>/g) ?? [];
 const zoomable = (tag: string) => /\sdata-zoom[\s>=]/.test(tag);
 
-it('shows the stage artwork before the image action menu so it is visible without scrolling', async () => {
-  const html = render(await fixture(), 'panel=1&stage=5');
-  const art = html.indexOf('alt="Current stage artwork"');
-  const actions = html.indexOf('class="image-actions"');
-  expect(art).toBeGreaterThan(-1);
-  expect(actions).toBeGreaterThan(-1);
-  expect(art).toBeLessThan(actions);
-});
-
-it('shows the region drawing image before the image action menu', async () => {
-  const html = render(await fixture(), 'panel=1&stage=5&region=1');
-  expect(html.indexOf('data-region-image')).toBeGreaterThan(-1);
-  expect(html.indexOf('data-region-image')).toBeLessThan(html.indexOf('class="image-actions"'));
-});
-
 it('marks only viewer images as zoomable: never the sidebar panel thumbnails', async () => {
   const html = render(await fixture(), 'panel=1&stage=4');
   const sidebar = html.slice(html.indexOf('<aside class="panels"'), html.indexOf('</aside>'));

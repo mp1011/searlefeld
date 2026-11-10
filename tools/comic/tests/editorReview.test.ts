@@ -55,7 +55,7 @@ it('saves a regenerated character scene immediately, keeps the previous one and 
   expect(res.status).toBe(303); expect(res.location).toBe('/comics/000_test?panel=1&stage=5');
   const page = String(routeEditor(jobs.root, '/comics/000_test?panel=1&stage=5').body);
   expect(page).not.toContain('/accept"'); expect(page).not.toContain('/reject"');
-  expect(page).toContain('Tweak Image');
+  expect(page).not.toContain('Tweak Image');
 });
 
 it.each([true, false])('publishes a character scene (cast=%s) and speech immediately', async cast => {

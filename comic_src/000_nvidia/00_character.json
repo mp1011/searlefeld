@@ -1,0 +1,38 @@
+{
+  "characters": [
+    {
+      "layerOrder": 0,
+      "drawRegion": {
+        "x": 50,
+        "y": 57,
+        "w": 35,
+        "h": 76
+      },
+      "placeholderRect": {
+        "x": 40,
+        "y": 39,
+        "w": 55,
+        "h": 103
+      },
+      "prompt": "show Roko pushing open the door",
+      "stage": "approved"
+    },
+    {
+      "layerOrder": 0,
+      "drawRegion": {
+        "x": 156,
+        "y": 165,
+        "w": 75,
+        "h": 82
+      },
+      "placeholderRect": {
+        "x": 126,
+        "y": 147,
+        "w": 76,
+        "h": 73
+      },
+      "prompt": "sitting on the couch, we should see the back of her shoulders, her head turned toward the door",
+      "stage": "full"
+    }
+  ]
+}

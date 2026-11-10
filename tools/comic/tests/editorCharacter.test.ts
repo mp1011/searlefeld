@@ -37,7 +37,7 @@ it.each([true, false])('publishes and approves a UI scene (cast=%s) preserving d
   expect(await validateCharacterPrerequisites(dir, readStatus(dir))).toEqual(readStatus(dir));
   expect(readFileSync(join(dir, 'comic_full.png'), 'utf8')).toBe('keep');
   expect(JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')).accepted['6']).toEqual([0]);
-  expect(String(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=5').body)).toContain('Regenerate Image (discard current)');
+  expect(String(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=5').body)).not.toContain('Regenerate Image (discard current)');
 });
 it('fails safely, retries, and does not duplicate a running job', async () => {
   const root = mkdtempSync(join(tmpdir(), 'editor-character-')); roots.push(root);

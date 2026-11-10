@@ -10,6 +10,9 @@ import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
 import { approvePanel, PanelError, savePanel } from './panelEditor';
 import { applyCrop, previewCrop } from './backgroundCrop';
+import { acceptCharacters, confirmPositional, confirmPreRender, returnToPositional, returnToPreRender, saveCharacterInputs } from './characterStore';
+import { confirmFull } from './characterFull';
+import { placeholderPreview, savePlaceholderRect } from './characterPlaceholder';
 
 const jobStage = (job: Job): number => job.kind === 'sketch' ? job.stage ?? 4 : job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4;
 const editorLocation = (job: Job): string =>
@@ -25,6 +28,29 @@ export async function routeCropAction(jobs: EditorJobs, method: string, rawPath:
       return { status: 200, type: 'image/png', body: await previewCrop(jobs.root, decodeURIComponent(previewMatch[1]), query) };
     } catch (error) {
       return { status: error instanceof PanelError ? error.status : 400, type: 'text/plain; charset=utf-8', body: (error as Error).message };
+    }
+  }
+  const previewPlaceholder = /^\/comics\/([^/]+)\/character-preview$/.exec(rawPath.split('?')[0]);
+  if (method === 'GET' && previewPlaceholder) {
+    try {
+      const q = new URL(rawPath, 'http://local').searchParams;
+      const int = (k: string) => { const t = (q.get(k) ?? '').trim(); return /^\d+$/.test(t) ? Number(t) : NaN; };
+      const rect = q.has('x') ? { x: int('x'), y: int('y'), w: int('w'), h: int('h') } : undefined;
+      return { status: 200, type: 'image/png', body: await placeholderPreview(jobs.root, decodeURIComponent(previewPlaceholder[1]), Number(q.get('panel')), Number(q.get('character')), rect) };
+    } catch (error) {
+      return { status: error instanceof PanelError ? error.status : 400, type: 'text/plain; charset=utf-8', body: (error as Error).message };
+    }
+  }
+  const placeholderSave = /^\/comics\/([^/]+)\/character-placeholder$/.exec(rawPath.split('?')[0]);
+  if (method === 'POST' && placeholderSave) {
+    const name = decodeURIComponent(placeholderSave[1]);
+    try {
+      if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
+      const panel = await savePlaceholderRect(jobs.root, name, new URLSearchParams(body));
+      return { status: 303, type: 'text/plain', body: '', location: `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=5` };
+    } catch (error) {
+      const status = error instanceof PanelError ? error.status : 409;
+      return { status, type: 'text/html; charset=utf-8', body: page('Cannot save placeholder', `<p role="alert">${escape((error as Error).message)}</p><p>Nothing was changed. Use Back to adjust the rectangle.</p>`) };
     }
   }
   if (method !== 'POST' || !match) return undefined;
@@ -85,6 +111,25 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     if (method === 'POST' && stitch) return redirect(`/jobs/${encodeURIComponent(jobs.stitch(decodeURIComponent(stitch[1])).id)}`);
     const preview = /^\/comics\/([^/]+)\/preview-sketch$/.exec(path);
     if (method === 'POST' && preview) return redirect(`/jobs/${encodeURIComponent(jobs.previewSketch(decodeURIComponent(preview[1])).id)}`);
+    const charRender = /^\/comics\/([^/]+)\/character-render$/.exec(path);
+    if (method === 'POST' && charRender) {
+      const form = new URLSearchParams(body);
+      return redirect(`/jobs/${encodeURIComponent(jobs.positional(decodeURIComponent(charRender[1]), Number(form.get('panel')), Number(form.get('character'))).id)}`);
+    }
+    const charFull = /^\/comics\/([^/]+)\/character-full-render$/.exec(path);
+    if (method === 'POST' && charFull) {
+      const form = new URLSearchParams(body);
+      return redirect(`/jobs/${encodeURIComponent(jobs.full(decodeURIComponent(charFull[1]), Number(form.get('panel')), Number(form.get('character')), form.get('tweak') ?? '').id)}`);
+    }
+    const charStep = /^\/comics\/([^/]+)\/(character-full-confirm|character-inputs|character-confirm|character-back|character-positional-confirm|character-positional-back|character-accept)$/.exec(path);
+    if (method === 'POST' && charStep) {
+      const name = decodeURIComponent(charStep[1]);
+      if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
+      const form = new URLSearchParams(body);
+      const steps: Record<string, (root: string, comic: string, form: URLSearchParams) => number> = { 'character-full-confirm': confirmFull, 'character-inputs': saveCharacterInputs, 'character-confirm': confirmPreRender, 'character-back': returnToPreRender, 'character-positional-confirm': confirmPositional, 'character-positional-back': returnToPositional, 'character-accept': (r, c, f) => acceptCharacters(r, c, Number(f.get('panel'))) };
+      const step = steps[charStep[2]];
+      return redirect(`/comics/${encodeURIComponent(name)}?panel=${step(jobs.root, name, form)}&stage=5`);
+    }
     const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);

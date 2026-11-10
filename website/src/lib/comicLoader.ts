@@ -208,7 +208,7 @@ export function comicSrcLoader(options?: {
         ? resolve(baseDir, 'public/comics')
         : resolve(baseDir, 'website/public/comics');
 
-      const comicSrcDir = options?.comicSrcDir ?? defaultComicSrc;
+      const comicSrcDir = options?.comicSrcDir ?? process.env.COMIC_SRC_DIR ?? defaultComicSrc;
       const publicComicsDir = options?.publicComicsDir ?? defaultPublicComics;
 
       const records = scanComicSrc(comicSrcDir);

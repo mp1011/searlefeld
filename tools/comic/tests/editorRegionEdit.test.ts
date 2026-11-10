@@ -40,14 +40,12 @@ async function fixture(withImage = true, outputSize = 400) {
 }
 const box = { x: '100', y: '100', width: '200', height: '150' };
 
-it('offers Edit Region only when an image exists, and shows the drawing step', async () => {
-  const none = await fixture(false);
-  expect(String(routeEditor(none.root, '/comics/000_test?panel=1&stage=5').body)).not.toContain('Edit Region');
+it('offers no Edit Region control on the Character stage', async () => {
   const some = await fixture();
-  const html = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=5').body);
-  expect(html).toContain('Edit Region'); expect(html).toContain('region=1');
-  const draw = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=5&region=1').body);
-  expect(draw).toContain('data-region-image'); expect(draw).toContain('name="x"'); expect(draw).toContain('/comics/000_test/region');
+  for (const url of ['/comics/000_test?panel=1&stage=5', '/comics/000_test?panel=1&stage=5&region=1']) {
+    const html = String(routeEditor(some.root, url).body);
+    expect(html).not.toContain('Edit Region'); expect(html).not.toContain('/comics/000_test/region');
+  }
   expect(String(routeEditor(some.root, '/assets/region.js').body)).toContain('pointerdown');
 });
 
@@ -75,16 +73,13 @@ it('rejects out-of-bounds and empty regions without starting a job', async () =>
   expect(jobs.list()).toHaveLength(0); expect(calls).toHaveLength(0);
 });
 
-it('reject keeps the original and preselects the previous box', async () => {
-  const { root, dir, jobs, body, settle } = await fixture();
+it('reject keeps the original', async () => {
+  const { dir, jobs, body, settle } = await fixture();
   routeActions(jobs, 'POST', '/comics/000_test/region', body(box));
   await settle();
   const response = routeActions(jobs, 'POST', '/jobs/000_test/reject');
   expect(response.location).toContain('region=1');
   expect(await at(join(dir, '00_background_and_character.png'), 150, 150)).toEqual([255, 0, 0]);
-  const html = String(routeEditor(root, response.location!).body);
-  for (const name of ['x', 'y', 'width', 'height']) expect(html).toContain(`data-region-field="${name}" value="${box[name as keyof typeof box]}"`);
-  expect(html).toContain('add a window');
 });
 
 it('fails with a size error and leaves the original unchanged', async () => {

@@ -7,6 +7,8 @@ import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type 
 import { validScene } from '../uiCharacter';
 import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
 import type { Codex, CodexResult } from '../codex';
+import { renderPositional } from './characterPositional';
+import { renderFull } from './characterFull';
 import { withGenerationRules } from '../generationRules';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { loadPanels } from '../panels';
@@ -72,6 +74,10 @@ export interface Job {
   previousCrop?: CropHint;
   /** Optional extra user instruction appended to every agent prompt of this job. */
   instructions?: string;
+  /** Character-stage Positional Render of one character (zero-based); publishes directly, no review. */
+  positional?: { character: number };
+  /** Character-stage Full Render of one character (zero-based); publishes directly, no review. */
+  full?: { character: number; tweak?: string };
   /** A tweak of the held candidate is running. */
   tweaking?: boolean;
   /** Number of successful tweaks applied to the held candidate. */
@@ -170,6 +176,20 @@ export class EditorJobs {
     if (previous?.state === 'running' && previous.kind === kind && previous.panel === panel) return { ...previous };
     if (this.busy) throw new Error('Editor busy: wait for the current generation job.');
     const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'running', ...(referenceCrop ? { referenceCrop } : {}), ...(referenceCrop && previous?.crop?.reference === referenceCrop ? { previousCrop: boxToHint(previous.crop.box, previous.crop.source) } : {}), ...(suggest ? { suggest } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 2000) } : {}) };
+    this.jobs.set(comic, job); this.launch(job); return { ...job };
+  }
+  /** Starts a Positional Render job for one character of a panel (character stage). */
+  positional(comic: string, panel: number, character: number): Job { return this.characterJob(comic, panel, character, 'positional'); }
+  /** Starts a Full Render job for one character of a panel (character stage). */
+  full(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'full', tweak); }
+  private characterJob(comic: string, panel: number, character: number, mode: 'positional' | 'full', tweak = ''): Job {
+    const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
+    if (!dir || !confined(dir, 'panels.json')) throw new PanelError('Comic not found.', 404);
+    const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
+    if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new PanelError('Choose a valid panel.', 400);
+    if (!Number.isInteger(character) || !panels.panels[panel - 1].characters[character]) throw new PanelError('Choose a valid character.', 400);
+    if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
+    const job: Job = { id: comic, comic, kind: 'character', panel, source: panels.source, state: 'running', [mode]: mode === 'full' && tweak.trim() ? { character, tweak: tweak.trim().slice(0, 2000) } : { character } };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
   /** Starts a speech job that first asks the agent for bubble boxes and tails (coordinates only), then re-renders from code. */
@@ -483,6 +503,8 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       try { this.save(job); } catch { /* Progress display is best effort. */ }
       return this.exec(job, cwd, prompt, base);
     } };
+    if (job.full) { await renderFull(this.root, job.comic, job.panel!, job.full.character, recording, job.full.tweak); job.state = 'succeeded'; return; }
+    if (job.positional) { await renderPositional(this.root, job.comic, job.panel!, job.positional.character, recording); job.state = 'succeeded'; return; }
     const ruled = withGenerationRules(recording, message => { job.warning = message; });
     if (job.referenceCrop) {
       const reference = confined(join(this.root, 'agent_docs/comic_notes/reference_images'), job.referenceCrop);

@@ -30,23 +30,15 @@ async function fixture(withImage: boolean) {
 }
 const page = (jobs: EditorJobs, stage: number) => String(routeEditor(jobs.root, `/comics/000_test?panel=1&stage=${stage}`).body);
 
-it('offers Generate Image when the stage has no image', async () => {
-  const { jobs } = await fixture(false);
-  const html = page(jobs, 5);
-  expect(html).toContain('Generate Image');
-  expect(html).not.toContain('Regenerate');
-  expect(html).toContain('name="instructions"');
+it('offers no Generate, Regenerate or instructions control on the Character stage', async () => {
+  for (const withImage of [false, true]) {
+    const { jobs } = await fixture(withImage);
+    const html = page(jobs, 5);
+    expect(html).not.toContain('Generate Image'); expect(html).not.toContain('Regenerate'); expect(html).not.toContain('name="instructions"');
+  }
 });
 
-it('offers Regenerate Image (discard current) when the stage has an image', async () => {
-  const { jobs } = await fixture(true);
-  const html = page(jobs, 5);
-  expect(html).toContain('Regenerate Image (discard current)');
-  expect(html).not.toContain('Generate Image');
-  expect(html).toContain('name="instructions"');
-});
-
-it('uses the same action menu for stage 6', async () => {
+it('offers the action menu at stage 6', async () => {
   const { jobs } = await fixture(false);
   expect(page(jobs, 6)).toContain('Generate Image');
 });

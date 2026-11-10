@@ -36,12 +36,11 @@ async function fixture(withImage: boolean, outputSize = 800) {
   return { root, dir, jobs, calls, body, settle };
 }
 
-it('offers Tweak Image only when an image exists', async () => {
-  const none = await fixture(false);
-  expect(String(routeEditor(none.root, '/comics/000_test?panel=1&stage=5').body)).not.toContain('Tweak Image');
-  const some = await fixture(true);
-  const html = String(routeEditor(some.root, '/comics/000_test?panel=1&stage=5').body);
-  expect(html).toContain('Tweak Image'); expect(html).toContain('/comics/000_test/tweak');
+it('offers no Tweak Image control on the Character stage, with or without an image', async () => {
+  for (const withImage of [false, true]) {
+    const html = String((routeEditor((await fixture(withImage)).root, '/comics/000_test?panel=1&stage=5')).body);
+    expect(html).not.toContain('Tweak Image'); expect(html).not.toContain('/comics/000_test/tweak');
+  }
 });
 
 it('rejects an empty tweak request without starting a job', async () => {
