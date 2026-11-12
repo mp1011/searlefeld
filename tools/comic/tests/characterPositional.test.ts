@@ -27,6 +27,15 @@ const cutout = (w: number, h: number, blob: { x: number; y: number; w: number; h
   return sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
 };
 
+it('positional prompt adds the optional extra direction only when given', () => {
+  const panel = panelsTemplate('s.md').panels[0];
+  panel.characters = [{ character: 'Ailan', action: 'a', mood: 'm', dialogue: '' }];
+  const entry = { layerOrder: 0, drawRegion: { x: 1, y: 2, w: 3, h: 4 }, prompt: '' };
+  const make = (extra?: string) => positionalPrompt(panel, 0, entry, 'bg.png', [], 'out.png', s => s, extra);
+  expect(make('looking left')).toContain('"looking left"');
+  expect(make()).not.toContain('Additional direction');
+});
+
 it('recovers character pixels the agent erased: gaps filled, edges kept, pixels taken from the original render', async () => {
   const w = 40, h = 40, orig = Buffer.alloc(w * h * 3, 200);
   for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) orig.set([10, 200, 30], (y * w + x) * 3);
@@ -91,8 +100,20 @@ it('renders, extracts, publishes and can re-render; a bad size changes nothing',
   expect(rect.x + rect.w).toBeGreaterThanOrEqual(40); expect(rect.y + rect.h).toBeGreaterThanOrEqual(60);
   expect(existsSync(join(f.dir, positionalImageName(0, 0)))).toBe(true);
   expect(existsSync(join(f.dir, placeholderLayerName(0, 0)))).toBe(true);
-  const page = String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5').body);
-  expect(page).toContain('Re-render Positional'); expect(page).toContain('Placeholder layer');
+  const page = String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body);
+  expect(page).toContain('Regenerate'); expect(page).toContain('name="tweak"'); expect(page).toContain('Confirm Positional');
+  expect(page).not.toContain('Placeholder layer'); expect(page).not.toContain('Return to'); expect(page.match(/<figure>/g)).toHaveLength(1);
+
+  // Regenerating from the Full Render phase returns the character to Positional and drops its full render.
+  const rec = readCharacterRecord(f.dir, 0, 1);
+  writeFileSync(join(f.dir, '00_character.json'), JSON.stringify({ characters: [{ ...rec.characters[0], stage: 'full' }] }));
+  writeFileSync(join(f.dir, '00_character_0_full.png'), 'stale');
+  f.jobs.positional('000_test', 1, 0, 'face left');
+  await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).not.toBe('running');
+  expect(f.jobs.get('000_test').error ?? '').toBe('');
+  expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('positional');
+  expect(existsSync(join(f.dir, '00_character_0_full.png'))).toBe(false);
+  expect(f.prompts.some(p => p.includes('"face left"'))).toBe(true);
 
   const before = [positionalImageName(0, 0), placeholderLayerName(0, 0), '00_character.json'].map(n => readFileSync(join(f.dir, n)));
   size = 7;

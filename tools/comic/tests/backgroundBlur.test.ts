@@ -88,11 +88,11 @@ const post = (jobs: EditorJobs, over: Record<string, string> = {}, source = 'apa
 
 it('lists a slider per layer for a source with layers, none otherwise', async () => {
   const { root } = await fixture(true);
-  const html = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&crop=1').body);
+  const html = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
   expect(html).toContain('name="blur:lamp"'); expect(html).toContain('name="blur:chair"');
   expect(html.match(/data-blur-for="apartment\/door.png"[^>]*>/)![0]).not.toContain('disabled');
   const none = await fixture(false);
-  const noneHtml = String(routeEditor(none.root, '/comics/000_test?panel=1&stage=4&crop=1').body);
+  const noneHtml = String(routeEditor(none.root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
   expect(noneHtml).not.toContain('name="blur:lamp"'); expect(noneHtml).toContain('name="blur:_base"'); // only the base image is blurrable
   expect(noneHtml).toContain('data-live-preview');
 });

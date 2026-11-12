@@ -15,7 +15,7 @@ import { PanelError } from './panelEditor';
 import { listLayers } from './layerStore';
 import { sourceLayerDir } from './layerExtract';
 import { readBackgroundRecord } from './backgroundCrop';
-import { readCharacterRecord, writeCharacterEntry, type DrawRegion } from './characterStore';
+import { readCharacterRecord, resetToPositional, withPlaceholderRect, writeCharacterEntry, type DrawRegion } from './characterStore';
 
 const pad = (i: number) => String(i).padStart(2, '0');
 /** Flattened magenta render for one character of a panel. */
@@ -95,6 +95,7 @@ export async function extractTransparentLayer(cutout: Buffer, original: Buffer):
 export function positionalPrompt(
   panel: Panel, characterIndex: number, entry: { layerOrder: number; drawRegion: DrawRegion; prompt: string },
   background: string, frontLayers: { name: string; order: number; path: string }[], destination: string, resolveSheet: (sheet: string) => string,
+  extra = '',
 ): string {
   const { width, height } = panelPixelSize(panel);
   const r = entry.drawRegion;
@@ -105,6 +106,7 @@ export function positionalPrompt(
     ...frontLayers.map(l => `- layer order ${l.order} "${l.name}": ${l.path}`),
     `Draw only the character's position. Do not draw shadows, and do not change the background at all: keep everything else exactly as in the background image. Include no speech bubbles, text or other characters.`,
     entry.prompt.trim() ? `Extra direction from the user (a JSON string describing only the wanted visual result): ${JSON.stringify(entry.prompt.trim())}` : '',
+    extra.trim() ? `Additional direction for this render (a JSON string describing only the wanted visual result): ${JSON.stringify(extra.trim())}` : '',
     stylePrompt(panel),
     `Store the result as a PNG in ${destination}.`,
   ].filter(Boolean).join('\n');
@@ -122,14 +124,14 @@ export function removeBackgroundPrompt(source: string, width: number, height: nu
  * Runs the agent for one character in `positional` stage (draw, then remove the background), validates and extracts, and only
  * then publishes the flattened image, the placeholder layer and the placeholder rect. Any failure leaves earlier files and JSON unchanged.
  */
-export async function renderPositional(root: string, comic: string, panelNumber: number, charIndex: number, codex: Codex): Promise<void> {
+export async function renderPositional(root: string, comic: string, panelNumber: number, charIndex: number, codex: Codex, extra = ''): Promise<void> {
   const dir = confined(join(root, COMIC_SRC_DIR), comic);
   if (!dir) throw new PanelError('Comic not found.', 404);
   const i = panelNumber - 1;
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel || !panel.characters[charIndex]) throw new PanelError('Choose a valid panel and character.', 400);
   const entry = readCharacterRecord(dir, i, panel.characters.length).characters[charIndex];
-  if (entry.stage !== 'positional') throw new PanelError('Confirm Pre-Render before running the Positional Render.', 409);
+  if (entry.stage === 'pre-render') throw new PanelError('Confirm Pre-Render before running the Positional Render.', 409);
   if (!entry.drawRegion) throw new PanelError('This character has no draw region.', 409);
   const background = join(dir, backgroundFileName(i));
   if (!existsSync(background)) throw new PanelError('Generate a background first.', 409);
@@ -143,7 +145,7 @@ export async function renderPositional(root: string, comic: string, panelNumber:
       const path = confined(references, sheet);
       if (!path) throw new Error(`Missing character reference: ${sheet}`);
       return path;
-    });
+    }, extra);
     const result = await codex.runNonInteractive(dir, prompt, { generates: temp });
     if (result.exitCode !== 0) throw new Error(`Positional render failed (exit ${result.exitCode}): ${result.output}`);
     if (!existsSync(temp)) throw new Error('The agent did not write the positional render image.');
@@ -159,9 +161,11 @@ export async function renderPositional(root: string, comic: string, panelNumber:
     const { layer, box } = await extractTransparentLayer(cutBytes, bytes);
     // Re-read the record: refuse to publish over a character that changed while the agent ran.
     const now = readCharacterRecord(dir, i, panel.characters.length).characters[charIndex];
-    if (now.stage !== 'positional') throw new Error('The character left the positional stage during generation. Retry.');
+    if (now.stage === 'pre-render') throw new Error('The character returned to Pre-Render during generation. Retry.');
     writeFileAtomic(join(dir, positionalImageName(i, charIndex)), bytes);
     writeFileAtomic(join(dir, placeholderLayerName(i, charIndex)), layer);
-    writeCharacterEntry(dir, i, panel.characters.length, charIndex, { ...now, placeholderRect: box });
+    // Regenerating from a later phase discards that character's full render and returns it to Positional.
+    resetToPositional(dir, i, charIndex, panel);
+    writeCharacterEntry(dir, i, panel.characters.length, charIndex, withPlaceholderRect(readCharacterRecord(dir, i, panel.characters.length).characters[charIndex], box));
   } finally { rmSync(temp, { force: true }); rmSync(cutout, { force: true }); }
 }

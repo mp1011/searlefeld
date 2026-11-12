@@ -75,7 +75,7 @@ export interface Job {
   /** Optional extra user instruction appended to every agent prompt of this job. */
   instructions?: string;
   /** Character-stage Positional Render of one character (zero-based); publishes directly, no review. */
-  positional?: { character: number };
+  positional?: { character: number; tweak?: string };
   /** Character-stage Full Render of one character (zero-based); publishes directly, no review. */
   full?: { character: number; tweak?: string };
   /** A tweak of the held candidate is running. */
@@ -179,7 +179,7 @@ export class EditorJobs {
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
   /** Starts a Positional Render job for one character of a panel (character stage). */
-  positional(comic: string, panel: number, character: number): Job { return this.characterJob(comic, panel, character, 'positional'); }
+  positional(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'positional', tweak); }
   /** Starts a Full Render job for one character of a panel (character stage). */
   full(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'full', tweak); }
   private characterJob(comic: string, panel: number, character: number, mode: 'positional' | 'full', tweak = ''): Job {
@@ -189,7 +189,7 @@ export class EditorJobs {
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new PanelError('Choose a valid panel.', 400);
     if (!Number.isInteger(character) || !panels.panels[panel - 1].characters[character]) throw new PanelError('Choose a valid character.', 400);
     if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
-    const job: Job = { id: comic, comic, kind: 'character', panel, source: panels.source, state: 'running', [mode]: mode === 'full' && tweak.trim() ? { character, tweak: tweak.trim().slice(0, 2000) } : { character } };
+    const job: Job = { id: comic, comic, kind: 'character', panel, source: panels.source, state: 'running', [mode]: tweak.trim() ? { character, tweak: tweak.trim().slice(0, 2000) } : { character } };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
   /** Starts a speech job that first asks the agent for bubble boxes and tails (coordinates only), then re-renders from code. */
@@ -504,7 +504,7 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       return this.exec(job, cwd, prompt, base);
     } };
     if (job.full) { await renderFull(this.root, job.comic, job.panel!, job.full.character, recording, job.full.tweak); job.state = 'succeeded'; return; }
-    if (job.positional) { await renderPositional(this.root, job.comic, job.panel!, job.positional.character, recording); job.state = 'succeeded'; return; }
+    if (job.positional) { await renderPositional(this.root, job.comic, job.panel!, job.positional.character, recording, job.positional.tweak); job.state = 'succeeded'; return; }
     const ruled = withGenerationRules(recording, message => { job.warning = message; });
     if (job.referenceCrop) {
       const reference = confined(join(this.root, 'agent_docs/comic_notes/reference_images'), job.referenceCrop);

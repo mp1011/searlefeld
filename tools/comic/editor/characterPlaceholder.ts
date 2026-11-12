@@ -9,8 +9,8 @@ import { writeFileAtomic } from '../fsutil';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { listLayers } from './layerStore';
 import { readBackgroundRecord } from './backgroundCrop';
-import { readCharacterRecord, validateDrawRegion, writeCharacterEntry, type DrawRegion } from './characterStore';
-import { placeholderLayerName } from './characterPositional';
+import { readCharacterRecord, resetToPositional, validateDrawRegion, withPlaceholderRect, writeCharacterEntry, type DrawRegion } from './characterStore';
+import { placeholderLayerName, positionalImageName } from './characterPositional';
 
 /**
  * Pure drag/resize maths shared with the browser script (kept as source text because the CSP forbids inline scripts).
@@ -129,7 +129,7 @@ export async function savePlaceholderRect(root: string, comic: string, form: URL
   if (!Number.isInteger(number) || !panel) throw new PanelError('Choose a valid panel.', 400);
   if (!Number.isInteger(charIndex) || !panel.characters[charIndex]) throw new PanelError('Choose a valid character.', 400);
   const entry = readCharacterRecord(dir, number - 1, panel.characters.length).characters[charIndex];
-  if (entry.stage !== 'positional') throw new PanelError('The placeholder can only be edited in the Positional stage.', 409);
+  if (entry.stage === 'pre-render') throw new PanelError('Confirm Pre-Render and render the Positional placeholder first.', 409);
   const rect = parseRect(form), size = panelPixelSize(panel);
   const problem = validateDrawRegion(rect, size);
   if (problem) throw new PanelError(problem, 400);
@@ -139,7 +139,11 @@ export async function savePlaceholderRect(root: string, comic: string, form: URL
     .resize(rect.w, rect.h, { fit: 'fill' }).png().toBuffer();
   const canvas = await sharp({ create: { width: size.width, height: size.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([{ input: stretched, left: rect.x, top: rect.y }]).png().toBuffer();
+  const redrawn = await placeholderPreview(root, comic, number, charIndex, rect);
   writeFileAtomic(layerFile, canvas);
-  writeCharacterEntry(dir, number - 1, panel.characters.length, charIndex, { ...entry, placeholderRect: rect });
+  writeFileAtomic(join(dir, positionalImageName(number - 1, charIndex)), redrawn);
+  // Repositioning from a later phase discards that character's full render and returns it to Positional.
+  resetToPositional(dir, number - 1, charIndex, panel);
+  writeCharacterEntry(dir, number - 1, panel.characters.length, charIndex, withPlaceholderRect(readCharacterRecord(dir, number - 1, panel.characters.length).characters[charIndex], rect));
   return number;
 }

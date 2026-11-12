@@ -14,6 +14,7 @@ import { revision } from './panelEditor';
 import { referenceCompareView, listReferences, referenceUrl } from './referenceCompare';
 import { SPEECH_POSITION_SCRIPT, speechPreviewSvg, characterImageSize } from './speechPositions';
 import { REGION_SCRIPT } from './regionView';
+import { LAYERS_SCRIPT } from './backgroundLayers';
 import { PLACEHOLDER_SCRIPT } from './characterPlaceholder';
 import { readBackgroundRecord, type BackgroundRecord } from './backgroundCrop';
 import { layerSplitterView, LAYER_SPLITTER_SCRIPT } from './layerSplitterView';
@@ -128,6 +129,7 @@ export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
     const parts = rawPath.split('?')[0].split('/').slice(1).map(decodeURIComponent);
     if (parts.some(part => /[\\/:\0]/.test(part) || part === '.' || part === '..')) return html(404, 'Not found', 'Path not found.');
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'region.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: REGION_SCRIPT };
+    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'layers.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: LAYERS_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'character-placeholder.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: PLACEHOLDER_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'speech-positions.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPEECH_POSITION_SCRIPT };
     if (parts.length === 3 && parts[0] === 'comics' && parts[2] === 'speech-preview') {

@@ -7,8 +7,11 @@ import { imageActions } from './imageActions';
 import { join } from 'node:path';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { cropEditorHtml, readBackgroundRecord } from './backgroundCrop';
+import { layersPageHtml } from './backgroundLayers';
 import { canEditSpeechPositions, speechPositionEditor } from './speechPositions';
 import { characterStageView } from './characterStageView';
+import { backgroundMainView } from './backgroundMain';
+import { characterMainView, findCharacterIndex } from './characterMain';
 import { comparisonView, fullComparisonView } from './comparison';
 
 const phases = ['Panel Review', 'Background Generation', 'Character Generation', 'Speech'];
@@ -42,8 +45,13 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const image = job?.image ?? comic.stageImages?.[selected.stage]?.[selected.panel - 1];
     const menu = (generator: string) => imageActions({ base, token, generator, hasImage: !!image, stage: selected.stage, regionHref: `${base}?panel=${selected.panel}&amp;stage=${selected.stage}&amp;region=1`, references: comic.references, chosen: comic.chosenReferences?.[selected.stage]?.[selected.panel - 1] });
     // Approval sits directly under the artwork; the longer action menu follows it.
-    const background = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 4)}<button${image && status.accepted?.['3']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} background</button>${status.accepted?.['4']?.includes(selected.panel - 1) ? '<span>Background approved.</span>' : ''}</form>`;
-    const character = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 5)}<button${image && status.accepted?.['4']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} character scene</button>${status.accepted?.['5']?.includes(selected.panel - 1) ? '<span>Character scene approved.</span>' : ''}</form>`;
+    const backgroundMain = backgroundMainView({ root: comic.root, base, token, hiddenStage: hidden('stage', 4), panel: selected.panel, image, record: comic.backgroundRecords?.[selected.panel - 1], reference: panel.background.reference, descriptionAccepted: !!status.accepted?.['3']?.includes(selected.panel - 1), approved: !!status.accepted?.['4']?.includes(selected.panel - 1) });
+    const editing = selected.stage === 4 && query.get('edit') === 'crop' || query.get('crop') === '1';
+    const editingLayers = selected.stage === 4 && !job && query.get('edit') === 'layers';
+    const characterMain = characterMainView({ base, token, hiddenStage: hidden('stage', 5), panel: selected.panel, image, characters: panel.characters, backgroundApproved: !!status.accepted?.['4']?.includes(selected.panel - 1), approved: !!status.accepted?.['5']?.includes(selected.panel - 1) });
+    // `?character=<slug>` opens the per-character edit page; `phase=<n>` picks the phase.
+    const editedIndex = query.has('character') ? findCharacterIndex(panel.characters, query.get('character')!) : -1;
+    const editingCharacter = selected.stage === 5 && !job && comic.root && editedIndex >= 0;
     const sceneImage = comic.stageImages?.[5]?.[selected.panel - 1];
     const sceneSize = comic.characterSizes?.[selected.panel - 1];
     const canEditPositions = !!sceneSize && canEditSpeechPositions(panel, !!sceneImage);
@@ -51,12 +59,16 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     // Artwork first so the whole image is on screen without scrolling; controls follow.
     const art = selected.stage === 6 && !job && query.get('positions') === '1' && canEditPositions
       ? speechPositionEditor({ base, token, panel: selected.panel, image: sceneImage!, bubbles: reconcileBubbles(panel, sceneSize!, loadFont()), size: sceneSize! })
-      : selected.stage === 4 && comic.root && (query.get('crop') === '1' || !image || comic.backgroundRecords?.[selected.panel - 1])
-      ? cropEditorHtml(comic.root, base, token, selected.panel, panel, comic.backgroundRecords?.[selected.panel - 1], panel.background.reference, escape) + (image && comic.backgroundRecords?.[selected.panel - 1] ? `<h3>Flattened preview</h3><img src="${escape(image)}" alt="Flattened background preview" data-zoom>` : '')
+      : selected.stage === 4 && comic.root && editingLayers
+      ? layersPageHtml(comic.root, base, token, selected.panel, comic.backgroundRecords?.[selected.panel - 1], escape)
+      : selected.stage === 4 && comic.root && editing
+      ? cropEditorHtml(comic.root, base, token, selected.panel, panel, comic.backgroundRecords?.[selected.panel - 1], panel.background.reference, escape)
+      : selected.stage === 4 ? backgroundMain.art
+      : selected.stage === 5 && !editingCharacter ? characterMain.art
       : selected.stage === 5 && comic.root
-      ? characterStageView({ root: comic.root, comicDir: join(comic.root, COMIC_SRC_DIR, comic.name), base, comicName: comic.name, panelNumber: selected.panel, characters: panel.characters, image: comic.stageImages?.[4]?.[selected.panel - 1] })
+      ? characterStageView({ root: comic.root, comicDir: join(comic.root, COMIC_SRC_DIR, comic.name), base, comicName: comic.name, panelNumber: selected.panel, characters: panel.characters, image: comic.stageImages?.[4]?.[selected.panel - 1], only: editedIndex, phase: query.has('phase') ? Number(query.get('phase')) : undefined, adjust: query.get('adjust') === '1', effect: query.get('effect') === '1' })
       : image ? `<img src="${escape(image)}" alt="Current stage artwork" data-zoom>` : '<p class="placeholder">No artwork for this phase yet.</p>';
-    const stageView = `<div class="stage-view"><div class="stage-art">${art}</div><div class="stage-controls">${selected.stage === 4 ? `<p><a role="button" href="${base}?panel=${selected.panel}&amp;stage=4&amp;crop=1">Crop from reference</a></p>${background}` : selected.stage === 5 ? character : speech}</div></div>`;
+    const stageView = `<div class="stage-view"><div class="stage-art">${art}</div><div class="stage-controls">${selected.stage === 4 ? backgroundMain.controls : selected.stage === 5 ? (editingCharacter ? `<a role="button" href="${base}?panel=${selected.panel}&amp;stage=5">Back to Character</a>` : characterMain.controls) : speech}</div></div>`;
     const siblings = panels.panels.flatMap((_, i) => i + 1 === selected.panel ? [] : [{ id: `panel:${i + 1}`, label: `Panel ${i + 1} · ${phases[selected.stage - 3]}`, url: comic.stageImages?.[selected.stage]?.[i], message: `No artwork for panel ${i + 1} in this phase yet.` }]);
     const previous = comic.previousImages?.[selected.stage]?.[selected.panel - 1];
     const previousOption = previous ? [{ id: 'previous', label: 'Previous version', url: previous }] : [];

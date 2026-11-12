@@ -64,32 +64,74 @@ it('saves and reloads the same values per character', () => {
 it('refuses confirm without a region, then confirms and preserves values on return', () => {
   const f = fixture();
   saveCharacterInputs(f.root, '000_test', form({ x: '', y: '', width: '', height: '' }));
-  expect(() => confirmPreRender(f.root, '000_test', form({}))).toThrow();
+  expect(() => confirmPreRender(f.root, '000_test', form({ x: '', y: '', width: '', height: '' }))).toThrow();
   expect(readCharacterRecord(f.dir, 0, 2).characters[0].stage).toBe('pre-render');
   saveCharacterInputs(f.root, '000_test', form({}));
   confirmPreRender(f.root, '000_test', form({}));
   const confirmed = readCharacterRecord(f.dir, 0, 2).characters[0];
   expect(confirmed.stage).toBe('positional');
-  expect(() => saveCharacterInputs(f.root, '000_test', form({ prompt: 'changed' }))).toThrow();
   returnToPreRender(f.root, '000_test', form({}));
   expect(readCharacterRecord(f.dir, 0, 2).characters[0]).toEqual({ ...confirmed, stage: 'pre-render' });
 });
 
+it('saving inputs from a later stage returns to Pre-Render and erases later-stage data and files', () => {
+  const f = fixture();
+  saveCharacterInputs(f.root, '000_test', form({}));
+  confirmPreRender(f.root, '000_test', form({}));
+  const stale = ['00_character_0_positional.png', '00_character_0_placeholder.png', '00_character_0_full.png'].map(n => join(f.dir, n));
+  stale.forEach(p => writeFileSync(p, PNG));
+  const entry = readCharacterRecord(f.dir, 0, 2).characters[0];
+  writeFileSync(f.file, JSON.stringify({ characters: [{ ...entry, stage: 'approved', placeholderRect: { x: 1, y: 1, w: 2, h: 2 } }, { layerOrder: 0, prompt: '', stage: 'pre-render' }] }));
+  expect(() => saveCharacterInputs(f.root, '000_test', form({ prompt: 'changed' }))).not.toThrow();
+  expect(readCharacterRecord(f.dir, 0, 2).characters[0]).toEqual({ layerOrder: 1, drawRegion: { x: 10, y: 20, w: 30, h: 40 }, prompt: 'changed', stage: 'pre-render' });
+  stale.forEach(p => expect(existsSync(p)).toBe(false));
+});
+
+it('confirming a stage redirects to that character\'s edit page, not the main page', () => {
+  const f = fixture();
+  routeActions(f.jobs, 'POST', '/comics/000_test/character-inputs', form({}).toString());
+  const r = routeActions(f.jobs, 'POST', '/comics/000_test/character-confirm', form({}).toString());
+  expect(r.status).toBe(303);
+  expect(r.location).toBe('/comics/000_test?panel=1&stage=5&character=ailan');
+});
+
+it('edit page phase nav: reached phases link, later ones disabled; earlier phase view keeps saved data', () => {
+  const f = fixture();
+  saveCharacterInputs(f.root, '000_test', form({}));
+  confirmPreRender(f.root, '000_test', form({}));
+  const saved = readFileSync(f.file, 'utf8');
+  const get = (q = '') => String(routeActions(f.jobs, 'GET', `/comics/000_test?panel=1&stage=5&character=ailan${q}`).body);
+  const current = get();
+  expect(current).toMatch(/<a role="button" href="[^"]*phase=1"/);
+  expect(current).toMatch(/<a role="button" href="[^"]*phase=2"/);
+  expect(current).toMatch(/<span class="disabled"[^>]*>3\. Full Render/);
+  expect(current).toMatch(/<span class="disabled"[^>]*>4\. Accepted/);
+  expect(current).not.toContain('name="layerOrder"');
+  const first = get('&phase=1');
+  expect(first).toContain('name="layerOrder"');
+  expect(first).not.toContain('Character 2: Bea');
+  expect(readFileSync(f.file, 'utf8')).toBe(saved);
+  expect(get('&phase=4')).toBe(current);
+  expect(get('&phase=abc')).toBe(current);
+});
+
 it('Character stage lists both characters with controls and no generate/tweak buttons; POST persists', () => {
   const f = fixture();
-  const get = () => String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5').body);
+  const get = () => String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body);
   const page = get();
-  expect(page).toContain('Ailan'); expect(page).toContain('Bea');
-  expect(page.match(/Confirm Pre-Render/g)).toHaveLength(2);
+  expect(page).toContain('Ailan');
+  expect(page.match(/Confirm Pre-Render/g)).toHaveLength(1); // edit page is scoped to the one character
   expect(page).toContain('name="layerOrder"'); expect(page).toContain('name="prompt"'); expect(page).toContain('data-region-image');
+  expect(page).not.toContain('Save inputs');
   for (const gone of ['Generate Image', 'Regenerate Image', 'Tweak Image', 'Edit Region', 'Preview Sketch']) expect(page).not.toContain(gone);
   const ok = routeActions(f.jobs, 'POST', '/comics/000_test/character-inputs', form({}).toString());
   expect(ok.status).toBe(303);
   expect(get()).toContain('value="wave"'.replace('value="wave"', '>wave</textarea>'));
   expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-inputs', form({ layerOrder: '9' }).toString()).status).toBe(400);
   expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-inputs', form({ width: '9999' }).toString()).status).toBe(400);
-  expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-confirm', form({ character: '1' }).toString()).status).toBe(400);
+  expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-confirm', form({ character: '1', x: '', y: '', width: '', height: '' }).toString()).status).toBe(400);
   expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-confirm', form({}).toString()).status).toBe(303);
-  expect(get()).toContain('Return to Pre-Render');
+  expect(get()).not.toContain('Return to Pre-Render');
+  expect(readFileSync(f.file, 'utf8')).toContain('"prompt": "wave"');
   expect(readFileSync(f.file, 'utf8')).toContain('positional');
 });

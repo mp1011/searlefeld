@@ -10,11 +10,12 @@ import { loadPanels, type Panel } from '../panels';
 import { panelPixelSize } from '../stages/background';
 import { readStatus, writeStatus } from '../status';
 import { revisitPanel } from '../revisit';
+import { placeholderLayerName, positionalImageName } from './characterPositional';
 
 export type CharacterRenderStage = 'pre-render' | 'positional' | 'full' | 'approved';
 export interface DrawRegion { x: number; y: number; w: number; h: number }
 /** Per-character inputs of the Character stage, in the same order as `panel.characters`. */
-export interface CharacterEntry { layerOrder: number; drawRegion?: DrawRegion; prompt: string; stage: CharacterRenderStage; /** Bounding box of the extracted positional placeholder, in panel pixels. */ placeholderRect?: DrawRegion }
+export interface CharacterEntry { layerOrder: number; drawRegion?: DrawRegion; prompt: string; stage: CharacterRenderStage; /** Bounding box of the extracted positional placeholder, in panel pixels. */ placeholderRect?: DrawRegion; /** Full Render area of effect: the region the agent may change (shadows etc.); always contains `placeholderRect`. */ effectRect?: DrawRegion }
 export interface CharacterRecord { characters: CharacterEntry[] }
 
 const STAGES: CharacterRenderStage[] = ['pre-render', 'positional', 'full', 'approved'];
@@ -44,10 +45,21 @@ export function readCharacterRecord(comicDir: string, panelIndex: number, count:
       layerOrder: Number.isInteger(s.layerOrder) ? s.layerOrder! : 0,
       ...(isRegion(s.drawRegion) ? { drawRegion: s.drawRegion } : {}),
       ...(isRegion(s.placeholderRect) ? { placeholderRect: s.placeholderRect } : {}),
+      ...(isRegion(s.effectRect) ? { effectRect: s.effectRect } : {}),
       prompt: typeof s.prompt === 'string' ? s.prompt : '',
       stage: STAGES.includes(s.stage as CharacterRenderStage) ? s.stage as CharacterRenderStage : 'pre-render',
     };
   }) };
+}
+
+/** True when `outer` fully contains `inner`. */
+export const containsRect = (outer: DrawRegion, inner: DrawRegion): boolean =>
+  outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.w >= inner.x + inner.w && outer.y + outer.h >= inner.y + inner.h;
+
+/** Entry with `placeholderRect` replaced; a saved area of effect that no longer contains it is discarded so the agent re-derives it. */
+export function withPlaceholderRect(entry: CharacterEntry, placeholderRect: DrawRegion): CharacterEntry {
+  const { effectRect, ...rest } = entry;
+  return { ...rest, placeholderRect, ...(effectRect && containsRect(effectRect, placeholderRect) ? { effectRect } : {}) };
 }
 
 /** Region problem for a rectangle in panel pixels, or undefined when it is valid. */
@@ -100,16 +112,22 @@ export function saveCharacterInputs(root: string, comic: string, form: URLSearch
     if (problem) throw new PanelError(problem, 400);
   }
   const current = t.record.characters[t.charIndex];
-  if (current.stage !== 'pre-render') throw new PanelError('This character has already left Pre-Render. Return it to Pre-Render to change its inputs.', 409);
-  write(t, { layerOrder, ...(drawRegion ? { drawRegion } : {}), prompt: form.get('prompt') ?? '', stage: current.stage });
+  if (current.stage !== 'pre-render') {
+    // Committing an earlier stage returns the character to it: all later-stage output is erased.
+    sendBack(t, 'pre-render');
+    for (const n of [positionalImageName(t.panelIndex, t.charIndex), placeholderLayerName(t.panelIndex, t.charIndex)]) rmSync(join(t.dir, n), { force: true });
+  }
+  write(t, { layerOrder, ...(drawRegion ? { drawRegion } : {}), prompt: form.get('prompt') ?? '', stage: 'pre-render' });
   return t.panelIndex + 1;
 }
 
 /** Advances a pre-render character to `positional`; refused without a draw region. */
 export function confirmPreRender(root: string, comic: string, form: URLSearchParams): number {
-  const t = locate(root, comic, form);
+  let t = locate(root, comic, form);
+  if (t.record.characters[t.charIndex].stage !== 'pre-render') throw new PanelError('This character is not in Pre-Render.', 409);
+  // A form carrying the inputs saves them and confirms in one step.
+  if (form.has('layerOrder')) { saveCharacterInputs(root, comic, form); t = locate(root, comic, form); }
   const current = t.record.characters[t.charIndex];
-  if (current.stage !== 'pre-render') throw new PanelError('This character is not in Pre-Render.', 409);
   if (!current.drawRegion) throw new PanelError('Draw and save a region for this character before confirming Pre-Render.', 400);
   write(t, { ...current, stage: 'positional' });
   return t.panelIndex + 1;
@@ -151,10 +169,18 @@ export function returnToPreRender(root: string, comic: string, form: URLSearchPa
 export function confirmPositional(root: string, comic: string, form: URLSearchParams): number {
   const t = locate(root, comic, form);
   const current = t.record.characters[t.charIndex];
-  if (current.stage !== 'positional') throw new PanelError('This character is not in the Positional stage.', 409);
+  if (current.stage === 'pre-render') throw new PanelError('This character is not in the Positional stage.', 409);
+  if (current.stage !== 'positional') return t.panelIndex + 1; // already confirmed; any change since returns it to Positional
   if (!current.placeholderRect) throw new PanelError('Render the Positional placeholder before confirming it.', 400);
   write(t, { ...current, stage: 'full' });
   return t.panelIndex + 1;
+}
+
+/** Drops a full-render or approved character back to Positional (discarding its full render); no-op for earlier stages. */
+export function resetToPositional(dir: string, panelIndex: number, charIndex: number, panel: Panel): void {
+  const record = readCharacterRecord(dir, panelIndex, panel.characters.length);
+  const current = record.characters[charIndex];
+  if (current.stage === 'full' || current.stage === 'approved') sendBack({ dir, panelIndex, charIndex, panel, record }, 'positional');
 }
 
 /** Returns a full-render or approved character to the Positional stage; the placeholder is kept, the full render is discarded. */

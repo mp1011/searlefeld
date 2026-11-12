@@ -29,7 +29,7 @@ it('shows no Generate, Tweak, Edit Region, sketch or reference-picker control on
   const { jobs } = await fixture();
   for (const url of ['/comics/000_test?panel=1&stage=4', '/comics/000_test?panel=1&stage=4&region=1']) {
     const page = String(routeActions(jobs, 'GET', url).body);
-    expect(page).toContain('Approve Panel 1 background');
+    expect(page).toContain('Approve Panel Background');
     for (const gone of ['Generate Image', 'Regenerate Image', 'Tweak Image', 'Edit Region', 'Preview Sketch', 'Choose Reference Image', 'name="instructions"', '/comics/000_test/background"', '/comics/000_test/tweak"', '/comics/000_test/region"']) expect(page).not.toContain(gone);
   }
 });

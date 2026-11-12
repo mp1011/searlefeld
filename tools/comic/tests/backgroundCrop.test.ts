@@ -72,14 +72,14 @@ const body = (over: Record<string, string> = {}) => new URLSearchParams({ panel:
 
 it('lists reference images, writes json and a panel-size PNG on a valid crop, and restores it', async () => {
   const { root, dir, jobs } = await fixture();
-  const first = String(routeEditor(root, '/comics/000_test?panel=1&stage=4').body);
+  const first = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
   expect(first).toContain('<select'); expect(first).toContain('apartment/door.png'); expect(first.match(/data-region-source>.*?<\/select>/)![0]).not.toContain('outside.png');
   expect(first).toContain('data-aspect="400:200"');
   const res = await routeCropAction(jobs, 'POST', '/comics/000_test/crop', body({ x: '2', y: '3', width: '16', height: '8' }));
   expect(res?.status).toBe(303);
   expect(JSON.parse(readFileSync(join(dir, '00_background.json'), 'utf8'))).toEqual({ source: 'apartment/door.png', region: { x: 2, y: 3, width: 16, height: 8 }, blur: {} });
   expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 400, height: 200 });
-  const again = String(routeEditor(root, '/comics/000_test?panel=1&stage=4').body);
+  const again = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
   expect(again).toContain('<option value="apartment/door.png" data-url');
   expect(again).toMatch(/selected/);
   for (const [k, v] of [['x', '2'], ['y', '3'], ['width', '16'], ['height', '8']]) expect(again).toMatch(new RegExp(`data-region-field="${k}" value="${v}"`));
@@ -97,4 +97,24 @@ it('rejects invalid crops without writing anything', async () => {
   expect((await routeCropAction(jobs, 'POST', '/comics/nope/crop', body()))?.status).toBe(404);
   expect(await routeCropAction(jobs, 'GET', '/comics/000_test/crop')).toBeUndefined();
   expect(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=4').status).toBe(200);
+});
+
+it('lays the crop page out as reference | preview with inputs below and Apply/Cancel', async () => {
+  const { root } = await fixture();
+  const html = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
+  const at = (needle: string) => html.indexOf(needle);
+  expect(at('data-region-image')).toBeGreaterThan(0);
+  expect(at('data-live-preview')).toBeGreaterThan(at('data-region-image'));
+  for (const k of ['x', 'y', 'width', 'height']) expect(at(`data-region-field="${k}"`)).toBeGreaterThan(at('data-live-preview'));
+  expect(html).toContain('>Apply</button>');
+  expect(html).toMatch(/<a [^>]*href="\/comics\/000_test\?panel=1&amp;stage=4"[^>]*>Cancel<\/a>/);
+});
+
+it('previews an unsaved crop without writing, and invalid preview writes nothing', async () => {
+  const { dir, jobs } = await fixture();
+  const ok = await routeCropAction(jobs, 'GET', `/comics/000_test/crop-preview?${body({ width: '16', height: '8' })}`);
+  expect(ok?.status).toBe(200);
+  expect((await routeCropAction(jobs, 'GET', `/comics/000_test/crop-preview?${body({ x: '15' })}`))?.status).toBe(400);
+  expect(existsSync(join(dir, '00_background.json'))).toBe(false);
+  expect(existsSync(join(dir, '00_background.png'))).toBe(false);
 });

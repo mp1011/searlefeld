@@ -10,13 +10,30 @@ import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
 import { approvePanel, PanelError, savePanel } from './panelEditor';
 import { applyCrop, previewCrop } from './backgroundCrop';
+import { applyLayers, previewLayers } from './backgroundLayers';
 import { acceptCharacters, confirmPositional, confirmPreRender, returnToPositional, returnToPreRender, saveCharacterInputs } from './characterStore';
-import { confirmFull } from './characterFull';
+import { confirmFull, saveEffectRect } from './characterFull';
 import { placeholderPreview, savePlaceholderRect } from './characterPlaceholder';
+import { characterSlug } from './characterMain';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadPanels } from '../panels';
+import { COMIC_SRC_DIR } from '../scaffold';
 
 const jobStage = (job: Job): number => job.kind === 'sketch' ? job.stage ?? 4 : job.kind === 'speech' ? 6 : job.kind === 'character' ? 5 : 4;
-const editorLocation = (job: Job): string =>
-  `/comics/${encodeURIComponent(job.comic)}${job.kind !== 'panels' ? `?panel=${job.panel}&stage=${jobStage(job)}` : ''}`;
+/** The character's edit page (opens at its current phase), or the panel's Character stage when the character is unknown. */
+function characterLocation(root: string, comic: string, panel: number, character: number): string {
+  const base = `/comics/${encodeURIComponent(comic)}?panel=${panel}&stage=5`;
+  try {
+    const dir = join(root, COMIC_SRC_DIR, comic);
+    const c = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[panel - 1]?.characters[character];
+    return c ? `${base}&character=${encodeURIComponent(characterSlug(c.character))}` : base;
+  } catch { return base; }
+}
+const editorLocation = (job: Job, root?: string): string =>
+  job.kind === 'character' && root !== undefined && (job.positional || job.full) && job.panel
+    ? characterLocation(root, job.comic, job.panel, (job.positional ?? job.full)!.character)
+    : `/comics/${encodeURIComponent(job.comic)}${job.kind !== 'panels' ? `?panel=${job.panel}&stage=${jobStage(job)}` : ''}`;
 
 /** Manual background crop (async: it renders with sharp). Undefined when the request is not a crop POST. */
 export async function routeCropAction(jobs: EditorJobs, method: string, rawPath: string, body = ''): Promise<EditorResponse | undefined> {
@@ -28,6 +45,26 @@ export async function routeCropAction(jobs: EditorJobs, method: string, rawPath:
       return { status: 200, type: 'image/png', body: await previewCrop(jobs.root, decodeURIComponent(previewMatch[1]), query) };
     } catch (error) {
       return { status: error instanceof PanelError ? error.status : 400, type: 'text/plain; charset=utf-8', body: (error as Error).message };
+    }
+  }
+  const layersPreview = /^\/comics\/([^/]+)\/layers-preview$/.exec(rawPath.split('?')[0]);
+  if (method === 'GET' && layersPreview) {
+    try {
+      return { status: 200, type: 'image/png', body: await previewLayers(jobs.root, decodeURIComponent(layersPreview[1]), new URL(rawPath, 'http://local').searchParams) };
+    } catch (error) {
+      return { status: error instanceof PanelError ? error.status : 400, type: 'text/plain; charset=utf-8', body: (error as Error).message };
+    }
+  }
+  const layersSave = /^\/comics\/([^/]+)\/layers$/.exec(rawPath.split('?')[0]);
+  if (method === 'POST' && layersSave) {
+    const name = decodeURIComponent(layersSave[1]);
+    try {
+      if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
+      const panel = await applyLayers(jobs.root, name, new URLSearchParams(body));
+      return { status: 303, type: 'text/plain', body: '', location: `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=4` };
+    } catch (error) {
+      const status = error instanceof PanelError ? error.status : 409;
+      return { status, type: 'text/html; charset=utf-8', body: page('Cannot apply layer blur', `<p role="alert">${escape((error as Error).message)}</p><p>Nothing was changed. Use Back to adjust the blur.</p>`) };
     }
   }
   const previewPlaceholder = /^\/comics\/([^/]+)\/character-preview$/.exec(rawPath.split('?')[0]);
@@ -46,11 +83,25 @@ export async function routeCropAction(jobs: EditorJobs, method: string, rawPath:
     const name = decodeURIComponent(placeholderSave[1]);
     try {
       if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
-      const panel = await savePlaceholderRect(jobs.root, name, new URLSearchParams(body));
-      return { status: 303, type: 'text/plain', body: '', location: `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=5` };
+      const form = new URLSearchParams(body);
+      const panel = await savePlaceholderRect(jobs.root, name, form);
+      return { status: 303, type: 'text/plain', body: '', location: characterLocation(jobs.root, name, panel, Number(form.get('character'))) };
     } catch (error) {
       const status = error instanceof PanelError ? error.status : 409;
       return { status, type: 'text/html; charset=utf-8', body: page('Cannot save placeholder', `<p role="alert">${escape((error as Error).message)}</p><p>Nothing was changed. Use Back to adjust the rectangle.</p>`) };
+    }
+  }
+  const effectSave = /^\/comics\/([^/]+)\/character-effect$/.exec(rawPath.split('?')[0]);
+  if (method === 'POST' && effectSave) {
+    const name = decodeURIComponent(effectSave[1]);
+    try {
+      if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
+      const form = new URLSearchParams(body);
+      const panel = saveEffectRect(jobs.root, name, form);
+      return { status: 303, type: 'text/plain', body: '', location: characterLocation(jobs.root, name, panel, Number(form.get('character'))) };
+    } catch (error) {
+      const status = error instanceof PanelError ? error.status : 409;
+      return { status, type: 'text/html; charset=utf-8', body: page('Cannot save area of effect', `<p role="alert">${escape((error as Error).message)}</p><p>Nothing was changed. Use Back to adjust the rectangle.</p>`) };
     }
   }
   if (method !== 'POST' || !match) return undefined;
@@ -114,7 +165,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     const charRender = /^\/comics\/([^/]+)\/character-render$/.exec(path);
     if (method === 'POST' && charRender) {
       const form = new URLSearchParams(body);
-      return redirect(`/jobs/${encodeURIComponent(jobs.positional(decodeURIComponent(charRender[1]), Number(form.get('panel')), Number(form.get('character'))).id)}`);
+      return redirect(`/jobs/${encodeURIComponent(jobs.positional(decodeURIComponent(charRender[1]), Number(form.get('panel')), Number(form.get('character')), form.get('tweak') ?? '').id)}`);
     }
     const charFull = /^\/comics\/([^/]+)\/character-full-render$/.exec(path);
     if (method === 'POST' && charFull) {
@@ -128,7 +179,8 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       const form = new URLSearchParams(body);
       const steps: Record<string, (root: string, comic: string, form: URLSearchParams) => number> = { 'character-full-confirm': confirmFull, 'character-inputs': saveCharacterInputs, 'character-confirm': confirmPreRender, 'character-back': returnToPreRender, 'character-positional-confirm': confirmPositional, 'character-positional-back': returnToPositional, 'character-accept': (r, c, f) => acceptCharacters(r, c, Number(f.get('panel'))) };
       const step = steps[charStep[2]];
-      return redirect(`/comics/${encodeURIComponent(name)}?panel=${step(jobs.root, name, form)}&stage=5`);
+      const panel = step(jobs.root, name, form);
+      return redirect(charStep[2] === 'character-accept' ? `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=5` : characterLocation(jobs.root, name, panel, Number(form.get('character'))));
     }
     const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
@@ -194,7 +246,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     if (method === 'POST' && (match?.[2] === '/accept' || match?.[2] === '/reject')) {
       const id = decodeURIComponent(match[1]);
       const settled = match[2] === '/accept' ? jobs.accept(id) : jobs.reject(id);
-      return redirect(editorLocation(settled) + (settled.region && settled.resolution === 'rejected' ? '&region=1' : ''));
+      return redirect(editorLocation(settled, jobs.root) + (settled.region && settled.resolution === 'rejected' ? '&region=1' : ''));
     }
     if (method === 'POST' && match?.[2] && match[2] !== '/progress') return redirect(`/jobs/${encodeURIComponent(jobs.retry(decodeURIComponent(match[1])).id)}`);
     if (method === 'GET' && match?.[2] === '/progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.progress(decodeURIComponent(match[1]))) };
@@ -210,7 +262,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     if (match && !match[2]) {
       const job = jobs.get(decodeURIComponent(match[1]));
       if (job.kind === 'stitch' && job.state === 'succeeded') return redirect(`/comics/${encodeURIComponent(job.comic)}?panel=0&stage=7`);
-      if (job.state === 'succeeded') return redirect(editorLocation(job));
+      if (job.state === 'succeeded') return redirect(editorLocation(job, jobs.root));
       const stage = jobStage(job);
       const embedded = isPanelJob(job) && job.panel ? renderComicWithJob(jobs.root, job.comic, new URLSearchParams(search), { panel: job.panel, stage, html: jobPanelSection(job), image: candidateUrl(job) }) : undefined;
       if (embedded) return { status: 200, type: 'text/html; charset=utf-8', body: embedded };

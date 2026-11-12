@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -10,7 +10,7 @@ import { routeActions, routeCropAction } from '../editor/actions';
 import { LOCATION_DIR } from '../editor/layerSplitterView';
 import { layerPaths, type LayerRecord } from '../editor/layerExtract';
 import { dragRect, placeholderPreview } from '../editor/characterPlaceholder';
-import { placeholderLayerName } from '../editor/characterPositional';
+import { placeholderLayerName, positionalImageName } from '../editor/characterPositional';
 import { panelPixelSize } from '../stages/background';
 import { readCharacterRecord } from '../editor/characterStore';
 
@@ -74,6 +74,14 @@ async function fixture(stage = 'positional', layerOrder = 1) {
 }
 const body = (o: Record<string, string> = {}) => new URLSearchParams({ panel: '1', character: '0', x: '30', y: '40', width: '50', height: '25', ...o }).toString();
 
+it('Commit Position redraws the positional image at the new position', async () => {
+  const f = await fixture('positional', 2);
+  expect((await routeCropAction(f.jobs, 'POST', '/comics/000_test/character-placeholder', body({ x: '40', y: '40', width: '10', height: '10' })))?.status).toBe(303);
+  const { data, info } = await sharp(join(f.dir, positionalImageName(0, 0))).raw().toBuffer({ resolveWithObject: true });
+  expect(px(data, info.width, 45, 45)).toEqual([255, 0, 255, 255]);
+  expect(px(data, info.width, 15, 15)).toEqual([200, 200, 200, 255]);
+});
+
 it('a layer above the character order hides the overlapping placeholder pixels; one at or below does not', async () => {
   // Order 1 character: the order-2 green couch (full panel) covers the placeholder.
   const above = await fixture('positional', 1);
@@ -106,8 +114,10 @@ it('POST a valid rect persists it, restretches the layer and the page shows it; 
   const { data, info } = await sharp(join(f.dir, placeholderLayerName(0, 0))).raw().toBuffer({ resolveWithObject: true });
   expect(px(data, info.width, 50, 50)).toEqual([255, 0, 255, 255]);
   expect(px(data, info.width, 15, 15)).toEqual([0, 0, 0, 0]);
-  const page = String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5').body);
-  expect(page).toContain('value="50"'); expect(page).toContain('Confirm Positional'); expect(page).toContain('data-placeholder-rect');
+  const page = String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan&phase=2&adjust=1').body);
+  expect(page).toContain('value="50"'); expect(page).toContain('Commit Position'); expect(page).toContain('data-placeholder-rect');
+  const main = String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body);
+  expect(main).toContain('Reposition Character'); expect(main).not.toContain('data-placeholder-rect'); expect(main).not.toContain('Save placeholder');
 
   const before = readFileSync(join(f.dir, '00_character.json'));
   for (const bad of [{ x: '99999', width: '50' }, { width: '0' }, { y: '-1' }, { height: 'abc' }]) {
@@ -122,17 +132,23 @@ it('confirm moves the stage to full, and the user can go back to Positional or P
   expect(post('character-positional-back').status).toBe(409);
   expect(post('character-positional-confirm').status).toBe(303);
   expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('full');
-  expect(post('character-positional-confirm').status).toBe(409);
-  expect(String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5').body)).toContain('Return to Positional');
+  expect(post('character-positional-confirm').status).toBe(303); // already confirmed: no-op
+  expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('full');
+  expect(String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body)).not.toContain('Return to');
   expect(post('character-positional-back').status).toBe(303);
   expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('positional');
   post('character-positional-confirm'); post('character-back');
   expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('pre-render');
 });
 
-it('the placeholder cannot be saved outside the Positional stage', async () => {
+it('committing a position from the Full Render phase returns the character to Positional and drops its full render; Pre-Render is refused', async () => {
   const f = await fixture('full');
-  expect((await routeCropAction(f.jobs, 'POST', '/comics/000_test/character-placeholder', body()))?.status).toBe(409);
+  writeFileSync(join(f.dir, '00_character_0_full.png'), 'stale');
+  expect((await routeCropAction(f.jobs, 'POST', '/comics/000_test/character-placeholder', body()))?.status).toBe(303);
+  expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('positional');
+  expect(existsSync(join(f.dir, '00_character_0_full.png'))).toBe(false);
+  const g = await fixture('pre-render');
+  expect((await routeCropAction(g.jobs, 'POST', '/comics/000_test/character-placeholder', body()))?.status).toBe(409);
 });
 
 it('serves the client script as an external file', () => {
