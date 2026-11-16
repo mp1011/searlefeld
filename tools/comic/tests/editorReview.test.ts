@@ -19,8 +19,8 @@ const waitReview = async (jobs: EditorJobs) => {
 async function fixture(cast = false) {
   const root = mkdtempSync(join(tmpdir(), 'editor-review-')); roots.push(root);
   const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
-  const red = await sharp({ create: { width: 800, height: 800, channels: 3, background: 'red' } }).png().toBuffer();
-  const blue = await sharp({ create: { width: 800, height: 800, channels: 3, background: 'blue' } }).png().toBuffer();
+  const red = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'red' } }).png().toBuffer();
+  const blue = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'blue' } }).png().toBuffer();
   const panels = panelsTemplate('scene.md');
   panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, background: { mode: 'generate', description: 'A room' }, characters: cast ? [{ character: 'Guest', action: 'standing', mood: 'happy', dialogue: '' }] : [] }];
   writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));

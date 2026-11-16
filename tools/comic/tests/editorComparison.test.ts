@@ -37,7 +37,9 @@ it('filters references by location and mapped cast, confines links, and browses 
   expect(routeEditor(root, '/assets/references/location/home/b.png').body).toEqual(png);
   expect(['panels.json', 'status.json'].map(f => readFileSync(join(dir, f), 'utf8'))).toEqual(before);
   const switched = String(routeEditor(root, '/comics/000_test?panel=2&stage=5&compare=location%2Fhome%2Fb.png').body);
-  expect(switched.split('aria-label="Comparison"')[1]).not.toContain('location/home/b.png');
+  const section = switched.split('aria-label="Comparison"')[1];
+  expect(section).not.toContain('value="location/home/b.png"');
+  expect(section).not.toContain('b.png" selected');
 });
 it('reports absent, unmapped and missing references while preserving the panel view', () => {
   const root = mkdtempSync(join(tmpdir(), 'comparison-')); roots.push(root);
@@ -130,6 +132,24 @@ it('serves a click-to-enlarge image viewer with Back, Full Size and Original Siz
   expect(script).toContain('data-viewer-size="full"');
   expect(script).toContain('data-viewer-size="original"');
   expect(script).toContain('naturalWidth');
+});
+
+it('lists every reference image and comic png in a grouped menu', async () => {
+  const root = await fullFixture();
+  const refs = join(root, 'agent_docs/comic_notes/reference_images');
+  const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: 'blue' } }).png().toBuffer();
+  mkdirSync(join(refs, 'prop'), { recursive: true }); writeFileSync(join(refs, 'prop/lamp.png'), png);
+  const dir = join(root, 'comic_src/000_full');
+  writeFileSync(join(dir, '01_background.png'), png); writeFileSync(join(dir, '00_speech.png'), png);
+  const html = String(routeEditor(root, '/comics/000_full?panel=1&stage=4').body);
+  expect(html).toContain('<optgroup label="Reference Images / location / home">');
+  expect(html).toContain('<optgroup label="Reference Images / prop">');
+  expect(html).toContain('value="ref:prop/lamp.png"');
+  expect(html).toContain('<optgroup label="Comic Images / Panel 1">');
+  expect(html).toContain('value="comic:00_speech.png"');
+  expect(html).toContain('<optgroup label="Comic Images / Panel 2">');
+  const picked = String(routeEditor(root, '/comics/000_full?panel=1&stage=4&compare=comic%3A01_background.png').body);
+  expect(picked).toContain('value="comic:01_background.png" selected');
 });
 
 it('offers other panels of the same comic, at the current phase, as comparison images', async () => {

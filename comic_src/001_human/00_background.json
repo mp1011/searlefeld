@@ -1,0 +1,15 @@
+{
+  "source": "apartment/door_open.png",
+  "region": {
+    "x": 323,
+    "y": 26,
+    "width": 998,
+    "height": 998
+  },
+  "blur": {
+    "_base": 0,
+    "chair": 0,
+    "table": 0,
+    "couch": 0
+  }
+}

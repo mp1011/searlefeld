@@ -1,0 +1,13 @@
+{
+  "source": "apartment/couch.png",
+  "name": "couch",
+  "order": 2,
+  "region": {
+    "x": 459,
+    "y": 322,
+    "width": 1076,
+    "height": 702
+  },
+  "prompt": "couch and side table",
+  "created": "2026-11-13T13:35:59.406Z"
+}

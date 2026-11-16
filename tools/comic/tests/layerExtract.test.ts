@@ -100,6 +100,23 @@ it('saves a good first result with a matching PNG/JSON pair', async () => {
   expect(Number.isNaN(Date.parse(record.created))).toBe(false);
 });
 
+it('with a blank prompt, takes the rectangle literally without calling the agent', async () => {
+  const { root } = await fixture();
+  const { codex, prompts } = stub([]);
+  await extractLayer(root, codex, { ...REQUEST, prompt: '   ' });
+  expect(prompts).toHaveLength(0);
+  expect(saved(root)).toEqual(['lamp.json', 'lamp.png']);
+  const { data, info } = await sharp(join(layerDir(root), 'lamp.png')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect([info.width, info.height]).toEqual([W, H]);
+  const src = sourcePixels();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, inside = x >= BOX.x && x < BOX.x + BOX.width && y >= BOX.y && y < BOX.y + BOX.height;
+    expect([...data.subarray(i, i + 4)]).toEqual(inside ? [...src.subarray(i, i + 4)] : [0, 0, 0, 0]);
+  }
+  const record = JSON.parse(readFileSync(join(layerDir(root), 'lamp.json'), 'utf8'));
+  expect(record).toMatchObject({ region: BOX, prompt: '' });
+});
+
 it('retries with a prompt naming the failed check, then saves', async () => {
   const { root } = await fixture();
   const { codex, prompts } = stub([empty(), goodLayer()]);

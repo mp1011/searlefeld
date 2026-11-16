@@ -1,0 +1,13 @@
+{
+  "source": "apartment/door_closed.png",
+  "name": "chair",
+  "order": 1,
+  "region": {
+    "x": 349,
+    "y": 411,
+    "width": 240,
+    "height": 233
+  },
+  "prompt": "extract the white chair. don't worry about the pixels obscured by the table",
+  "created": "2026-11-14T17:48:03.501Z"
+}

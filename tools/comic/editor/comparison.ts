@@ -5,8 +5,29 @@ import { resolveReference } from '../stages/background';
 import { characterReference } from '../stages/character_references';
 import { confined } from './app';
 import { escape } from './views';
+import { listReferences, referenceUrl } from './referenceCompare';
 
-export interface Comparison { id: string; label: string; url?: string; message?: string }
+export interface Comparison { id: string; label: string; url?: string; message?: string; /** Hierarchical menu path, e.g. "Reference Images / location / home"; rendered as an optgroup. */ group?: string }
+
+/** Every reference image (alphabetical by path, grouped by disk folder) and every png of the comic (grouped by panel). */
+export function libraryOptions(root: string, comicName: string): Comparison[] {
+  const out: Comparison[] = [];
+  const refs = join(root, 'agent_docs/comic_notes/reference_images');
+  for (const id of listReferences(root).sort((a, b) => a.localeCompare(b))) {
+    const parts = id.split('/');
+    out.push({ id: `ref:${id}`, label: parts[parts.length - 1], group: ['Reference Images', ...parts.slice(0, -1)].join(' / '),
+      url: referenceUrl(id, statSync(join(refs, id)).mtimeMs), message: `Reference missing: ${id}` });
+  }
+  const dir = confined(join(root, 'comic_src'), comicName);
+  const files = dir ? readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile() && /\.png$/i.test(e.name)).map(e => e.name).sort((a, b) => a.localeCompare(b)) : [];
+  for (const file of files) {
+    const match = /^(\d+)_/.exec(file);
+    const panel = match ? `Panel ${Number(match[1]) + 1}` : 'Other';
+    out.push({ id: `comic:${file}`, label: file, group: `Comic Images / ${panel}`,
+      url: `/assets/comics/${encodeURIComponent(comicName)}/${encodeURIComponent(file)}?v=${statSync(join(dir!, file)).mtimeMs}`, message: `Comic image missing: ${file}` });
+  }
+  return out;
+}
 export function comparisonOptions(root: string, panel: Panel, background?: string): Comparison[] {
   const refs = join(root, 'agent_docs/comic_notes/reference_images');
   const options: Comparison[] = [{ id: 'background', label: 'Panel background', url: background, message: 'No background yet. Generate it in Background Generation.' }];
@@ -41,25 +62,37 @@ export function comparisonOptions(root: string, panel: Panel, background?: strin
   return options;
 }
 
+/** Ungrouped options first, then one optgroup per menu path in first-seen order. */
+function selectOptions(options: Comparison[], choice: (o: Comparison) => string): string {
+  const groups = new Map<string, Comparison[]>();
+  for (const o of options.filter(o => o.group)) groups.set(o.group!, [...(groups.get(o.group!) || []), o]);
+  return options.filter(o => !o.group).map(choice).join('')
+    + [...groups].map(([name, items]) => `<optgroup label="${escape(name)}">${items.map(choice).join('')}</optgroup>`).join('');
+}
 const selectOption = (options: Comparison[], query: URLSearchParams) => options.find(option => option.id === query.get('compare')) || options[0];
 const fallbackMessage = (option: Comparison) => option.message || 'No reference images available. Update the panel reference or cast in Panel Review, then refresh.';
+
+/** The page-state params (character, phase, adjust, effect, edit, ...) that must survive a trip into the comparison and back. */
+const KEEP_EXCLUDED = new Set(['panel', 'stage', 'compare', 'full']);
+const keptParams = (query: URLSearchParams): [string, string][] => [...query.entries()].filter(([k]) => !KEEP_EXCLUDED.has(k));
+const keptQuery = (query: URLSearchParams) => keptParams(query).map(([k, v]) => `&amp;${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
 
 export function comparisonView(options: Comparison[], base: string, panel: number, stage: number, query: URLSearchParams): string {
   const selected = selectOption(options, query);
   const index = options.indexOf(selected);
   const link = (offset: number, label: string) => {
     const option = options[index + offset];
-    return option ? `<a href="${base}?panel=${panel}&amp;stage=${stage}&amp;compare=${encodeURIComponent(option.id)}">${label}</a>` : `<span>${label}</span>`;
+    return option ? `<a href="${base}?panel=${panel}&amp;stage=${stage}${keptQuery(query)}&amp;compare=${encodeURIComponent(option.id)}">${label}</a>` : `<span>${label}</span>`;
   };
   const choice = (option: Comparison) => `<option value="${escape(option.id)}"${option === selected ? ' selected' : ''} data-url="${escape(option.url || '')}" data-message="${escape(fallbackMessage(option))}">${escape(option.label)}</option>`;
   const status = selected.url ? 'Loading comparison image…' : fallbackMessage(selected);
-  return `<section aria-label="Comparison"><h2>Compare</h2><form method="get" action="${base}"><input type="hidden" name="panel" value="${panel}"><input type="hidden" name="stage" value="${stage}"><input type="hidden" name="full" value="1"><label>Comparison image<select name="compare">${options.map(choice).join('')}</select></label><button>Show comparison</button></form><nav aria-label="Comparison navigation">${link(-1, 'Previous reference')} · ${link(1, 'Next reference')}</nav><h3 id="comparison-title">${escape(selected.label)}</h3><p role="status" id="comparison-status">${escape(status)}</p><img id="comparison-image" data-zoom${selected.url ? ` src="${escape(selected.url)}"` : ' hidden'} alt="${escape(selected.label)}"></section>`;
+  return `<section aria-label="Comparison"><h2>Compare</h2><form method="get" action="${base}"><input type="hidden" name="panel" value="${panel}"><input type="hidden" name="stage" value="${stage}">${keptParams(query).map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`).join('')}<input type="hidden" name="full" value="1"><label>Comparison image<select name="compare">${selectOptions(options, choice)}</select></label><button>Show comparison</button></form><nav aria-label="Comparison navigation">${link(-1, 'Previous reference')} · ${link(1, 'Next reference')}</nav><h3 id="comparison-title">${escape(selected.label)}</h3><p role="status" id="comparison-status">${escape(status)}</p><img id="comparison-image" data-zoom${selected.url ? ` src="${escape(selected.url)}"` : ' hidden'} alt="${escape(selected.label)}"></section>`;
 }
 
 /** Full-screen modal: panel image left, comparison right; Back / Side by Side / Flip. Behavior lives in COMPARISON_SCRIPT (CSP forbids inline scripts). */
 export function fullComparisonView(options: Comparison[], base: string, panel: number, stage: number, query: URLSearchParams, panelImage?: string): string {
   const selected = selectOption(options, query);
-  const back = `${base}?panel=${panel}&amp;stage=${stage}&amp;compare=${encodeURIComponent(selected.id)}`;
+  const back = `${base}?panel=${panel}&amp;stage=${stage}${keptQuery(query)}&amp;compare=${encodeURIComponent(selected.id)}`;
   const side = (url: string | undefined, label: string, message: string, id: string) => url
     ? `<img id="${id}" class="full-image" src="${escape(url)}" alt="${escape(label)}">` : `<p id="${id}" class="full-image" role="status">${escape(message)}</p>`;
   const left = side(panelImage, 'Panel image', 'No artwork for this phase yet.', 'full-panel');

@@ -1,0 +1,13 @@
+{
+  "source": "apartment/couch.png",
+  "name": "table",
+  "order": 3,
+  "region": {
+    "x": 2,
+    "y": 554,
+    "width": 771,
+    "height": 470
+  },
+  "prompt": "extract the table and its centerpiece",
+  "created": "2026-11-13T13:32:17.198Z"
+}

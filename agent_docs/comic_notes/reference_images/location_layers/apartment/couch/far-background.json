@@ -1,0 +1,13 @@
+{
+  "source": "apartment/couch.png",
+  "name": "far background",
+  "order": 1,
+  "region": {
+    "x": 2,
+    "y": 0,
+    "width": 1533,
+    "height": 558
+  },
+  "prompt": "",
+  "created": "2026-11-13T21:56:49.039Z"
+}

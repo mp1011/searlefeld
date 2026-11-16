@@ -2,37 +2,16 @@
   "characters": [
     {
       "layerOrder": 0,
-      "drawRegion": {
-        "x": 56,
-        "y": 48,
-        "w": 39,
-        "h": 92
-      },
-      "placeholderRect": {
-        "x": 42,
-        "y": 43,
-        "w": 59,
-        "h": 100
-      },
-      "prompt": "show Roko pushing open the door",
-      "stage": "full",
-      "effectRect": {
-        "x": 42,
-        "y": 43,
-        "w": 59,
-        "h": 105
-      }
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "00_character_roko_overlay.png",
+      "image": "extracted"
     },
     {
       "layerOrder": 0,
-      "drawRegion": {
-        "x": 146,
-        "y": 157,
-        "w": 79,
-        "h": 100
-      },
-      "prompt": "sitting on the couch, we should see the back of her shoulders, her head turned toward the door",
-      "stage": "positional"
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "00_character_max_onepass.png"
     }
   ]
 }

@@ -61,7 +61,7 @@ it('uses the agent-selected crop as the panel image when a reference is submitte
   expect(prompts[0]).toContain(reference);
   expect(jobs.get('000_test').crop?.box).toEqual({ left: 100, top: 0, width: 100, height: 100 });
   const { data, info } = await sharp(join(dir, '00_background_and_character.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  expect({ width: info.width, height: info.height }).toEqual({ width: 800, height: 800 });
+  expect({ width: info.width, height: info.height }).toEqual({ width: 2400, height: 2400 });
   expect([...data.subarray(0, 3)]).toEqual([0, 0, 255]);
 });
 

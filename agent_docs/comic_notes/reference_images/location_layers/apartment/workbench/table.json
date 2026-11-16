@@ -1,0 +1,13 @@
+{
+  "source": "apartment/workbench.png",
+  "name": "table",
+  "order": 1,
+  "region": {
+    "x": 584,
+    "y": 528,
+    "width": 622,
+    "height": 369
+  },
+  "prompt": "extract table and centerpiece",
+  "created": "2026-11-13T13:45:16.486Z"
+}

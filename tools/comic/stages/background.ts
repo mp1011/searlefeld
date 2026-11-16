@@ -6,8 +6,8 @@ import { stylePrompt } from './style';
 export const BACKGROUND_STAGE = 4;
 
 /** Total comic area in pixels; panel width/height percentages are applied to this. */
-export const COMIC_WIDTH = 800;
-export const COMIC_HEIGHT = 800;
+export const COMIC_WIDTH = 2400;
+export const COMIC_HEIGHT = 2400;
 /** Pixels of empty space between adjacent panels (and twice the outer border) in the stitched comic. */
 export const GUTTER = 8;
 

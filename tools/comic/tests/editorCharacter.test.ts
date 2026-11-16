@@ -19,7 +19,7 @@ it.each([true, false])('publishes and approves a UI scene (cast=%s) preserving d
   panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, characters: cast ? [{ character: 'Guest', action: 'standing', mood: 'happy', dialogue: '' }] : [] }];
   const text = JSON.stringify(panels); writeFileSync(join(dir, 'panels.json'), text);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '3': [0], '4': [0], '6': [0] } }));
-  const bg = await sharp({ create: { width: 800, height: 800, channels: 3, background: 'red' } }).png().toBuffer();
+  const bg = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'red' } }).png().toBuffer();
   writeFileSync(join(dir, '00_background.png'), bg); writeFileSync(join(dir, 'comic_full.png'), 'keep');
   let calls = 0;
   const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, prompt) => {
@@ -46,7 +46,7 @@ it('fails safely, retries, and does not duplicate a running job', async () => {
   panels.panels = [{ ...panels.panels[0], width: 100, height: 100, row: 0, column: 0, characters: [{ character: 'Guest', action: '', mood: '', dialogue: '' }] }];
   const text = JSON.stringify(panels); writeFileSync(join(dir, 'panels.json'), text);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [4], accepted: { '4': [0] } }));
-  const bg = await sharp({ create: { width: 800, height: 800, channels: 3, background: 'red' } }).png().toBuffer();
+  const bg = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'red' } }).png().toBuffer();
   writeFileSync(join(dir, '00_background.png'), bg);
   writeFileSync(join(dir, '00_background_and_character.png'), bg);
   let calls = 0, release!: () => void;
@@ -73,4 +73,22 @@ it('fails safely, retries, and does not duplicate a running job', async () => {
   expect(routeActions(jobs, 'POST', '/comics/000_test/approve', form).status).toBe(422);
   await expect(validateCharacterPrerequisites(dir, readStatus(dir))).rejects.toThrow('panel 1');
   expect(readFileSync(join(dir, '00_background_and_character.png'), 'utf8')).toBe('changed');
+});
+
+it('lets a failed character job be dismissed so the panel is editable again', () => {
+  const root = mkdtempSync(join(tmpdir(), 'editor-dismiss-')); roots.push(root);
+  const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
+  const panels = panelsTemplate('scene.md');
+  writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '3': [0], '4': [0] } }));
+  writeFileSync(join(dir, 'editor-job.json'), JSON.stringify({ id: '000_test', comic: '000_test', kind: 'character', panel: 1, source: panels.source, state: 'failed', extract: { character: 0 }, error: 'This character is not in the Render phase.' }));
+  const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async () => ({ exitCode: 1, output: '' }) });
+  const stuck = routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=5');
+  expect(stuck.status).toBe(303);
+  const page = String(routeActions(jobs, 'GET', stuck.location!).body);
+  expect(page).toContain('action="/jobs/000_test/dismiss"');
+  expect(routeActions(jobs, 'POST', '/jobs/000_test/dismiss').status).toBe(303);
+  const after = routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=5');
+  expect(after.status).toBe(200);
+  expect(String(after.body)).not.toContain('not in the Render phase');
 });

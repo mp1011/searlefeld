@@ -7,8 +7,9 @@ import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type 
 import { validScene } from '../uiCharacter';
 import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
 import type { Codex, CodexResult } from '../codex';
-import { renderPositional } from './characterPositional';
-import { renderFull } from './characterFull';
+import { renderOnepass } from './characterOnepass';
+import { extractCharacter as extractCharacterImage } from './extractCharacter';
+import { tweakCharacterImage } from './characterTweak';
 import { withGenerationRules } from '../generationRules';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { loadPanels } from '../panels';
@@ -74,10 +75,12 @@ export interface Job {
   previousCrop?: CropHint;
   /** Optional extra user instruction appended to every agent prompt of this job. */
   instructions?: string;
-  /** Character-stage Positional Render of one character (zero-based); publishes directly, no review. */
-  positional?: { character: number; tweak?: string };
-  /** Character-stage Full Render of one character (zero-based); publishes directly, no review. */
-  full?: { character: number; tweak?: string };
+  /** Character-stage one-pass render of one character (zero-based); publishes directly, no review. */
+  onepass?: { character: number; tweak?: string };
+  /** Character-stage extraction of one character (zero-based) from its one-pass image; publishes directly, no review. */
+  extract?: { character: number };
+  /** Character-stage tweak of the current Render image (one-pass or extracted) of one character (zero-based); publishes directly, no review. */
+  tweakImage?: { character: number; tweak: string };
   /** A tweak of the held candidate is running. */
   tweaking?: boolean;
   /** Number of successful tweaks applied to the held candidate. */
@@ -178,11 +181,16 @@ export class EditorJobs {
     const job: Job = { id: comic, comic, kind, panel, source: panels.source, state: 'running', ...(referenceCrop ? { referenceCrop } : {}), ...(referenceCrop && previous?.crop?.reference === referenceCrop ? { previousCrop: boxToHint(previous.crop.box, previous.crop.source) } : {}), ...(suggest ? { suggest } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 2000) } : {}) };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
-  /** Starts a Positional Render job for one character of a panel (character stage). */
-  positional(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'positional', tweak); }
-  /** Starts a Full Render job for one character of a panel (character stage). */
-  full(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'full', tweak); }
-  private characterJob(comic: string, panel: number, character: number, mode: 'positional' | 'full', tweak = ''): Job {
+  /** Starts a one-pass Render job for one character of a panel (character stage). */
+  onepass(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'onepass', tweak); }
+  /** Starts a job that lifts one character out of its one-pass image into a transparent image and builds the overlay. */
+  extractCharacter(comic: string, panel: number, character: number): Job { return this.characterJob(comic, panel, character, 'extract'); }
+  /** Starts a job that revises the character's current Render image with a prompt. */
+  tweakCharacter(comic: string, panel: number, character: number, tweak: string): Job {
+    if (!tweak.trim()) throw new PanelError('Enter a tweak prompt.', 400);
+    return this.characterJob(comic, panel, character, 'tweakImage', tweak);
+  }
+  private characterJob(comic: string, panel: number, character: number, mode: 'onepass' | 'extract' | 'tweakImage', tweak = ''): Job {
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json')) throw new PanelError('Comic not found.', 404);
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
@@ -293,6 +301,15 @@ export class EditorJobs {
     if (job.state !== 'failed') return { ...job };
     if (this.busy) throw new Error('Editor busy: wait for the current generation job.');
     this.launch(job);
+    return { ...job };
+  }
+  /** Gives up on a failed panel job so the editor is usable again; artifacts and approvals stay untouched. */
+  dismiss(id: string): Job {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error('Job not found');
+    if (job.state !== 'failed' || job.kind === 'panels') return { ...job };
+    job.state = 'succeeded'; job.resolution = 'rejected'; delete job.error;
+    this.save(job);
     return { ...job };
   }
   /** Folder holding the candidate for a reviewable job. */
@@ -503,8 +520,9 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       try { this.save(job); } catch { /* Progress display is best effort. */ }
       return this.exec(job, cwd, prompt, base);
     } };
-    if (job.full) { await renderFull(this.root, job.comic, job.panel!, job.full.character, recording, job.full.tweak); job.state = 'succeeded'; return; }
-    if (job.positional) { await renderPositional(this.root, job.comic, job.panel!, job.positional.character, recording, job.positional.tweak); job.state = 'succeeded'; return; }
+    if (job.extract) { await extractCharacterImage(this.root, job.comic, job.panel!, job.extract.character, recording); job.state = 'succeeded'; return; }
+    if (job.tweakImage) { await tweakCharacterImage(this.root, job.comic, job.panel!, job.tweakImage.character, recording, job.tweakImage.tweak); job.state = 'succeeded'; return; }
+    if (job.onepass) { await renderOnepass(this.root, job.comic, job.panel!, job.onepass.character, recording, job.onepass.tweak); job.state = 'succeeded'; return; }
     const ruled = withGenerationRules(recording, message => { job.warning = message; });
     if (job.referenceCrop) {
       const reference = confined(join(this.root, 'agent_docs/comic_notes/reference_images'), job.referenceCrop);

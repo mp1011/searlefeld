@@ -1,3 +1,8 @@
+---
+status: Done
+subtask_of: plans/image_generator/image_generator_phase_3/ui_update/plan.md
+---
+
 # GOAL
 The character full render phase is no longer generating properly. It appears to mostly just be pasting the placeholder image onto the background, rather than redrawing the character properly with shadows and environmental deformations.
 

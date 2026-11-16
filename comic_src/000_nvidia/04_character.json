@@ -1,0 +1,25 @@
+{
+  "characters": [
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "04_character_roko_onepass.png",
+      "approvedAt": 1794660533682
+    },
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "04_character_chinese-room_onepass.png",
+      "approvedAt": 1794661354394
+    },
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "04_character_max_onepass.png",
+      "approvedAt": 1794661179600
+    }
+  ]
+}

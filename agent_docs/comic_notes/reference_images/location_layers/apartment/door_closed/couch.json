@@ -1,0 +1,13 @@
+{
+  "source": "apartment/door_closed.png",
+  "name": "couch",
+  "order": 3,
+  "region": {
+    "x": 22,
+    "y": 696,
+    "width": 1420,
+    "height": 328
+  },
+  "prompt": "couch and side table",
+  "created": "2026-11-14T19:54:11.794Z"
+}

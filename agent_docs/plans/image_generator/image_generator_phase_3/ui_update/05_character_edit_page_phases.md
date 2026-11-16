@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/image_generator/image_generator_phase_3/ui_update/plan.md
 ---
 

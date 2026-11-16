@@ -11,7 +11,7 @@ const panel = (): Panel => ({
 describe('sketchPrompt', () => {
   it('describes the whole panel: size, background, characters and speech', () => {
     const p = sketchPrompt(panel(), '/s.png', (s) => `/sheets/${s}`);
-    expect(p).toContain('400x200');
+    expect(p).toContain('1200x600');
     expect(p).toContain('a messy loft');
     expect(p).toContain('Roko');
     expect(p).toContain('sits on the sofa');

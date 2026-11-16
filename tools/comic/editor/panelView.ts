@@ -9,7 +9,7 @@ import { COMIC_SRC_DIR } from '../scaffold';
 import { cropEditorHtml, readBackgroundRecord } from './backgroundCrop';
 import { layersPageHtml } from './backgroundLayers';
 import { canEditSpeechPositions, speechPositionEditor } from './speechPositions';
-import { characterStageView } from './characterStageView';
+import { characterStageView, characterShownImage } from './characterStageView';
 import { backgroundMainView } from './backgroundMain';
 import { characterMainView, findCharacterIndex } from './characterMain';
 import { comparisonView, fullComparisonView } from './comparison';
@@ -54,6 +54,7 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const editingCharacter = selected.stage === 5 && !job && comic.root && editedIndex >= 0;
     const sceneImage = comic.stageImages?.[5]?.[selected.panel - 1];
     const sceneSize = comic.characterSizes?.[selected.panel - 1];
+    const characterState = { root: comic.root ?? '', comicDir: join(comic.root ?? '', COMIC_SRC_DIR, comic.name), base, comicName: comic.name, panelNumber: selected.panel, characters: panel.characters, image: comic.stageImages?.[4]?.[selected.panel - 1], only: editedIndex, phase: query.has('phase') ? Number(query.get('phase')) : undefined };
     const canEditPositions = !!sceneSize && canEditSpeechPositions(panel, !!sceneImage);
     const speech = `<form method="post" action="${base}/approve" class="approve">${token}${hidden('stage', 6)}<button${image && status.accepted?.['5']?.includes(selected.panel - 1) ? '' : ' disabled'}>Approve Panel ${selected.panel} speech</button>${status.accepted?.['6']?.includes(selected.panel - 1) ? '<span>Speech approved.</span>' : ''}</form><p>Dialogue comes from the saved panel form. <a href="${url(selected.panel, 3)}">Edit dialogue</a></p>${canEditPositions ? `<a role="button" href="${base}?panel=${selected.panel}&amp;stage=6&amp;positions=1">Edit Speech Positions</a>` : ''}${sceneImage && panel.style !== 'sketch' && dialogueLines(panel).length ? `<form method="post" action="${base}/suggest-positions" class="suggest">${token}<button>Suggest positions</button> <small>Asks the AI for a starting layout; replaces the current bubble positions.</small></form>` : ''}${menu('speech')}`;
     // Artwork first so the whole image is on screen without scrolling; controls follow.
@@ -66,8 +67,11 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
       : selected.stage === 4 ? backgroundMain.art
       : selected.stage === 5 && !editingCharacter ? characterMain.art
       : selected.stage === 5 && comic.root
-      ? characterStageView({ root: comic.root, comicDir: join(comic.root, COMIC_SRC_DIR, comic.name), base, comicName: comic.name, panelNumber: selected.panel, characters: panel.characters, image: comic.stageImages?.[4]?.[selected.panel - 1], only: editedIndex, phase: query.has('phase') ? Number(query.get('phase')) : undefined, adjust: query.get('adjust') === '1', effect: query.get('effect') === '1' })
+      ? characterStageView({ ...characterState, root: comic.root })
       : image ? `<img src="${escape(image)}" alt="Current stage artwork" data-zoom>` : '<p class="placeholder">No artwork for this phase yet.</p>';
+    // The comparison's left side is whatever this page displays: the per-character phase image, the live layers preview, else the stage artwork.
+    const shownImage = editingCharacter ? characterShownImage(characterState)
+      : editingLayers ? `${base}/layers-preview?panel=${selected.panel}` : image;
     const stageView = `<div class="stage-view"><div class="stage-art">${art}</div><div class="stage-controls">${selected.stage === 4 ? backgroundMain.controls : selected.stage === 5 ? (editingCharacter ? `<a role="button" href="${base}?panel=${selected.panel}&amp;stage=5">Back to Character</a>` : characterMain.controls) : speech}</div></div>`;
     const siblings = panels.panels.flatMap((_, i) => i + 1 === selected.panel ? [] : [{ id: `panel:${i + 1}`, label: `Panel ${i + 1} · ${phases[selected.stage - 3]}`, url: comic.stageImages?.[selected.stage]?.[i], message: `No artwork for panel ${i + 1} in this phase yet.` }]);
     const previous = comic.previousImages?.[selected.stage]?.[selected.panel - 1];
@@ -75,8 +79,8 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const chosen = comic.chosenReferences?.[selected.stage]?.[selected.panel - 1];
     const chosenUrl = comic.references?.find(r => r.id === chosen)?.url;
     const chosenOption = chosen ? [{ id: 'chosen-reference', label: `Chosen reference · ${chosen}`, url: chosenUrl, message: `Chosen reference not found in the reference library: ${chosen}` }] : [];
-    const compareOptions = [...(comic.comparisons?.[selected.panel - 1] || [{ id: 'background', label: 'Panel background' }]), ...chosenOption, ...previousOption, ...(selected.stage >= 4 ? siblings : [])];
-    content = `<div class="split"><section><h2>Panel ${selected.panel} · ${phases[selected.stage - 3]}</h2>${job ? job.html : selected.stage === 3 ? description + form : stageView}</section>${comparisonView(compareOptions, base, selected.panel, selected.stage, query)}</div>${query.get('full') === '1' ? fullComparisonView(compareOptions, base, selected.panel, selected.stage, query, image) : ''}`;
+    const compareOptions = [...(comic.comparisons?.[selected.panel - 1] || [{ id: 'background', label: 'Panel background' }]), ...chosenOption, ...previousOption, ...(selected.stage >= 4 ? siblings : []), ...(comic.library || [])];
+    content = `<div class="split"><section><h2>Panel ${selected.panel} · ${phases[selected.stage - 3]}</h2>${job ? job.html : selected.stage === 3 ? description + form : stageView}</section>${comparisonView(compareOptions, base, selected.panel, selected.stage, query)}</div>${query.get('full') === '1' ? fullComparisonView(compareOptions, base, selected.panel, selected.stage, query, shownImage) : ''}`;
   }
   return `<div class="editor">${sidebar}<div>${bar}${content}<p class="hint">Refresh or reopen to load changes saved on disk.</p></div></div>`;
 }

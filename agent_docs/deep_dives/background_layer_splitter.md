@@ -63,7 +63,8 @@ Do not hand-edit these files. Use the splitter page (or `updateLayer` / `deleteL
 
 1. The user picks a source (dropdown of every image under `location/`), drags a rectangle (or types it in source pixels), and enters a name, an order (>= 1) and a prompt. `parseSplitRequest` in `layerSplitterView.ts` validates the form.
 2. `POST /layer-splitter` starts a job (`LayerJobs` in `layerJobs.ts`; in memory, one running at a time). A progress page with live agent output and Terminate follows the same pattern as other editor jobs.
-3. `extractLayer` (`layerExtract.ts`) asks the image generator (Codex) to write a same-size transparent PNG into a scratch file under `tmp/layer-splitter/` (gitignored). The prompt passes the user's text as a JSON string so it is treated as data, not instructions.
+3. **Blank prompt:** if the prompt is empty/whitespace, `extractLayer` skips the agent and checks entirely and saves the source's pixels inside the rectangle (transparent elsewhere, same size) as the layer.
+   Otherwise `extractLayer` (`layerExtract.ts`) asks the image generator (Codex) to write a same-size transparent PNG into a scratch file under `tmp/layer-splitter/` (gitignored). The prompt passes the user's text as a JSON string so it is treated as data, not instructions.
 4. `checkLayer` (`layerChecks.ts`) validates the result mechanically:
 
    | Check | Passes when |

@@ -1,0 +1,18 @@
+{
+  "characters": [
+    {
+      "layerOrder": 2,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "02_character_roko_onepass.png",
+      "approvedAt": 1794622666832
+    },
+    {
+      "layerOrder": 2,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "02_character_max_onepass.png",
+      "approvedAt": 1794627002117
+    }
+  ]
+}

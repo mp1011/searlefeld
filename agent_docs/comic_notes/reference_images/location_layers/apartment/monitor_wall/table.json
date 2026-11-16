@@ -1,0 +1,13 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "name": "table",
+  "order": 1,
+  "region": {
+    "x": 788,
+    "y": 476,
+    "width": 429,
+    "height": 270
+  },
+  "prompt": "extract table and its centerpiece",
+  "created": "2026-11-13T13:51:45.635Z"
+}

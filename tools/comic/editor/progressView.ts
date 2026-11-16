@@ -84,7 +84,7 @@ export function jobPanelSection(job: Job): string {
   const id = encodeURIComponent(job.id);
   const status = job.state === 'running'
     ? spinnerBlock(job, 'Generation is running.')
-    : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind}</button></form>`;
+    : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind}</button></form><form method="post" action="/jobs/${id}/dismiss"><button>Dismiss</button></form>`;
   return `${STYLE}${status}${modeLine(job)}${promptsView(job)}`;
 }
 

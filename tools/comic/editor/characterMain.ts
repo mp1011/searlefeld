@@ -20,9 +20,8 @@ export const characterSlug = (name: string): string => name.toLowerCase().replac
 export const findCharacterIndex = (characters: { character: string }[], slug: string): number => characters.findIndex(c => characterSlug(c.character) === slug);
 
 /** The phases of one character's image, in order; each maps to a stored render stage. */
-export const CHARACTER_PHASES: { label: string; stage: 'pre-render' | 'positional' | 'full' | 'approved' }[] = [
-  { label: 'Pre-Render', stage: 'pre-render' }, { label: 'Positional', stage: 'positional' },
-  { label: 'Full Render', stage: 'full' }, { label: 'Accepted', stage: 'approved' },
+export const CHARACTER_PHASES: { label: string; stage: 'render' | 'approved' }[] = [
+  { label: 'Render', stage: 'render' }, { label: 'Accepted', stage: 'approved' },
 ];
 
 /** 1-based phase a character has reached. */
@@ -42,11 +41,11 @@ export function characterPhaseNav(stage: string, href: string, selected: number)
     : `<a role="button" href="${href}&amp;phase=${i + 1}"${i + 1 === selected ? ' aria-current="page"' : ''}>${i + 1}. ${p.label}</a>`).join('')}</nav>`;
 }
 
-/** Stage 5 main page: only the latest generated image, an Edit link per character, Composite and Approve. */
+/** Stage 5 main page: current panel image, an Edit link per character, Accept and Approve. */
 export function characterMainView(s: CharacterMainState): { art: string; controls: string } {
   const art = s.image ? `<img src="${escape(s.image)}" alt="Current stage artwork" data-zoom>` : '<p class="placeholder">No artwork for this phase yet.</p>';
   const edits = s.characters.map(c => `<a role="button" href="${s.base}?panel=${s.panel}&amp;stage=5&amp;character=${encodeURIComponent(characterSlug(c.character))}">Edit ${escape(c.character)}</a>`).join('');
-  const composite = `<form method="post" action="${s.base}/character">${s.token}<button>Composite Character Images</button></form>`;
+  const composite = `<form method="post" action="${s.base}/character-panel-image-accept">${s.token}<button>Accept Character Image</button></form>`;
   const approve = `<form method="post" action="${s.base}/approve" class="approve">${s.token}${s.hiddenStage}<button${s.image && s.backgroundApproved ? '' : ' disabled'}>Approve Panel Character</button>${s.approved ? '<span>Character scene approved.</span>' : ''}</form>`;
   return { art, controls: `<div class="character-actions">${edits}${composite}${approve}</div>` };
 }

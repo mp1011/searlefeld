@@ -1,0 +1,13 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "region": {
+    "x": 374,
+    "y": 235,
+    "width": 1160,
+    "height": 383
+  },
+  "blur": {
+    "_base": 0,
+    "table": 0
+  }
+}

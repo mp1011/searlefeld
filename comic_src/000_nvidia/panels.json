@@ -22,7 +22,7 @@
         },
         {
           "character": "max",
-          "action": "Relaxes seated on the couch. Positioned on lower right of frame, looking toward Roko. We are seeing her from the back, but her body is turned slightly. \r\n\r\nFrom this angle, we will only be able to see Max's shoulders and head, because we're looking through the back of the couch. We won't be able to see her head from this angle. Look at the three quarter character reference image",
+          "action": "Relaxes seated on the couch. Positioned on lower right of frame, looking toward Roko. We are seeing her from the back, but her body is turned slightly. \r\n\r\nFrom this angle, we will only be able to see Max's shoulders and head, because we're looking through the back of the couch. We won't be able to see her face from this angle. Look at the three quarter character reference image",
           "mood": "Casually concerned",
           "dialogue": "What's wrong Roko?"
         }
@@ -31,35 +31,35 @@
         {
           "speaker": "roko",
           "box": {
-            "x": 168,
-            "y": 27,
-            "width": 130,
-            "height": 28
+            "x": 321,
+            "y": 50,
+            "width": 309,
+            "height": 72
           },
           "tail": {
-            "x": 168,
-            "y": 55
+            "x": 332,
+            "y": 122
           },
           "mouth": {
-            "x": 109,
-            "y": 49
+            "x": 311,
+            "y": 210
           }
         },
         {
           "speaker": "max",
           "box": {
-            "x": 102,
-            "y": 178,
-            "width": 126,
-            "height": 28
+            "x": 627,
+            "y": 266,
+            "width": 303,
+            "height": 72
           },
           "tail": {
-            "x": 102,
-            "y": 202
+            "x": 737,
+            "y": 338
           },
           "mouth": {
-            "x": 48,
-            "y": 203
+            "x": 587,
+            "y": 482
           }
         }
       ]
@@ -93,18 +93,18 @@
         {
           "speaker": "roko",
           "box": {
-            "x": 221,
-            "y": 5,
-            "width": 230,
-            "height": 43
+            "x": 333,
+            "y": 287,
+            "width": 428,
+            "height": 160
           },
           "tail": {
-            "x": 221,
-            "y": 33
+            "x": 702,
+            "y": 287
           },
           "mouth": {
-            "x": 174,
-            "y": 51
+            "x": 851,
+            "y": 157
           }
         }
       ]
@@ -138,35 +138,35 @@
         {
           "speaker": "roko",
           "box": {
-            "x": 4,
-            "y": 4,
-            "width": 387,
-            "height": 43
+            "x": 305,
+            "y": 25,
+            "width": 612,
+            "height": 167
           },
           "tail": {
-            "x": 193,
-            "y": 47
+            "x": 905,
+            "y": 192
           },
           "mouth": {
-            "x": 273,
-            "y": 79
+            "x": 960,
+            "y": 370
           }
         },
         {
           "speaker": "roko",
           "box": {
-            "x": 23,
-            "y": 115,
-            "width": 162,
-            "height": 29
+            "x": 446,
+            "y": 613,
+            "width": 305,
+            "height": 105
           },
           "tail": {
-            "x": 185,
-            "y": 115
+            "x": 751,
+            "y": 613
           },
           "mouth": {
-            "x": 268,
-            "y": 68
+            "x": 1127,
+            "y": 241
           }
         }
       ]
@@ -206,52 +206,52 @@
         {
           "speaker": "max",
           "box": {
-            "x": 134,
-            "y": 3,
-            "width": 179,
-            "height": 42
+            "x": 30,
+            "y": 30,
+            "width": 409,
+            "height": 119
           },
           "tail": {
-            "x": 176,
-            "y": 45
+            "x": 133,
+            "y": 149
           },
           "mouth": {
-            "x": 201,
-            "y": 78
+            "x": 234,
+            "y": 365
           }
         },
         {
           "speaker": "max",
           "box": {
-            "x": 121,
-            "y": 104,
-            "width": 191,
-            "height": 43
+            "x": 214,
+            "y": 474,
+            "width": 371,
+            "height": 112
           },
           "tail": {
-            "x": 264,
-            "y": 104
+            "x": 355,
+            "y": 474
           },
           "mouth": {
-            "x": 202,
-            "y": 76
+            "x": 269,
+            "y": 390
           }
         },
         {
           "speaker": "chinese_room",
           "box": {
-            "x": 29,
-            "y": 210,
-            "width": 237,
-            "height": 39
+            "x": 449,
+            "y": 628,
+            "width": 420,
+            "height": 115
           },
           "tail": {
-            "x": 266,
-            "y": 210
+            "x": 869,
+            "y": 679
           },
           "mouth": {
-            "x": 319,
-            "y": 198
+            "x": 956,
+            "y": 638
           }
         }
       ]
@@ -289,18 +289,18 @@
         {
           "speaker": "roko",
           "box": {
-            "x": 48,
-            "y": 34,
-            "width": 331,
-            "height": 24
+            "x": 394,
+            "y": 113,
+            "width": 747,
+            "height": 167
           },
           "tail": {
-            "x": 320,
-            "y": 58
+            "x": 903,
+            "y": 280
           },
           "mouth": {
-            "x": 338,
-            "y": 113
+            "x": 1051,
+            "y": 440
           }
         }
       ]

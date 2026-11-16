@@ -12,15 +12,15 @@ import { page, catalog, comicView } from './views';
 import type { JobOverride } from './panelView';
 import { revision } from './panelEditor';
 import { referenceCompareView, listReferences, referenceUrl } from './referenceCompare';
+import { REPOSITION_SCRIPT } from './characterReposition';
 import { SPEECH_POSITION_SCRIPT, speechPreviewSvg, characterImageSize } from './speechPositions';
 import { REGION_SCRIPT } from './regionView';
 import { LAYERS_SCRIPT } from './backgroundLayers';
-import { PLACEHOLDER_SCRIPT } from './characterPlaceholder';
 import { readBackgroundRecord, type BackgroundRecord } from './backgroundCrop';
 import { layerSplitterView, LAYER_SPLITTER_SCRIPT } from './layerSplitterView';
 import { SPINNER_SCRIPT } from './progressView';
 import { stageReference, REFERENCE_ROOT } from './referenceChoice';
-import { comparisonOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
+import { comparisonOptions, libraryOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
 
 export interface Comic {
   name: string;
@@ -37,6 +37,8 @@ export interface Comic {
   stageImages?: Record<number, (string | undefined)[]>;
   previousImages?: Record<number, (string | undefined)[]>;
   comparisons?: Comparison[][];
+  /** All reference images and comic pngs, offered as a grouped menu in every panel's comparison. */
+  library?: Comparison[];
   /** Box and request of the last region edit job (kept after Reject), to preselect the rectangle. */
   lastRegion?: { panel: number; kind: string; x: number; y: number; width: number; height: number; request: string };
   /** Reference library ids with preview URLs, for the stage-4-6 picker. */
@@ -94,6 +96,7 @@ function readComic(root: string, name: string): Comic {
     comic.references = listReferences(root).map(id => ({ id, url: referenceUrl(id, statSync(join(root, REFERENCE_ROOT, id)).mtimeMs) }));
     comic.chosenReferences = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((panel, i) => stage === 4 ? panel.background.reference?.trim() || undefined : stageReference(dir, stage, i + 1))]));
     comic.comparisons = comic.panels.panels.map((panel, i) => comparisonOptions(root, panel, comic.stageImages?.[4]?.[i]));
+    comic.library = libraryOptions(root, name);
     try {
       const jobPath = confined(dir, 'editor-job.json');
       const job = jobPath && JSON.parse(readFileSync(jobPath, 'utf8'));
@@ -130,7 +133,6 @@ export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
     if (parts.some(part => /[\\/:\0]/.test(part) || part === '.' || part === '..')) return html(404, 'Not found', 'Path not found.');
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'region.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: REGION_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'layers.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: LAYERS_SCRIPT };
-    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'character-placeholder.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: PLACEHOLDER_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'speech-positions.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPEECH_POSITION_SCRIPT };
     if (parts.length === 3 && parts[0] === 'comics' && parts[2] === 'speech-preview') {
       const q = new URL(rawPath, 'http://local').searchParams;
@@ -139,6 +141,7 @@ export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'layer-splitter.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: LAYER_SPLITTER_SCRIPT };
     if (parts.length === 1 && parts[0] === 'layer-splitter') return html(200, 'Background Layer Splitter', layerSplitterView(repoRoot, '', new URL(rawPath, 'http://local').searchParams.get('source') ?? ''));
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'spinner.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPINNER_SCRIPT };
+    if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'reposition.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: REPOSITION_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'comparison.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: COMPARISON_SCRIPT };
     if (parts[0] === 'assets') {
       const root = parts[1] === 'comics' ? join(repoRoot, COMIC_SRC_DIR)

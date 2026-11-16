@@ -73,7 +73,7 @@ it('walks the rendered editor actions from Panel Review through automatic assemb
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 3, completed: [1, 2] }));
   jobs.codex.runNonInteractive = async (_, prompt) => {
     const destination = /Store the result as a PNG in (.+)\.$/.exec(prompt)![1];
-    await sharp({ create: { width: 400, height: 800, channels: 3, background: 'green' } }).png().toFile(destination);
+    await sharp({ create: { width: COMIC_WIDTH / 2, height: COMIC_HEIGHT, channels: 3, background: 'green' } }).png().toFile(destination);
     return { exitCode: 0, output: '' };
   };
   for (const stage of [3, 4, 5, 6]) for (const panel of [1, 2]) {
@@ -82,7 +82,7 @@ it('walks the rendered editor actions from Panel Review through automatic assemb
     const form = new URLSearchParams({ panel: String(panel), stage: String(stage), revision: revision(text) }).toString();
     if (stage === 4) { // The Background stage is manual: it offers no generate action, so the crop's PNG is written directly.
       expect(String(page.body)).not.toContain('/comics/000_test/background');
-      await sharp({ create: { width: 400, height: 800, channels: 3, background: 'green' } }).png().toFile(join(dir, `0${panel - 1}_background.png`));
+      await sharp({ create: { width: COMIC_WIDTH / 2, height: COMIC_HEIGHT, channels: 3, background: 'green' } }).png().toFile(join(dir, `0${panel - 1}_background.png`));
     }
     if (stage > 4) {
       const action = stage === 5 ? 'character' : 'speech';

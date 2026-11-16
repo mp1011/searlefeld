@@ -1,0 +1,25 @@
+{
+  "characters": [
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "00_character_ailan_onepass.png",
+      "approvedAt": 1794687399467
+    },
+    {
+      "layerOrder": 1,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "00_character_max_onepass.png",
+      "approvedAt": 1794688240892
+    },
+    {
+      "layerOrder": 2,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "00_character_roko_onepass.png",
+      "approvedAt": 1794710573932
+    }
+  ]
+}

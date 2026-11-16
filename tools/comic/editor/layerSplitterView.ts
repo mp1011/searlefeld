@@ -58,7 +58,7 @@ export function layerSplitterView(root: string, notice = '', selected = '', runn
     + `<label>Source image<select name="source" form="splitter-form" data-splitter-source>${ids.map(id => `<option value="${escape(id)}" data-url="${escape(url(id))}"${id === current ? ' selected' : ''}>${escape(id)}</option>`).join('')}</select></label>`
     + `<div class="region-stage" style="position:relative;display:inline-block;max-width:100%;touch-action:none"><img data-region-image src="${escape(url(current))}" alt="Source image" style="display:block;max-width:100%;cursor:crosshair">${layerOutlines(layers)}<div data-region-rect hidden style="position:absolute;box-sizing:border-box;border:3px solid #ffeb00;outline:1px solid #000;pointer-events:none"></div></div>`
     + `<form id="splitter-form" method="post" action="/layer-splitter"><div class="numbers">${num('x')}${num('y')}${num('width')}${num('height')}</div>`
-    + `<label>Prompt<textarea name="prompt" rows="3" placeholder="Describe what to extract"></textarea></label>`
+    + `<label>Prompt<textarea name="prompt" rows="3" placeholder="Describe what to extract (leave blank to use the rectangle as-is)"></textarea></label>`
     + `<label>Layer name<input name="name" required></label><label>Layer order (0 is the background itself)<input name="order" type="number" min="1" step="1" required></label>`
     + `<button>Extract</button></form></div>${layerListView(current, layers)}`;
 }

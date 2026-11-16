@@ -101,7 +101,7 @@ it('saves valid blur amounts in background.json and re-renders', async () => {
   const { dir, jobs } = await fixture(true);
   expect((await post(jobs, { 'blur:lamp': '4', 'blur:chair': '0' }))?.status).toBe(303);
   expect(JSON.parse(readFileSync(join(dir, '00_background.json'), 'utf8')).blur).toEqual({ lamp: 4, chair: 0 });
-  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 400, height: 200 });
+  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 1200, height: 600 });
   const { root: r2, dir: d2, jobs: j2 } = await fixture(false);
   expect((await post(j2))?.status).toBe(303);
   expect(JSON.parse(readFileSync(join(d2, '00_background.json'), 'utf8')).blur).toEqual({}); void r2;
@@ -135,7 +135,7 @@ it('live preview returns a scaled PNG for unsaved values and writes nothing', as
   const { dir, jobs } = await fixture(true);
   const res = await previewGet(jobs, { 'blur:lamp': '4', 'blur:_base': '2' });
   expect(res?.status).toBe(200); expect(res?.type).toBe('image/png');
-  expect(await sharp(res!.body as Buffer).metadata()).toMatchObject({ width: 400, height: 200 });
+  expect(await sharp(res!.body as Buffer).metadata()).toMatchObject({ width: 640, height: 320 });
   expect(existsSync(join(dir, '00_background.json'))).toBe(false);
   expect(existsSync(join(dir, '00_background.png'))).toBe(false);
   expect((await previewGet(jobs, { 'blur:nope': '1' }))?.status).toBe(400);

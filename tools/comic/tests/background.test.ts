@@ -17,7 +17,7 @@ const panel = (width = 50, height = 50): Panel => ({
 
 describe('background helpers', () => {
   it('derives pixel size from the percentages and names files with two digits', () => {
-    expect(panelPixelSize(panel(50, 25))).toEqual({ width: 400, height: 200 });
+    expect(panelPixelSize(panel(50, 25))).toEqual({ width: 1200, height: 600 });
     expect(backgroundFileName(3)).toBe('03_background.png');
   });
 });
@@ -52,7 +52,7 @@ describe('backgroundStage', () => {
     const codex = forbiddenCodex();
     const next = await run(comicDir, ['y'], codex);
     const meta = await sharp(join(comicDir, '00_background.png')).metadata();
-    expect([meta.width, meta.height]).toEqual([400, 400]);
+    expect([meta.width, meta.height]).toEqual([1200, 1200]);
     expect(codex.runNonInteractive).not.toHaveBeenCalled();
     expect(codex.runInteractive).not.toHaveBeenCalled();
     expect(next.stage).toBe(5);

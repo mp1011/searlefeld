@@ -73,7 +73,7 @@ it('Apply stores the submitted blur map and re-renders; the crop is kept', async
   expect(res?.status).toBe(303); expect(res?.location).toBe('/comics/000_test?panel=1&stage=4');
   const record = JSON.parse(readFileSync(join(dir, '00_background.json'), 'utf8'));
   expect(record.blur).toEqual({ a: 0, b: 6 }); expect(record.region).toEqual({ x: 0, y: 0, width: 100, height: 50 });
-  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 400, height: 200 });
+  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 1200, height: 600 });
 });
 
 it('Apply rejects bad values or a missing crop without writing', async () => {

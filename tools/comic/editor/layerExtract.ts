@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join, parse } from 'node:path';
 import sharp from 'sharp';
@@ -80,6 +80,9 @@ export async function extractLayer(root: string, codex: Codex, request: SplitReq
   const meta = await sharp(sourcePath).metadata();
   const size = { width: meta.width!, height: meta.height! };
   const box: LayerBox = { x: request.x, y: request.y, width: request.width, height: request.height };
+  const record: LayerRecord = { source: request.source, name: request.name, order: request.order, region: box, prompt: request.prompt.trim(), created: new Date().toISOString() };
+  if (!record.prompt) return saveLayer(root, request, record, await literalRegionLayer(sourcePath, box, size));
+  record.prompt = request.prompt;
   const work = join(root, WORK_DIR);
   mkdirSync(work, { recursive: true });
   const temp = join(work, `${randomUUID()}.png`);
@@ -99,15 +102,29 @@ export async function extractLayer(root: string, codex: Codex, request: SplitReq
       }
     }
     if (failed.length) throw new LayerExtractError(`No valid layer after ${MAX_ATTEMPTS} attempts. Failed checks: ${failed.map(check => `${check.name} (${check.detail})`).join('; ')}`, failed);
-    assertNameFree(root, request.source, request.name);
-    const { dir, png, json } = layerPaths(root, request.source, request.name);
-    mkdirSync(dir, { recursive: true });
-    copyFileSync(temp, `${png}.tmp`);
-    renameSync(`${png}.tmp`, png);
-    const record: LayerRecord = { source: request.source, name: request.name, order: request.order, region: box, prompt: request.prompt, created: new Date().toISOString() };
-    writeFileAtomic(json, JSON.stringify(record, null, 2) + '\n');
-    return { png, json };
+    return saveLayer(root, request, record, readFileSync(temp));
   } finally {
     rmSync(temp, { force: true });
   }
+}
+
+/** Same-size transparent PNG holding the source's pixels inside `box` unchanged (no agent involved). */
+async function literalRegionLayer(sourcePath: string, box: LayerBox, size: { width: number; height: number }): Promise<Buffer> {
+  const x = Math.min(box.x, size.width), y = Math.min(box.y, size.height);
+  const width = Math.min(box.width, size.width - x), height = Math.min(box.height, size.height - y);
+  if (width < 1 || height < 1) throw new PanelError('The selected rectangle lies outside the source image.', 400);
+  const piece = await sharp(sourcePath).ensureAlpha().extract({ left: x, top: y, width, height }).png().toBuffer();
+  return sharp({ create: { width: size.width, height: size.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: piece, left: x, top: y, blend: 'over' }]).png().toBuffer();
+}
+
+/** Re-checks the name, then writes the PNG (via a `.tmp` rename) and the JSON. */
+function saveLayer(root: string, request: SplitRequest, record: LayerRecord, image: Buffer): { png: string; json: string } {
+  assertNameFree(root, request.source, request.name);
+  const { dir, png, json } = layerPaths(root, request.source, request.name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${png}.tmp`, image);
+  renameSync(`${png}.tmp`, png);
+  writeFileAtomic(json, JSON.stringify(record, null, 2) + '\n');
+  return { png, json };
 }

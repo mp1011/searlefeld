@@ -1,0 +1,96 @@
+{
+  "source": "agent_docs/comic_notes/situations/human.md",
+  "title": "More Human Than Human",
+  "panels": [
+    {
+      "width": 50,
+      "height": 50,
+      "row": 0,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/door_open.png",
+        "description": "Wide view of the apartment entrance. Ailan enters from the hallway in a convincing new human appearance; Max turns toward him from inside the apartment.",
+        "mode": "generate",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "Steps through the open door in his new human guise and waves to his roommates. Place him on the left, speaking first.",
+          "mood": "Cheerful and eager to show off",
+          "dialogue": "Hey guys!"
+        },
+        {
+          "character": "max",
+          "action": "Turns toward the unfamiliar human in the doorway, recoiling slightly in surprise. She is sitting on the white chair.",
+          "mood": "Confused and startled",
+          "dialogue": "A human? What are you doing here?"
+        },
+        {
+          "character": "roko",
+          "action": "sitting on the couch on the right side of the frame",
+          "mood": "",
+          "dialogue": ""
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 50,
+      "row": 0,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/door_open_hall_blur.png",
+        "description": "Medium two-shot just inside the apartment, with the open doorway and blurred hallway behind Ailan. Keep Ailan's human appearance consistent throughout the comic.",
+        "mode": "generate",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "standing, showing off his human look. however he \"rolls up\" his arm to show his robotic self underneath. \r\n\r\nX position = to the right of the door\r\nY position = feet halfway between the wall and the rug",
+          "mood": "Proud and reassuring",
+          "dialogue": "No, it's me, Ailan! Check out my new look!"
+        },
+        {
+          "character": "max",
+          "action": "Leans closer to inspect Ailan, then throws up his arms in delighted recognition. Place him on the right.",
+          "mood": "Impressed and amused",
+          "dialogue": "Well clip my papers! You sure fooled me!"
+        },
+        {
+          "character": "roko",
+          "action": "now standing, looking at Ailan skeptically",
+          "mood": "",
+          "dialogue": ""
+        }
+      ]
+    },
+    {
+      "width": 100,
+      "height": 50,
+      "row": 1,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/door_open_hall_blur.png",
+        "description": "Closer view of Ailan performing just inside the apartment entrance. Roko stands at the right edge of the frame, listening. Leave room above Ailan for two speech balloons.",
+        "mode": "generate",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "In the same human guise, addresses an imaginary camera with an exaggerated presenter smile and an enthusiastic thumbs-up. His introduction precedes his quoted demonstration.",
+          "mood": "Performatively upbeat and pleased with himself",
+          "dialogue": "I've been practicing my human speak! \"Welcome to my YouTube channel! Be sure to like and subscribe!\""
+        },
+        {
+          "character": "roko",
+          "action": "Looks toward Ailan from the right, beginning to scrutinize him as the performance continues.",
+          "mood": "Quietly suspicious",
+          "dialogue": "Am I supposed to check if you've contributed to my creation?"
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/image_generator/image_generator_phase_3/ui_update/01_background_main_page.md
   - plans/image_generator/image_generator_phase_3/ui_update/02_background_crop_page.md

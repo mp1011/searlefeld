@@ -47,15 +47,15 @@ async function setup(skip?: number) {
 }
 
 describe('stitchComic', () => {
-  it('writes an 800x800 image with each panel colour in its slot, resizing wrong-sized panels', async () => {
+  it('writes a 2400x2400 image with each panel colour in its slot, resizing wrong-sized panels', async () => {
     const comicDir = await setup();
     const path = await stitchComic(comicDir);
     const { data, info } = await sharp(path).raw().toBuffer({ resolveWithObject: true });
-    expect([info.width, info.height]).toEqual([800, 800]);
+    expect([info.width, info.height]).toEqual([2400, 2400]);
     const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * info.channels).subarray(0, 3)];
-    expect(at(200, 200)).toEqual([255, 0, 0]);
-    expect(at(600, 200)).toEqual([0, 255, 0]);
-    expect(at(400, 600)).toEqual([0, 0, 255]);
+    expect(at(600, 600)).toEqual([255, 0, 0]);
+    expect(at(1800, 600)).toEqual([0, 255, 0]);
+    expect(at(1200, 1800)).toEqual([0, 0, 255]);
   });
 
   it('names the missing panel image and writes no output', async () => {

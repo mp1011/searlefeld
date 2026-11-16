@@ -1,0 +1,13 @@
+{
+  "source": "apartment/door_closed.png",
+  "name": "table",
+  "order": 2,
+  "region": {
+    "x": 378,
+    "y": 497,
+    "width": 452,
+    "height": 269
+  },
+  "prompt": "extract table and centerpiece",
+  "created": "2026-11-14T17:50:58.697Z"
+}

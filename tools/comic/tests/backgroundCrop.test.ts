@@ -74,11 +74,11 @@ it('lists reference images, writes json and a panel-size PNG on a valid crop, an
   const { root, dir, jobs } = await fixture();
   const first = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
   expect(first).toContain('<select'); expect(first).toContain('apartment/door.png'); expect(first.match(/data-region-source>.*?<\/select>/)![0]).not.toContain('outside.png');
-  expect(first).toContain('data-aspect="400:200"');
+  expect(first).toContain('data-aspect="1200:600"');
   const res = await routeCropAction(jobs, 'POST', '/comics/000_test/crop', body({ x: '2', y: '3', width: '16', height: '8' }));
   expect(res?.status).toBe(303);
   expect(JSON.parse(readFileSync(join(dir, '00_background.json'), 'utf8'))).toEqual({ source: 'apartment/door.png', region: { x: 2, y: 3, width: 16, height: 8 }, blur: {} });
-  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 400, height: 200 });
+  expect(await sharp(join(dir, '00_background.png')).metadata()).toMatchObject({ width: 1200, height: 600 });
   const again = String(routeEditor(root, '/comics/000_test?panel=1&stage=4&edit=crop').body);
   expect(again).toContain('<option value="apartment/door.png" data-url');
   expect(again).toMatch(/selected/);

@@ -25,6 +25,16 @@ export function regionEditor(s: RegionEditorState): string {
 /** Pure box maths shared with the browser script (kept as source text because the CSP forbids inline scripts). */
 export const REGION_MATH = `function regionBox(a, b) {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
+}
+function insideBox(p, box) {
+  return box.width > 0 && box.height > 0 && p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height;
+}
+function moveBox(box, dx, dy, bounds) {
+  return {
+    x: Math.round(Math.min(Math.max(box.x + dx, 0), Math.max(bounds.width - box.width, 0))),
+    y: Math.round(Math.min(Math.max(box.y + dy, 0), Math.max(bounds.height - box.height, 0))),
+    width: box.width, height: box.height
+  };
 }`;
 
 /** Drawing behaviour (the CSP forbids inline scripts). Coordinates are converted from displayed to source pixels. */
@@ -68,12 +78,22 @@ export const REGION_SCRIPT = `(function () {
       var px = Math.min(Math.max(e.clientX - b.left, 0), b.width), py = Math.min(Math.max(e.clientY - b.top, 0), b.height);
       return { x: Math.round(px * s.x), y: Math.round(py * s.y) };
     }
-    img.addEventListener('pointerdown', function (e) { e.preventDefault(); start = point(e); img.setPointerCapture(e.pointerId); });
+    var moving = null;
+    function current() { var v = {}; for (var n in f) v[n] = Number(f[n].value); return v; }
+    img.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); var p = point(e), box = current();
+      if (!rect.hidden && insideBox(p, box)) moving = { p: p, box: box }; else start = p;
+      img.setPointerCapture(e.pointerId);
+    });
     img.addEventListener('pointermove', function (e) {
+      if (moving) {
+        var q = point(e), m = moveBox(moving.box, q.x - moving.p.x, q.y - moving.p.y, { width: img.naturalWidth, height: img.naturalHeight });
+        for (var j in m) f[j].value = m[j]; show(); return;
+      }
       if (!start) return; var p = point(e);
       var b = aspect ? lockedRect(start, p, { width: img.naturalWidth, height: img.naturalHeight }, aspect) : regionBox(start, p); for (var k in b) f[k].value = b[k]; show();
     });
-    img.addEventListener('pointerup', function () { start = null; if (typeof schedulePreview === 'function') schedulePreview(); });
+    img.addEventListener('pointerup', function () { start = null; moving = null; if (typeof schedulePreview === 'function') schedulePreview(); });
     for (var n in f) f[n].addEventListener('input', show);
     img.addEventListener('load', show); window.addEventListener('resize', show); show();
   }

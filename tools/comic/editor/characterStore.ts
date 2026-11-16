@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { confined } from './app';
 import { PanelError } from './panelEditor';
@@ -7,31 +7,42 @@ import { listLayers } from './layerStore';
 import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { loadPanels, type Panel } from '../panels';
-import { panelPixelSize } from '../stages/background';
 import { readStatus, writeStatus } from '../status';
 import { revisitPanel } from '../revisit';
-import { placeholderLayerName, positionalImageName } from './characterPositional';
+import { characterSlug } from './characterMain';
 
-export type CharacterRenderStage = 'pre-render' | 'positional' | 'full' | 'approved';
-export interface DrawRegion { x: number; y: number; w: number; h: number }
+export type CharacterRenderStage = 'render' | 'approved';
 /** Per-character inputs of the Character stage, in the same order as `panel.characters`. */
-export interface CharacterEntry { layerOrder: number; drawRegion?: DrawRegion; prompt: string; stage: CharacterRenderStage; /** Bounding box of the extracted positional placeholder, in panel pixels. */ placeholderRect?: DrawRegion; /** Full Render area of effect: the region the agent may change (shadows etc.); always contains `placeholderRect`. */ effectRect?: DrawRegion }
+export type CharacterImageKind = 'onepass' | 'extracted';
+/** Where the extracted image sits over the source: scaled by `scale` about the image's top-left corner, then moved by (`dx`, `dy`) pixels. */
+export interface CharacterTransform { dx: number; dy: number; scale: number }
+export interface CharacterEntry { layerOrder: number; prompt: string; stage: CharacterRenderStage; /** File name of the approved image; present only while `approved`. */ approvedImage?: string; /** Epoch ms of approval; orders approvals so the latest one is the basis for the next render. */ approvedAt?: number; /** Which Render-phase image is current; `extracted` once the character was lifted out and composited. Absent means `onepass`. */ image?: CharacterImageKind; /** Reposition of the extracted image; absent means untransformed. */ transform?: CharacterTransform }
 export interface CharacterRecord { characters: CharacterEntry[] }
 
-const STAGES: CharacterRenderStage[] = ['pre-render', 'positional', 'full', 'approved'];
+const STAGES: CharacterRenderStage[] = ['render', 'approved'];
+/** Records saved before the one-pass render stored `pre-render`, `positional` or `full`; all open in the Render phase. */
+const LEGACY_STAGES: Record<string, CharacterRenderStage> = { 'pre-render': 'render', positional: 'render', full: 'render' };
 export const characterJsonName = (index: number): string => `${String(index).padStart(2, '0')}_character.json`;
-const blank = (): CharacterEntry => ({ layerOrder: 0, prompt: '', stage: 'pre-render' });
+const blank = (): CharacterEntry => ({ layerOrder: 0, prompt: '', stage: 'render' });
 
-/** Layer orders a character may use: 0 (the background itself) plus the orders of the background source's layers. */
+/** Layer orders a character may use: 0 (no layer in front of the character) plus the orders of the background source's layers. */
 export function validLayerOrders(root: string, comicDir: string, panelIndex: number): number[] {
   const record = readBackgroundRecord(comicDir, panelIndex);
   const orders = record ? listLayers(root, record.source).map(l => l.order) : [];
   return [...new Set([0, ...orders])].sort((a, b) => a - b);
 }
 
-const isRegion = (r: unknown): r is DrawRegion => !!r && typeof r === 'object' && ['x', 'y', 'w', 'h'].every(k => Number.isInteger((r as Record<string, unknown>)[k]));
+/** Layer names by order for the background source's layers; layers sharing an order are joined with ", ". */
+export function layerOrderNames(root: string, comicDir: string, panelIndex: number): Map<number, string> {
+  const record = readBackgroundRecord(comicDir, panelIndex);
+  const names = new Map<number, string>();
+  for (const l of record ? listLayers(root, record.source) : []) names.set(l.order, names.has(l.order) ? `${names.get(l.order)}, ${l.name}` : l.name);
+  return names;
+}
 
-/** Saved entries for a panel with `count` characters; missing or unreadable data yields blank pre-render entries. */
+const isTransform = (t: unknown): t is CharacterTransform => !!t && typeof t === 'object' && ['dx', 'dy', 'scale'].every(k => Number.isFinite((t as Record<string, unknown>)[k])) && (t as CharacterTransform).scale > 0;
+
+/** Saved entries for a panel with `count` characters; missing or unreadable data yields blank render entries. */
 export function readCharacterRecord(comicDir: string, panelIndex: number, count: number): CharacterRecord {
   let saved: unknown[] = [];
   try {
@@ -43,31 +54,14 @@ export function readCharacterRecord(comicDir: string, panelIndex: number, count:
     if (!s || typeof s !== 'object') return blank();
     return {
       layerOrder: Number.isInteger(s.layerOrder) ? s.layerOrder! : 0,
-      ...(isRegion(s.drawRegion) ? { drawRegion: s.drawRegion } : {}),
-      ...(isRegion(s.placeholderRect) ? { placeholderRect: s.placeholderRect } : {}),
-      ...(isRegion(s.effectRect) ? { effectRect: s.effectRect } : {}),
       prompt: typeof s.prompt === 'string' ? s.prompt : '',
-      stage: STAGES.includes(s.stage as CharacterRenderStage) ? s.stage as CharacterRenderStage : 'pre-render',
+      stage: STAGES.includes(s.stage as CharacterRenderStage) ? s.stage as CharacterRenderStage : LEGACY_STAGES[s.stage as string] ?? 'render',
+      ...(s.stage === 'approved' && typeof s.approvedImage === 'string' ? { approvedImage: s.approvedImage } : {}),
+      ...(s.stage === 'approved' && typeof s.approvedAt === 'number' ? { approvedAt: s.approvedAt } : {}),
+      ...(s.image === 'extracted' ? { image: 'extracted' as const } : {}),
+      ...(s.image === 'extracted' && isTransform(s.transform) ? { transform: { dx: s.transform.dx, dy: s.transform.dy, scale: s.transform.scale } } : {}),
     };
   }) };
-}
-
-/** True when `outer` fully contains `inner`. */
-export const containsRect = (outer: DrawRegion, inner: DrawRegion): boolean =>
-  outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.w >= inner.x + inner.w && outer.y + outer.h >= inner.y + inner.h;
-
-/** Entry with `placeholderRect` replaced; a saved area of effect that no longer contains it is discarded so the agent re-derives it. */
-export function withPlaceholderRect(entry: CharacterEntry, placeholderRect: DrawRegion): CharacterEntry {
-  const { effectRect, ...rest } = entry;
-  return { ...rest, placeholderRect, ...(effectRect && containsRect(effectRect, placeholderRect) ? { effectRect } : {}) };
-}
-
-/** Region problem for a rectangle in panel pixels, or undefined when it is valid. */
-export function validateDrawRegion(region: DrawRegion, panel: { width: number; height: number }): string | undefined {
-  const { x, y, w, h } = region;
-  if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 || w < 1 || h < 1) return 'Draw a rectangle on the background first (x, y, width and height must be whole numbers, size at least 1).';
-  if (x + w > panel.width || y + h > panel.height) return `The rectangle must stay inside the panel (${panel.width}x${panel.height}).`;
-  return undefined;
 }
 
 interface Target { dir: string; panelIndex: number; charIndex: number; panel: Panel; record: CharacterRecord }
@@ -95,100 +89,77 @@ const write = (t: Target, entry: CharacterEntry): void => {
   writeFileAtomic(join(t.dir, characterJsonName(t.panelIndex)), JSON.stringify(t.record, null, 2) + '\n');
 };
 
-/** Validates and saves one character's pre-render inputs, keeping its stage. Throws PanelError (400/404) and writes nothing on invalid input. */
-export function saveCharacterInputs(root: string, comic: string, form: URLSearchParams): number {
+/** Validates and saves one character's layer order; the character's stage and images are untouched. Throws PanelError (400/404) and writes nothing on invalid input. */
+export function saveLayerOrder(root: string, comic: string, form: URLSearchParams): void {
   const t = locate(root, comic, form);
-  const text = (key: string) => (form.get(key) ?? '').trim();
-  const orderText = text('layerOrder');
+  const orderText = (form.get('layerOrder') ?? '').trim();
   const layerOrder = /^\d+$/.test(orderText) ? Number(orderText) : NaN;
   const orders = validLayerOrders(root, t.dir, t.panelIndex);
   if (!orders.includes(layerOrder)) throw new PanelError(`Layer order must be one of: ${orders.join(', ')}.`, 400);
-  const keys = ['x', 'y', 'width', 'height'].map(text);
-  let drawRegion: DrawRegion | undefined;
-  if (keys.some(k => k !== '')) {
-    const [x, y, w, h] = keys.map(k => /^\d+$/.test(k) ? Number(k) : NaN);
-    drawRegion = { x, y, w, h };
-    const problem = validateDrawRegion(drawRegion, panelPixelSize(t.panel));
-    if (problem) throw new PanelError(problem, 400);
-  }
-  const current = t.record.characters[t.charIndex];
-  if (current.stage !== 'pre-render') {
-    // Committing an earlier stage returns the character to it: all later-stage output is erased.
-    sendBack(t, 'pre-render');
-    for (const n of [positionalImageName(t.panelIndex, t.charIndex), placeholderLayerName(t.panelIndex, t.charIndex)]) rmSync(join(t.dir, n), { force: true });
-  }
-  write(t, { layerOrder, ...(drawRegion ? { drawRegion } : {}), prompt: form.get('prompt') ?? '', stage: 'pre-render' });
-  return t.panelIndex + 1;
+  write(t, { ...t.record.characters[t.charIndex], layerOrder });
 }
 
-/** Advances a pre-render character to `positional`; refused without a draw region. */
-export function confirmPreRender(root: string, comic: string, form: URLSearchParams): number {
-  let t = locate(root, comic, form);
-  if (t.record.characters[t.charIndex].stage !== 'pre-render') throw new PanelError('This character is not in Pre-Render.', 409);
-  // A form carrying the inputs saves them and confirms in one step.
-  if (form.has('layerOrder')) { saveCharacterInputs(root, comic, form); t = locate(root, comic, form); }
-  const current = t.record.characters[t.charIndex];
-  if (!current.drawRegion) throw new PanelError('Draw and save a region for this character before confirming Pre-Render.', 400);
-  write(t, { ...current, stage: 'positional' });
-  return t.panelIndex + 1;
-}
+/** Panel-sized one-pass render of one character: the cumulative scene with the character drawn in. */
+export const onepassImageName = (panel: number, character: string): string => `${String(panel).padStart(2, '0')}_character_${characterSlug(character)}_onepass.png`;
 
-/** Panel-sized cumulative scene with this character integrated, including shadows and environmental interactions. */
-export const fullImageName = (panel: number, character: number): string => `${String(panel).padStart(2, '0')}_character_${character}_full.png`;
+/** The character lifted out of the one-pass render: a transparent panel-sized PNG. */
+export const extractedImageName = (panel: number, character: string): string => `${String(panel).padStart(2, '0')}_character_${characterSlug(character)}_extracted.png`;
+/** The extracted image composited over the source image (with front layers on top). */
+export const overlayImageName = (panel: number, character: string): string => `${String(panel).padStart(2, '0')}_character_${characterSlug(character)}_overlay.png`;
+/** Removes every Render-phase image of a character (one-pass, extracted and overlay). */
+const removeRenderImages = (dir: string, panel: number, character: string): void => {
+  for (const name of [onepassImageName(panel, character), extractedImageName(panel, character), overlayImageName(panel, character)]) rmSync(join(dir, name), { force: true });
+};
+/** Deletes the extracted and overlay files of a character and marks the one-pass image current again. */
+export function discardExtraction(dir: string, panelIndex: number, count: number, charIndex: number, character: string): void {
+  for (const name of [extractedImageName(panelIndex, character), overlayImageName(panelIndex, character)]) rmSync(join(dir, name), { force: true });
+  const entry = readCharacterRecord(dir, panelIndex, count).characters[charIndex];
+  if (entry.image || entry.transform) { const { image: _dropped, transform: _transform, ...rest } = entry; writeCharacterEntry(dir, panelIndex, count, charIndex, rest); }
+}
 
 /** True when every character is an Approved Character; a panel with no characters can always be accepted. */
 export const canAccept = (record: CharacterRecord): boolean => record.characters.every(c => c.stage === 'approved');
 
+/** True when `other` was drawn on top of `base`: approved later by timestamp, or (without timestamps) later in the panel's order. */
+const drawnAfter = (base: CharacterEntry, other: CharacterEntry, laterIndex: boolean): boolean =>
+  base.approvedAt !== undefined && other.approvedAt !== undefined ? other.approvedAt > base.approvedAt : other.stage !== 'approved' || laterIndex;
+
 /**
- * Sends a character back from `approved`/`full`: its full render is removed, and so are the full renders of later characters
- * (drawn on top of it), which drop back to `full`. Panel acceptance of the Character stage and later stages is revoked.
+ * Sends a character back to Render: its images are removed. Later characters were drawn on top of it, so an approved one
+ * drops back to Render and its image is removed too. Panel acceptance of the Character stage and later stages is revoked.
  */
-function sendBack(t: Target, stage: 'pre-render' | 'positional'): void {
+function sendBack(t: Target): void {
   const current = t.record.characters[t.charIndex];
-  if (current.stage === 'approved' || current.stage === 'full') {
-    rmSync(join(t.dir, fullImageName(t.panelIndex, t.charIndex)), { force: true });
-    t.record.characters.forEach((c, k) => {
-      if (k <= t.charIndex) return;
-      if (c.stage === 'approved') t.record.characters[k] = { ...c, stage: 'full' };
-      if (c.stage === 'approved' || c.stage === 'full') rmSync(join(t.dir, fullImageName(t.panelIndex, k)), { force: true });
-    });
-  }
-  write(t, { ...current, stage });
+  removeRenderImages(t.dir, t.panelIndex, t.panel.characters[t.charIndex].character);
+  t.record.characters.forEach((c, k) => {
+    if (k === t.charIndex || !drawnAfter(current, c, k > t.charIndex)) return;
+    const { approvedImage: _dropped, approvedAt: _at, image: _image, transform: _transform, ...rest } = c;
+    t.record.characters[k] = { ...rest, stage: 'render' };
+    removeRenderImages(t.dir, t.panelIndex, t.panel.characters[k].character);
+  });
+  const { approvedImage: _dropped, approvedAt: _at, image: _image, transform: _transform, ...rest } = current;
+  write(t, { ...rest, stage: 'render' });
   const status = readStatus(t.dir);
   if (status.accepted?.['5']?.includes(t.panelIndex)) writeStatus(t.dir, { ...status, ...revisitPanel(status, 5, t.panelIndex) });
 }
 
-/** Returns a character from any later stage to Pre-Render; its settings are kept. */
-export function returnToPreRender(root: string, comic: string, form: URLSearchParams): number {
+/** Returns a character from the Accepted phase to Render; its images are discarded. */
+export function returnToRender(root: string, comic: string, form: URLSearchParams): number {
   const t = locate(root, comic, form);
-  sendBack(t, 'pre-render');
+  sendBack(t);
   return t.panelIndex + 1;
 }
 
-/** Advances a positional character to `full`; refused until a placeholder rect exists. */
-export function confirmPositional(root: string, comic: string, form: URLSearchParams): number {
+/** Marks a render-stage character as an Approved Character; its one-pass image becomes its approved image. Refused until that image exists. */
+export function acceptCharacterImage(root: string, comic: string, form: URLSearchParams): number {
   const t = locate(root, comic, form);
-  const current = t.record.characters[t.charIndex];
-  if (current.stage === 'pre-render') throw new PanelError('This character is not in the Positional stage.', 409);
-  if (current.stage !== 'positional') return t.panelIndex + 1; // already confirmed; any change since returns it to Positional
-  if (!current.placeholderRect) throw new PanelError('Render the Positional placeholder before confirming it.', 400);
-  write(t, { ...current, stage: 'full' });
-  return t.panelIndex + 1;
-}
-
-/** Drops a full-render or approved character back to Positional (discarding its full render); no-op for earlier stages. */
-export function resetToPositional(dir: string, panelIndex: number, charIndex: number, panel: Panel): void {
-  const record = readCharacterRecord(dir, panelIndex, panel.characters.length);
-  const current = record.characters[charIndex];
-  if (current.stage === 'full' || current.stage === 'approved') sendBack({ dir, panelIndex, charIndex, panel, record }, 'positional');
-}
-
-/** Returns a full-render or approved character to the Positional stage; the placeholder is kept, the full render is discarded. */
-export function returnToPositional(root: string, comic: string, form: URLSearchParams): number {
-  const t = locate(root, comic, form);
-  const current = t.record.characters[t.charIndex];
-  if (current.stage !== 'full' && current.stage !== 'approved') throw new PanelError('This character is not in the Full Render stage.', 409);
-  sendBack(t, 'positional');
+  const entry = t.record.characters[t.charIndex];
+  if (entry.stage !== 'render') throw new PanelError('This character is not in the Render phase.', 409);
+  const name = t.panel.characters[t.charIndex].character;
+  const overlay = overlayImageName(t.panelIndex, name);
+  const image = entry.image === 'extracted' && existsSync(join(t.dir, overlay)) ? overlay : onepassImageName(t.panelIndex, name);
+  if (!existsSync(join(t.dir, image))) throw new PanelError('Render the character before accepting it.', 400);
+  write(t, { ...entry, stage: 'approved', approvedImage: image, approvedAt: Date.now() });
   return t.panelIndex + 1;
 }
 
