@@ -11,6 +11,8 @@ export interface CharacterMainState {
   /** The background stage is approved for this panel. */
   backgroundApproved: boolean;
   approved: boolean;
+  /** Link to the Measure page and the saved measurement's timestamp, when measured. */
+  measure?: { href: string; measuredAt?: string };
 }
 
 /** URL-safe identifier of a character name, used as the `character` query value of the edit page. */
@@ -47,5 +49,6 @@ export function characterMainView(s: CharacterMainState): { art: string; control
   const edits = s.characters.map(c => `<a role="button" href="${s.base}?panel=${s.panel}&amp;stage=5&amp;character=${encodeURIComponent(characterSlug(c.character))}">Edit ${escape(c.character)}</a>`).join('');
   const composite = `<form method="post" action="${s.base}/character-panel-image-accept">${s.token}<button>Accept Character Image</button></form>`;
   const approve = `<form method="post" action="${s.base}/approve" class="approve">${s.token}${s.hiddenStage}<button${s.image && s.backgroundApproved ? '' : ' disabled'}>Approve Panel Character</button>${s.approved ? '<span>Character scene approved.</span>' : ''}</form>`;
-  return { art, controls: `<div class="character-actions">${edits}${composite}${approve}</div>` };
+  const measure = s.measure ? `<p data-measure-state>${s.measure.measuredAt ? `Measured ${escape(s.measure.measuredAt)}` : 'Not measured'}</p><a role="button" href="${s.measure.href}">Measure</a>` : '';
+  return { art, controls: `<div class="character-actions">${measure}${edits}${composite}${approve}</div>` };
 }

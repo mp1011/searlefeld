@@ -1,0 +1,14 @@
+{
+  "tool": "image_gen.imagegen",
+  "mode": "built-in",
+  "date": "2026-11-16",
+  "asset": "character/roko/roko-measure-standing.png",
+  "prompt": "Create a full-body, front-view reference image of Roko in a neutral, upright standing pose, arms relaxed at the sides, feet together, facing the viewer.\nImage 1 (C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\character\\roko\\roko-turnaround-v1.png) is the turnaround sheet: use it only for Roko's identity, body proportions and outline. Do not modify that file.\nRender the figure as one flat, uniformly dark grey silhouette with no interior detail, shading or outline, on a perfectly plain white background (#FFFFFF), with nothing else in the image.\nThe figure must fill the image from the very top edge to the very bottom edge (head touching the top, lowest point touching the bottom), centred, with no margin above or below.\nSave the PNG to: C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\tmp\\character-sizes\\3893261d-07f6-4779-b5f2-31f6e6ae1df5.png",
+  "inputs": [
+    {
+      "path": "character/roko/roko-turnaround-v1.png",
+      "role": "identity and proportion reference"
+    }
+  ],
+  "review": "Post-processed in code: thresholded to one solid colour (rgb 31,119,180), transparent background, trimmed to the figure. Height 191 cm."
+}

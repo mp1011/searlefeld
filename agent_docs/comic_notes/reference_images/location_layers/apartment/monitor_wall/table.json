@@ -1,7 +1,7 @@
 {
   "source": "apartment/monitor_wall.png",
   "name": "table",
-  "order": 1,
+  "order": 3,
   "region": {
     "x": 788,
     "y": 476,

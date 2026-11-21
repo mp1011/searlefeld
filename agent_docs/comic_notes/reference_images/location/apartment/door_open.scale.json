@@ -1,0 +1,37 @@
+{
+  "source": "apartment/door_open.png",
+  "quad": [
+    {
+      "x": 443.2,
+      "y": 647.4
+    },
+    {
+      "x": 1080,
+      "y": 645.5
+    },
+    {
+      "x": 1305.6,
+      "y": 921.6
+    },
+    {
+      "x": 230.4,
+      "y": 921.6
+    }
+  ],
+  "widthCm": 100,
+  "depthCm": 100,
+  "origin": "human",
+  "updated": "2026-11-18T01:35:00.540Z",
+  "verticalRef": {
+    "base": {
+      "x": 491.7,
+      "y": 742.1
+    },
+    "top": {
+      "x": 489.8,
+      "y": 484
+    },
+    "heightCm": 100,
+    "label": "Estimated from characters"
+  }
+}

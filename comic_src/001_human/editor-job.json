@@ -1,18 +1,8 @@
 {
   "id": "001_human",
   "comic": "001_human",
-  "kind": "character",
-  "panel": 2,
+  "kind": "stitch",
   "source": "agent_docs/comic_notes/situations/human.md",
   "state": "succeeded",
-  "onepass": {
-    "character": 0
-  },
-  "prompts": [
-    {
-      "label": "Prompt 1",
-      "text": "Using the comic image C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\001_human\\e6430c17-9749-4b81-b18b-676d8e7f9d1f.source.png as the scene, produce a 1200x1200 pixel image (the same size) in which this character is drawn in full colour: ailan: action: standing, showing off his human look. however he \"rolls up\" his arm to show his robotic self underneath. \r\n\r\nX position = to the right of the door\r\nY position = feet halfway between the wall and the rug; mood: Proud and reassuring; look: shortest of the cast, human presentation with robotic details; reference sheet: C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\character\\ailan\\ailan-human-turnaround-v1.png.\nPlace the character where this action puts them: standing, showing off his human look. however he \"rolls up\" his arm to show his robotic self underneath. \r\n\r\nX position = to the right of the door\r\nY position = feet halfway between the wall and the rug\nUse the reference sheet(s) above for identity and colours. Draw the character as a natural part of the image, matching the scene's perspective, lighting, colours, linework and rendering style.\nUse image generation to create the complete scene. Do not paste or composite pixels with code or an image editor.\nDo not change any background pixels except where the character directly affects them: contact and cast shadows matching the scene lighting, and local physical deformations such as a cushion compressing under their weight. Keep the scene's composition, objects, colours and lighting otherwise identical, and preserve any characters already present.\nInclude no speech bubbles, text or additional characters.\nStore the result as a PNG in C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\001_human\\f721b1d3-06b6-40c7-a8ee-a89e7980bfe0.onepass.png."
-    }
-  ],
-  "mode": "agent"
+  "prompts": []
 }

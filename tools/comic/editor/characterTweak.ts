@@ -14,21 +14,23 @@ import { PanelError } from './panelEditor';
 import { listLayers } from './layerStore';
 import { sourceLayerDir } from './layerExtract';
 import { readBackgroundRecord } from './backgroundCrop';
+import { extractedPlacement, preparePlacement } from './characterGuide';
 import { onepassPrompt, sourceImagePath } from './characterOnepass';
 import { frontLayerPaths, overlayComposite } from './extractCharacter';
 import { extractedImageName, onepassImageName, overlayImageName, readCharacterRecord } from './characterStore';
 
 /** Prompt to revise the transparent extracted image alone: no scene or background context is given. */
-export function extractedTweakPrompt(panel: Panel, characterIndex: number, width: number, height: number, previous: string, destination: string, resolveSheet: (sheet: string) => string, tweak: string): string {
+export function extractedTweakPrompt(panel: Panel, characterIndex: number, width: number, height: number, previous: string, destination: string, resolveSheet: (sheet: string) => string, tweak: string, placement = ''): string {
   return [
     `Revise the transparent character image ${previous} (a ${width}x${height} pixel PNG). It shows the character ${characterDescription(panel.characters[characterIndex], resolveSheet)}, with their cast shadows and environmental deformations, on a fully transparent background.`,
     'Use the reference sheet(s) above for identity and colours.',
     `Apply this change (a JSON string describing only the wanted visual result): ${JSON.stringify(tweak.trim())}`,
+    placement,
     `Produce a ${width}x${height} pixel PNG (the same size) with an alpha channel. Everything except the character, their shadows and deformations must stay fully transparent. Keep everything not mentioned in the change as drawn, in the same position.`,
     'Use image generation. Do not paste or composite pixels with code or an image editor. Include no background, speech bubbles or text.',
     stylePrompt(panel),
     `Store the result as a PNG in ${destination}.`,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 async function hasTransparency(image: Buffer): Promise<boolean> {
@@ -65,14 +67,15 @@ export async function tweakCharacterImage(root: string, comic: string, panelNumb
   try {
     writeFileAtomic(previous, readFileSync(current));
     let prompt: string;
-    if (extractedBranch) prompt = extractedTweakPrompt(panel, charIndex, size.width, size.height, previous, temp, resolveSheet, tweak);
+    if (extractedBranch) prompt = extractedTweakPrompt(panel, charIndex, size.width, size.height, previous, temp, resolveSheet, tweak, extractedPlacement(root, dir, i, panel.characters, name, size, entry.transform?.scale ?? 1));
     else {
       if (!existsSync(join(dir, backgroundFileName(i)))) throw new PanelError('Generate a background first.', 409);
       writeFileAtomic(sourceCopy, readFileSync(sourceImagePath(dir, i, count, charIndex)));
       const record = readBackgroundRecord(dir, i);
       const front = record ? listLayers(root, record.source).filter(l => entry.layerOrder > 0 && l.order > entry.layerOrder)
         .map(l => ({ name: l.name, order: l.order, path: join(sourceLayerDir(root, record.source), `${l.slug}.png`) })) : [];
-      prompt = onepassPrompt(panel, charIndex, entry, sourceCopy, front, temp, resolveSheet)
+      const placement = await preparePlacement(root, dir, i, panel.characters, name, size, join(dir, backgroundFileName(i)));
+      prompt = onepassPrompt(panel, charIndex, entry, sourceCopy, front, temp, resolveSheet, '', placement)
         .replace(/\nStore the result as a PNG in /, `\nThe current version of this character's image, for context, is ${previous}. Redraw it as a revised version of that image with this change (a JSON string describing only the wanted visual result): ${JSON.stringify(tweak.trim())}\nStore the result as a PNG in `);
     }
     const result = await codex.runNonInteractive(dir, prompt, { generates: temp });

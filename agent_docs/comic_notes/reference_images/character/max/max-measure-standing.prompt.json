@@ -1,0 +1,14 @@
+{
+  "tool": "image_gen.imagegen",
+  "mode": "built-in",
+  "date": "2026-11-16",
+  "asset": "character/max/max-measure-standing.png",
+  "prompt": "Create a full-body, front-view reference image of Max in a neutral, upright standing pose, arms relaxed at the sides, feet together, facing the viewer.\nImage 1 (C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\character\\max\\max-turnaround-v1.png) is the turnaround sheet: use it only for Max's identity, body proportions and outline. Do not modify that file.\nRender the figure as one flat, uniformly dark grey silhouette with no interior detail, shading or outline, on a perfectly plain white background (#FFFFFF), with nothing else in the image.\nThe figure must fill the image from the very top edge to the very bottom edge (head touching the top, lowest point touching the bottom), centred, with no margin above or below.\nSave the PNG to: C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\tmp\\character-sizes\\eaf10d28-9386-4baf-b3d8-f390dc6374e0.png",
+  "inputs": [
+    {
+      "path": "character/max/max-turnaround-v1.png",
+      "role": "identity and proportion reference"
+    }
+  ],
+  "review": "Post-processed in code: thresholded to one solid colour (rgb 31,119,180), transparent background, trimmed to the figure. Height 183 cm."
+}

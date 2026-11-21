@@ -32,6 +32,42 @@
           "mood": "",
           "dialogue": ""
         }
+      ],
+      "bubbles": [
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 630,
+            "y": 151,
+            "width": 418,
+            "height": 108
+          },
+          "tail": {
+            "x": 719,
+            "y": 259
+          },
+          "mouth": {
+            "x": 558,
+            "y": 323
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 235,
+            "y": 696,
+            "width": 418,
+            "height": 182
+          },
+          "tail": {
+            "x": 235,
+            "y": 696
+          },
+          "mouth": {
+            "x": 178,
+            "y": 465
+          }
+        }
       ]
     },
     {
@@ -64,6 +100,42 @@
           "mood": "",
           "dialogue": ""
         }
+      ],
+      "bubbles": [
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 454,
+            "y": 97,
+            "width": 594,
+            "height": 189
+          },
+          "tail": {
+            "x": 626,
+            "y": 286
+          },
+          "mouth": {
+            "x": 483,
+            "y": 426
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 355,
+            "y": 680,
+            "width": 541,
+            "height": 160
+          },
+          "tail": {
+            "x": 355,
+            "y": 680
+          },
+          "mouth": {
+            "x": 170,
+            "y": 409
+          }
+        }
       ]
     },
     {
@@ -88,7 +160,72 @@
           "character": "roko",
           "action": "Looks toward Ailan from the right, beginning to scrutinize him as the performance continues.",
           "mood": "Quietly suspicious",
-          "dialogue": "Am I supposed to check if you've contributed to my creation?"
+          "dialogue": "I swear you look just like this one human that I....misplaced."
+        },
+        {
+          "character": "max",
+          "action": "",
+          "mood": "proud of her friend",
+          "dialogue": "you look just like a real human!"
+        },
+        {
+          "character": "Chinese Room",
+          "action": "smiling",
+          "mood": "",
+          "dialogue": ""
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 1347,
+            "y": 25,
+            "width": 1034,
+            "height": 265
+          },
+          "tail": {
+            "x": 1347,
+            "y": 200
+          },
+          "mouth": {
+            "x": 1153,
+            "y": 354
+          }
+        },
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 916,
+            "y": 861,
+            "width": 717,
+            "height": 270
+          },
+          "tail": {
+            "x": 959,
+            "y": 861
+          },
+          "mouth": {
+            "x": 624,
+            "y": 352
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 1655,
+            "y": 555,
+            "width": 707,
+            "height": 205
+          },
+          "tail": {
+            "x": 1700,
+            "y": 555
+          },
+          "mouth": {
+            "x": 1558,
+            "y": 356
+          }
         }
       ]
     }

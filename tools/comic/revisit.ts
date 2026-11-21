@@ -5,6 +5,7 @@ import { STAGE_NAMES } from './stages';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { backgroundFileName } from './stages/background';
+import { measureJsonName } from './measureStore';
 import { characterFileName, characterLayerFileName, foregroundMaskFileName } from './stages/character';
 import { speechFileName, speechLayerFileName } from './stages/speech';
 import { colorFileName } from './stages/stitch';
@@ -15,7 +16,7 @@ const FIRST_REVISITABLE = 2;
 
 /** Files a per-panel stage produces for one panel, keyed by stage. */
 const STAGE_FILES: Record<number, Array<(index: number) => string>> = {
-  4: [backgroundFileName],
+  4: [backgroundFileName, measureJsonName],
   5: [characterLayerFileName, characterFileName, foregroundMaskFileName],
   6: [speechLayerFileName, speechFileName],
   7: [colorFileName],

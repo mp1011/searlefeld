@@ -12,6 +12,7 @@ import { canEditSpeechPositions, speechPositionEditor } from './speechPositions'
 import { characterStageView, characterShownImage } from './characterStageView';
 import { backgroundMainView } from './backgroundMain';
 import { characterMainView, findCharacterIndex } from './characterMain';
+import { measureHref, savedMeasure } from './characterMeasure';
 import { comparisonView, fullComparisonView } from './comparison';
 
 const phases = ['Panel Review', 'Background Generation', 'Character Generation', 'Speech'];
@@ -48,7 +49,8 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const backgroundMain = backgroundMainView({ root: comic.root, base, token, hiddenStage: hidden('stage', 4), panel: selected.panel, image, record: comic.backgroundRecords?.[selected.panel - 1], reference: panel.background.reference, descriptionAccepted: !!status.accepted?.['3']?.includes(selected.panel - 1), approved: !!status.accepted?.['4']?.includes(selected.panel - 1) });
     const editing = selected.stage === 4 && query.get('edit') === 'crop' || query.get('crop') === '1';
     const editingLayers = selected.stage === 4 && !job && query.get('edit') === 'layers';
-    const characterMain = characterMainView({ base, token, hiddenStage: hidden('stage', 5), panel: selected.panel, image, characters: panel.characters, backgroundApproved: !!status.accepted?.['4']?.includes(selected.panel - 1), approved: !!status.accepted?.['5']?.includes(selected.panel - 1) });
+    const characterMain = characterMainView({ base, token, hiddenStage: hidden('stage', 5), panel: selected.panel, image, characters: panel.characters, backgroundApproved: !!status.accepted?.['4']?.includes(selected.panel - 1), approved: !!status.accepted?.['5']?.includes(selected.panel - 1),
+      measure: comic.root ? { href: measureHref(comic.name, selected.panel), measuredAt: savedMeasure(comic.root, join(comic.root, COMIC_SRC_DIR, comic.name), selected.panel - 1, panel.characters)?.updated } : undefined });
     // `?character=<slug>` opens the per-character edit page; `phase=<n>` picks the phase.
     const editedIndex = query.has('character') ? findCharacterIndex(panel.characters, query.get('character')!) : -1;
     const editingCharacter = selected.stage === 5 && !job && comic.root && editedIndex >= 0;

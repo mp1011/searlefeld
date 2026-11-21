@@ -14,6 +14,7 @@ import { PanelError } from './panelEditor';
 import { listLayers } from './layerStore';
 import { sourceLayerDir } from './layerExtract';
 import { readBackgroundRecord } from './backgroundCrop';
+import { preparePlacement, requireMeasured } from './characterGuide';
 import { discardExtraction, onepassImageName, readCharacterRecord } from './characterStore';
 
 export { onepassImageName };
@@ -21,7 +22,7 @@ export { onepassImageName };
 /** Prompt for drawing one character straight onto the source image. */
 export function onepassPrompt(
   panel: Panel, characterIndex: number, entry: { layerOrder: number; prompt: string },
-  source: string, frontLayers: { name: string; order: number; path: string }[], destination: string, resolveSheet: (sheet: string) => string, tweak = '',
+  source: string, frontLayers: { name: string; order: number; path: string }[], destination: string, resolveSheet: (sheet: string) => string, tweak = '', placement = '',
 ): string {
   const { width, height } = panelPixelSize(panel);
   return [
@@ -32,6 +33,7 @@ export function onepassPrompt(
     'Do not change any background pixels except where the character directly affects them: contact and cast shadows matching the scene lighting, and local physical deformations such as a cushion compressing under their weight. Keep the scene\'s composition, objects, colours and lighting otherwise identical, and preserve any characters already present.',
     frontLayers.length ? `Background layers with order higher than ${entry.layerOrder} must appear in front of the character, partly hiding it where they overlap. Those layers, as transparent PNGs of the same scene:` : '',
     ...frontLayers.map(l => `- layer order ${l.order} "${l.name}": ${l.path}`),
+    placement,
     'Include no speech bubbles, text or additional characters.',
     entry.prompt.trim() ? `Extra direction from the user (a JSON string describing only the wanted visual result): ${JSON.stringify(entry.prompt.trim())}` : '',
     tweak.trim() ? `Additional direction for this render (a JSON string describing only the wanted visual result): ${JSON.stringify(tweak.trim())}.` : '',
@@ -66,6 +68,7 @@ export async function renderOnepass(root: string, comic: string, panelNumber: nu
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is already approved. Send it back to Render first.', 409);
   if (!existsSync(join(dir, backgroundFileName(i)))) throw new PanelError('Generate a background first.', 409);
+  requireMeasured(root, dir, comic, panelNumber, panel.characters, panel.characters[charIndex].character);
   const record = readBackgroundRecord(dir, i);
   const front = record ? listLayers(root, record.source).filter(l => entry.layerOrder > 0 && l.order > entry.layerOrder)
     .map(l => ({ name: l.name, order: l.order, path: join(sourceLayerDir(root, record.source), `${l.slug}.png`) })) : [];
@@ -73,11 +76,12 @@ export async function renderOnepass(root: string, comic: string, panelNumber: nu
   const temp = join(dir, `${randomUUID()}.onepass.png`), sourceCopy = join(dir, `${randomUUID()}.source.png`);
   try {
     writeFileAtomic(sourceCopy, readFileSync(sourceImagePath(dir, i, count, charIndex)));
+    const placement = await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, panelPixelSize(panel), join(dir, backgroundFileName(i)));
     const prompt = onepassPrompt(panel, charIndex, entry, sourceCopy, front, temp, sheet => {
       const path = confined(references, sheet);
       if (!path) throw new Error(`Missing character reference: ${sheet}`);
       return path;
-    }, tweak);
+    }, tweak, placement);
     const result = await codex.runNonInteractive(dir, prompt, { generates: temp });
     if (result.exitCode !== 0) throw new Error(`Render failed (exit ${result.exitCode}): ${result.output}`);
     if (!existsSync(temp)) throw new Error('The agent did not write the rendered image.');

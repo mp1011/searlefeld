@@ -1,0 +1,9 @@
+{
+  "tool": "image_gen.imagegen",
+  "mode": "built-in",
+  "prompt": "Edit input 1, the full-body comic illustration of Ailan seated playing a handheld console. Preserve the exact character identity, face, hair, expression, anatomy, hands and fingers, clothing, seated pose, stool, full-body framing, ivory background and inked comic rendering. Make ONLY a localized branding update on the visible BACK OF THE CONSOLE held between his hands. Input 2 is the authority for the updated console branding: replace the old thin gray squid emblem with the new indigo-and-cyan squid/K symbol printed directly on the rear panel, above the existing KraqN wordmark. Faithfully match symbol shape and color arrangement from input 2: indigo pointed squid mantle and side fins, indigo left descending tentacle, two separate cyan tentacles emerging directly beneath mantle and sweeping upper-right and lower-right to suggest K. Retain open casing-colored channels between tentacles. Keep badge modest and proportional to the small handheld, centered above readable KraqN lettering with three vent slots below, same layout and relative scale as input 2. Match slate blue rear casing, charcoal grips, warm gray trim and shoulder buttons; preserve hand contact, console angle and scale from input 1. No sticker rectangle or ivory background behind symbol. Do not enlarge console or change hands. One full-body Ailan playing, rear branding visible.",
+  "inputs": [
+    "ailan-playing-handheld-v2.png",
+    "handheld-game-system-back-v2.png"
+  ]
+}

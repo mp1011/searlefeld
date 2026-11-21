@@ -1,0 +1,13 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "name": "back wall",
+  "order": 1,
+  "region": {
+    "x": 2,
+    "y": 0,
+    "width": 1533,
+    "height": 606
+  },
+  "prompt": "",
+  "created": "2026-11-21T04:17:56.243Z"
+}

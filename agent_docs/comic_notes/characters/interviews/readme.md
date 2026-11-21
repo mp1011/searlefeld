@@ -1,0 +1,1 @@
+Interviews are not part of any story and won't contain any jokes, they are used to help get a better sense of how each character thinks.

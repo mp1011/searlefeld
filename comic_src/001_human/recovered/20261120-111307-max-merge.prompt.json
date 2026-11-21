@@ -1,0 +1,15 @@
+{
+  "tool": "built-in image_gen",
+  "generated": "C:\\Users\\mwpas\\.codex\\generated_images\\01a1f997-c6a8-7980-b242-1d1481cb7199\\exec-3bed44f0-7bf9-4755-aa9f-8d884c3f8099.png",
+  "sources": [
+    "02_background_and_character.png",
+    "02_character_max_onepass.png",
+    "agent_docs/comic_notes/reference_images/character/max/max-turnaround-v1.png"
+  ],
+  "digest": "fc00b2f12b35e4da7b37ef3590820051902898534ad1f17457815d652ac10cf8",
+  "request": "Use current scene as base; add only Max from her onepass image in the same pose and position; preserve Roko, Ailan, smiling Chinese Room and apartment.",
+  "published": [
+    "02_background_and_character.png",
+    "02_character_max_onepass.png"
+  ]
+}

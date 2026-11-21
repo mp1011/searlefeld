@@ -11,6 +11,8 @@ import { PanelError } from './panelEditor';
 import { characterSlug } from './characterMain';
 import { sourceImagePath } from './characterOnepass';
 import { frontLayerPaths, overlayComposite } from './extractCharacter';
+import { measuredEntry } from './characterGuide';
+import { savedMeasure } from './characterMeasure';
 import { readBackgroundRecord } from './backgroundCrop';
 import { extractedImageName, overlayImageName, readCharacterRecord, writeCharacterEntry, type CharacterTransform } from './characterStore';
 
@@ -47,6 +49,7 @@ export const REPOSITION_SCRIPT = `(function () {
   ${REPOSITION_MATH}
   function init(root) {
     var src = root.querySelector('[data-rp-source]'), ex = root.querySelector('[data-rp-extracted]'), el = root.querySelector('[data-rp-box]');
+    var mb = root.querySelector('[data-rp-measured]'), mbox = mb && mb.getAttribute('data-box').split(',').map(Number);
     var f = {}; ['dx', 'dy', 'scale'].forEach(function (n) { f[n] = root.querySelector('[data-rp-field="' + n + '"]'); });
     var b = root.getAttribute('data-bbox').split(',').map(Number), bbox = { x: b[0], y: b[1], w: b[2], h: b[3] };
     var minS = Number(root.getAttribute('data-min-scale')), maxS = Number(root.getAttribute('data-max-scale'));
@@ -54,6 +57,7 @@ export const REPOSITION_SCRIPT = `(function () {
     function read() { return { dx: Number(f.dx.value), dy: Number(f.dy.value), scale: Number(f.scale.value) }; }
     function show() {
       var t = read(), x = boxOf(bbox, t), s = k();
+      if (mbox) { mb.style.left = mbox[0] * s + 'px'; mb.style.top = mbox[1] * s + 'px'; mb.style.width = mbox[2] * s + 'px'; mb.style.height = mbox[3] * s + 'px'; }
       el.style.left = x.x * s + 'px'; el.style.top = x.y * s + 'px'; el.style.width = x.w * s + 'px'; el.style.height = x.h * s + 'px';
       ex.style.left = t.dx * s + 'px'; ex.style.top = t.dy * s + 'px'; ex.style.width = src.naturalWidth * t.scale * s + 'px';
     }
@@ -109,13 +113,16 @@ export async function repositionView(root: string, comic: string, panelNumber: n
   const url = (file: string) => `/assets/comics/${encodeURIComponent(comic)}/${encodeURIComponent(file)}?v=${Math.floor(statSync(join(t.dir, file)).mtimeMs)}`;
   const source = basename(sourceImagePath(t.dir, t.panelIndex, t.count, t.charIndex));
   const back = `/comics/${encodeURIComponent(comic)}?panel=${panelNumber}&amp;stage=5&amp;character=${encodeURIComponent(characterSlug(t.name))}`;
+  const characters = loadPanels(readFileSync(join(t.dir, 'panels.json'), 'utf8')).panels[panelNumber - 1].characters;
+  const measured = measuredEntry(savedMeasure(root, t.dir, t.panelIndex, characters), t.name);
+  const outline = measured ? `<div data-rp-measured data-box="${measured.box.x},${measured.box.y},${measured.box.w},${measured.box.h}" title="Measured box for ${escape(t.name)}" style="position:absolute;box-sizing:border-box;border:2px solid #00e5ff;outline:1px solid #000;pointer-events:none"></div>` : '';
   const field = (name: string, value: number, step: string) => `<label>${name}<input name="${name}" type="number" step="${step}" value="${value}" data-rp-field="${name}"></label>`;
   const handles = HANDLES.map(h => `<span data-handle="${h}" style="position:absolute;${HANDLE_POS[h]};width:12px;height:12px;margin:-6px 0 0 -6px;background:#ffeb00;border:1px solid #000;cursor:${h}-resize;touch-action:none"></span>`).join('');
   return `<script src="/assets/reposition.js" defer></script><h1>Reposition Character</h1><p>Drag the box to move ${escape(t.name)} over the source image; drag a corner to resize (aspect ratio is locked).</p>`
     + `<div class="reposition-editor" data-bbox="${bbox.x},${bbox.y},${bbox.w},${bbox.h}" data-min-scale="${MIN_SCALE}" data-max-scale="${MAX_SCALE}">`
     + `<div style="position:relative;display:inline-block;max-width:100%;overflow:hidden;touch-action:none"><img data-rp-source src="${escape(url(source))}" alt="Source image" style="display:block;width:auto;max-width:100%;max-height:calc(100vh - 260px)">`
     + `<img data-rp-extracted src="${escape(url(extractedImageName(t.panelIndex, t.name)))}" alt="Extracted character" style="position:absolute;left:0;top:0;max-width:none;max-height:none;pointer-events:none">`
-    + `<div data-rp-box style="position:absolute;box-sizing:border-box;border:2px dashed #ffeb00;outline:1px solid #000;cursor:move;touch-action:none">${handles}</div></div>`
+    + outline + `<div data-rp-box style="position:absolute;box-sizing:border-box;border:2px dashed #ffeb00;outline:1px solid #000;cursor:move;touch-action:none">${handles}</div></div>`
     + `<form method="post" action="/comics/${encodeURIComponent(comic)}/character-reposition"><input type="hidden" name="panel" value="${panelNumber}"><input type="hidden" name="character" value="${charIndex}">`
     + `<div class="numbers">${field('dx', t.transform.dx, '1')}${field('dy', t.transform.dy, '1')}${field('scale', t.transform.scale, '0.01')}</div>`
     + `<button>Save Position</button> <a role="button" href="${back}">Cancel</a></form></div>`;

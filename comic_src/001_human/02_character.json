@@ -1,0 +1,26 @@
+{
+  "characters": [
+    {
+      "layerOrder": 1,
+      "prompt": "",
+      "stage": "approved",
+      "approvedImage": "02_character_ailan_onepass.png",
+      "approvedAt": 1795141250195
+    },
+    {
+      "layerOrder": 1,
+      "prompt": "",
+      "stage": "render"
+    },
+    {
+      "layerOrder": 1,
+      "prompt": "",
+      "stage": "render"
+    },
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "render"
+    }
+  ]
+}

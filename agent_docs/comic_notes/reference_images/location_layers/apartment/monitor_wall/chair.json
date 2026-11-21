@@ -1,0 +1,13 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "name": "chair",
+  "order": 4,
+  "region": {
+    "x": 1194,
+    "y": 465,
+    "width": 341,
+    "height": 367
+  },
+  "prompt": "chair and cylinder",
+  "created": "2026-11-21T04:14:13.175Z"
+}

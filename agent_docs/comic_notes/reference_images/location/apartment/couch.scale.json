@@ -1,0 +1,37 @@
+{
+  "source": "apartment/couch.png",
+  "quad": [
+    {
+      "x": 505.2,
+      "y": 618.6
+    },
+    {
+      "x": 1293.2,
+      "y": 946.9
+    },
+    {
+      "x": 1123.7,
+      "y": 1024
+    },
+    {
+      "x": 370.9,
+      "y": 649.8
+    }
+  ],
+  "widthCm": 220,
+  "depthCm": 50,
+  "origin": "human",
+  "updated": "2026-11-17T13:37:37.505Z",
+  "verticalRef": {
+    "base": {
+      "x": 701.9,
+      "y": 984.8
+    },
+    "top": {
+      "x": 704.6,
+      "y": 795
+    },
+    "heightCm": 45,
+    "label": "table"
+  }
+}

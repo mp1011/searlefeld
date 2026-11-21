@@ -53,9 +53,9 @@ export function open(root: string, name: string, form: URLSearchParams) {
   return { dir, path, text, panels, panel };
 }
 /** Panel sizes are edited one panel at a time, so layout is only checked by image generation (see `assertValidLayout`), not here. */
-function validate(root: string, panels: Panels): void {
+function validate(root: string, panels: Panels, unchanged: ReadonlySet<string> = new Set()): void {
   const referenceRoot = join(root, 'agent_docs/comic_notes/reference_images');
-  const errors = [...validateReferences(panels, ref => !!confined(referenceRoot, relative(referenceRoot, resolveReference(root, ref))))];
+  const errors = [...validateReferences(panels, ref => unchanged.has(ref) || !!confined(referenceRoot, relative(referenceRoot, resolveReference(root, ref))))];
   if (errors.length) throw new PanelError(errors.join('\n'));
 }
 /** Throws if the panel sizes/positions don't form a valid layout; called when an image is about to be generated. */
@@ -97,7 +97,11 @@ export function commitPanels(root: string, path: string, text: string, panels: P
   const content = JSON.stringify(panels, null, 2) + '\n';
   let validated;
   try { validated = loadPanels(content); } catch (error) { throw new PanelError((error as Error).message); }
-  validate(root, validated);
+  // Only references this edit introduces or changes are checked, so an already-missing
+  // reference (e.g. a deleted image) doesn't block unrelated saves like character generation.
+  const previous = new Set<string>();
+  try { for (const p of (JSON.parse(text) as Panels).panels) { const r = p.background.reference?.trim(); if (r) previous.add(r); } } catch { /* unparseable: validate everything */ }
+  validate(root, validated, previous);
   // A private temporary file avoids collisions with a separate CLI/Codex writer.
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
@@ -113,7 +117,7 @@ export function approvePanel(root: string, name: string, form: URLSearchParams):
   if (stage === 4 && (!readStatus(dir).accepted?.['3']?.includes(panel - 1) || !confined(dir, backgroundFileName(panel - 1)))) throw new PanelError('Approve the panel description and generate its background before approving.');
   if (stage === 6 && (!readStatus(dir).accepted?.['5']?.includes(panel - 1) || !validScene(dir, panel - 1) || !confined(dir, speechFileName(panel - 1)))) throw new PanelError('Generate and approve the character scene and generate speech before approving.');
   if (stage === 5 && (!readStatus(dir).accepted?.['4']?.includes(panel - 1) || !validScene(dir, panel - 1))) throw new PanelError('Approve the background and generate a UI character scene before approving.');
-  validate(root, panels);
+  // Approval never writes panels.json, so a stale background.reference (e.g. a deleted reference image) must not block it.
   // Merge the current file rather than the browser snapshot; preserve downstream and unknown state.
   const raw = JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8'));
   const status: Status = { ...raw, ...readStatus(dir) };

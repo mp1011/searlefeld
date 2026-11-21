@@ -321,3 +321,38 @@ On the Speech stage, "Edit Speech Positions" (`?panel=N&stage=6&positions=1`) ap
 - The entry's `transform` is `{ dx, dy, scale }`: the extracted image is scaled about its own top-left corner, then moved by (dx, dy). `overlayComposite` clips to the source bounds (sharp rejects out-of-bounds overlays). Scale must be 0.05-10; dx/dy are rounded to whole pixels.
 - Saving rebuilds `_overlay.png` from the untouched `_extracted.png` (front layers on top). A new extraction or a one-pass re-render (`discardExtraction`) and sending the character back clear the transform.
 - The editor box wraps the opaque content bounds (`contentBounds`); corner handles keep the aspect ratio. The drag maths (`dragBox`, `boxOf`, `transformOf`) is source text shared by the server tests and the browser script `/assets/reposition.js` (the CSP forbids inline scripts). The editor does not preview front layers; they appear in the saved overlay.
+
+## Character sizes and measure silhouettes
+- Heights live in `agent_docs/comic_notes/reference_images/character/character_sizes.json` (`standingCm`, optional `sittingCm` defaulting to round(0.72 x standing), optional `turnaround`). Chinese Room is a monitor and is not listed. `tools/comic/characterSizes.ts` is the pure loader/validator (errors name the character) and resolves silhouette paths: `character/<slug>/<slug>-measure-{standing,sitting}.png` with a `.prompt.json` sidecar.
+- Page `GET /character-sizes` (linked from the index) lists heights and silhouette thumbnails or a "Silhouette missing" placeholder; a bad config shows a readable `role=alert` error. `POST /character-sizes/generate` (`character` slug, `pose`) starts an in-memory `CharacterSizeJobs` job (`editor/characterSizes.ts`, one at a time, spinner/terminate under `/character-sizes/jobs/<id>`). The agent draws a figure on white from the turnaround sheet; `makeMeasureSilhouette` thresholds it to one solid colour, transparent, trimmed to the figure, so pixel height = configured height. Nothing is saved on failure.
+- Test: `tools/comic/tests/characterSizes.test.ts`. Manual check (user-run server, real model): generate one silhouette and confirm it appears.
+
+## Background Measurement (floor scale)
+
+`/background-measurement?source=<location image id>` lets the user drag four floor corners over a location
+image, enter the floor's real `widthCm` × `depthCm`, and optionally mark a vertical reference (base/top of an
+upright object of known height). It is linked from the index and the layer splitter. Saving writes the sidecar
+`location/<area>/<name>.scale.json` (not under `location_layers/`); invalid input returns 400 and keeps the old file.
+
+The maths lives in `tools/comic/floorScale.ts` as source text (`FLOOR_MATH`) shared by the server and
+`/assets/floor-scale.js`: `imageToFloor`/`floorToImage` (homography), `horizon`, `pxPerCmAt(scale, point)`
+(calibrated by horizon + reference, else the local horizontal px/cm, "estimated"), `isCalibrated`, `cropScale`,
+`validateScale`, `floorGridLines`. Quad order is floor order: (0,0), (W,0), (W,D), (0,D). A reference is valid
+only if its base is below the horizon and its top is higher (nearer the horizon) than its base.
+
+### AI floor estimate
+When a location image has no `.scale.json`, the Background Measurement page offers **Estimate floor with AI** (`POST /background-measurement/estimate`, `editor/floorEstimate.ts`, `EditorJobs.estimates`). An in-memory job (spinner/terminate under `/background-measurement/jobs/<id>`) asks the agent, with the cast heights and monitor size as hints, to write a JSON floor quad, `widthCm`/`depthCm` and optional `verticalRef`. `parseFloorEstimate` treats it as untrusted (bare JSON or a fenced block only) and applies the same `validateScale` as manual saves; invalid answers are retried twice with the rejection reason, then the job fails and the page shows the error. A valid answer is written only to the draft `tmp/floor-estimates/<source>.draft.json`; the page loads it as an unsaved form marked "AI estimate — not saved" with a hidden `origin=ai`. Save writes the sidecar with `origin: "ai"` and removes the draft; a later save from the saved page records `"human"`. Test: `tools/comic/tests/floorEstimate.test.ts` (stub agent).
+
+### Estimate floor from character positions
+Reference characters on the page can be resized with the yellow top-right grip (bottom-centre anchor and aspect kept; in-page `heightPx` override, never persisted; "Reset size" clears it) and each label shows its scale factor (chosen px height ÷ the scale's prediction). **Estimate Floor from Character Positions** is always visible; it uses standing references only and fills the form as an unsaved draft (nothing is written until Save). `fitFloor` in `FLOOR_MATH`: one reference, or anchors at the same depth, rescales `widthCm` (and a vertical reference's cm); several depths grid-search a far-edge width shift `t` (the horizon only moves if the quad corners move), solve the scale `k` in closed form, synthesise a 100 cm vertical reference, and reject fits whose worst mismatch exceeds 25%. Tests: `tools/comic/tests/floorFit.test.ts`.
+
+## Character Measure phase (per panel)
+- Stage 5 main page shows "Not measured" / "Measured <timestamp>" and a Measure link to `GET /comics/<name>/measure?panel=N` (`editor/characterMeasure.ts`; script `/assets/measure.js` shares `FLOOR_MATH`). `POST` of the same URL commits.
+- The panel's source `<name>.scale.json` is re-expressed in panel pixels with `cropScale` (record region from `NN_background.json`, panel output size). Characters without a sizes entry or without both silhouettes are listed as "not measured" and skipped.
+- Form fields per measurable character index `i`: `pose{i}`, `x{i}`, `y{i}`. Commit writes `NN_measure.json` (0-based `NN`, like the background files) via `tools/comic/measureStore.ts`: name, pose, anchor, box `{x,y,w,h}`, `heightPx`. An anchor on or above the horizon is a 400 naming the character; no scale file is a 409 and the view disables commit; an uncalibrated scale shows an "estimated" warning only.
+- `readMeasure` returns undefined if the file is corrupt or its character list differs from the panel's current measurable list. Re-saving the stage 4 crop (`applyCrop`) and revisiting stage 4 (`STAGE_FILES[4]`) delete `NN_measure.json`.
+
+## Measured render context (character_scale 06)
+- `tools/comic/editor/characterGuide.ts`: with a committed `NN_measure.json`, `preparePlacement` writes `NN_character_<slug>_guide.png` (background + tinted silhouette of the character, dashed outlines for the others) and returns a prompt clause (box, px height, other boxes, guide role). `onepassPrompt` takes it as a trailing `placement` argument; the tweak prompt passes it too so tweaks keep the size.
+- Gate: `jobs.characterJob` (onepass) calls `requireMeasured` → 409 pointing to Measure for measurable characters in unmeasured panels. Characters outside the sizes config render as before.
+- `writeMeasure`/`removeMeasure` delete the panel's guide images. The character page shows the guide and "Placed at N px tall"; the reposition page draws the measured box (`data-rp-measured`).

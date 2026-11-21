@@ -2,6 +2,9 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { escape } from './views';
 import { CHARACTER_PHASES, characterPhaseNav, currentPhase, characterSlug, resolvePhase } from './characterMain';
+import { guideImageName } from '../measureStore';
+import { guideExists, measuredEntry } from './characterGuide';
+import { savedMeasure, splitMeasurable, measureHref } from './characterMeasure';
 import { canAccept, onepassImageName, overlayImageName, layerOrderNames, readCharacterRecord, validLayerOrders, type CharacterImageKind } from './characterStore';
 
 /** The Render-phase image to show: the overlay when the extracted version is current and present, else the one-pass image. */
@@ -60,13 +63,19 @@ export function characterStageView(s: StageState): string {
     const extracted = has && file === overlayImageName(s.panelNumber - 1, c.character);
     const caption = [e.stage === 'approved' ? 'Approved Character' : '', extracted ? 'Extracted version: the character, shadow and deformations lifted onto the source image. Regenerate to return to the one-pass version.' : ''].filter(Boolean).join(' ');
     const shown = has ? `<figure><img data-zoom src="${escape(url(file))}" alt="Render for character ${i + 1}">${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>` : '';
+    const measurable = splitMeasurable(s.root, s.characters).measurable.some(m => m.name === c.character);
+    const measured = measuredEntry(savedMeasure(s.root, s.comicDir, s.panelNumber - 1, s.characters), c.character);
+    const guideName = guideImageName(s.panelNumber - 1, c.character);
+    const placed = measured ? `<p data-placed>Placed at ${Math.round(measured.heightPx)} px tall (${measured.pose}).</p>${guideExists(s.comicDir, s.panelNumber - 1, c.character) ? `<figure><img data-zoom src="${escape(url(guideName))}" alt="Placement guide for character ${i + 1}"><figcaption>Placement guide: the silhouette used for size and position.</figcaption></figure>` : ''}` : '';
+    const needMeasure = measurable && !measured;
+    const renderButton = needMeasure ? `<button disabled>${has ? 'Regenerate' : 'Render'}</button> <a href="${measureHref(s.comicName, s.panelNumber)}" data-needs-measure>Measure panel ${s.panelNumber} first</a>` : `<button>${has ? 'Regenerate' : 'Render'}</button>`;
     const controls = e.stage === 'render'
-      ? `<form method="post" action="${s.base}/character-render">${ids}${orders.length > 1 ? `<label>Layer order<select name="layerOrder">${orders.map(o => `<option value="${o}"${o === e.layerOrder ? ' selected' : ''}>${orderLabel(o)}</option>`).join('')}</select></label>` : ''}<label>Prompt (optional)<textarea name="tweak" placeholder="Describe what you want from this render"></textarea></label><button>${has ? 'Regenerate' : 'Render'}</button></form>`
+      ? `<form method="post" action="${s.base}/character-render">${ids}${orders.length > 1 ? `<label>Layer order<select name="layerOrder">${orders.map(o => `<option value="${o}"${o === e.layerOrder ? ' selected' : ''}>${orderLabel(o)}</option>`).join('')}</select></label>` : ''}<label>Prompt (optional)<textarea name="tweak" placeholder="Describe what you want from this render"></textarea></label>${renderButton}</form>`
         + (has ? `<form method="post" action="${s.base}/character-tweak">${ids}<label>Tweak prompt<textarea name="tweak" required placeholder="Describe how to change this ${extracted ? 'extracted character' : 'image'}"></textarea></label><button>Tweak</button></form>` : '')
         + (has ? `<form method="post" action="${s.base}/character-extract">${ids}<button>Extract Character</button></form>` : '')
         + (extracted ? `<a role="button" href="${s.base}/character-reposition?panel=${s.panelNumber}&amp;character=${i}">Reposition Character</a>` : '')
         + (has ? `<form method="post" action="${s.base}/character-image-accept">${ids}<button>Accept Character Image</button></form>` : '')
       : `<form method="post" action="${s.base}/character-back">${ids}<button>Back to Render</button></form>`;
-    return `<fieldset>${title}${info}${shown}${controls}</fieldset>`;
+    return `<fieldset>${title}${info}${shown}${placed}${controls}</fieldset>`;
   }).join('');
 }

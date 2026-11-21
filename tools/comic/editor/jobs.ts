@@ -1,3 +1,4 @@
+import { requireMeasured } from './characterGuide';
 import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
 import { stitchComic, COMIC_FILE, PREVIEW_COMIC_FILE, previewSketchFileName } from '../stages/stitch';
@@ -27,6 +28,8 @@ import sharp from 'sharp';
 import { referenceNote } from './referenceChoice';
 import { join, relative, resolve, sep } from 'node:path';
 import { LayerJobs } from './layerJobs';
+import { CharacterSizeJobs } from './characterSizes';
+import { FloorEstimateJobs } from './floorEstimate';
 import { scaffoldComic, SITUATIONS_DIR, COMIC_SRC_DIR } from '../scaffold';
 import { writeFileAtomic } from '../fsutil';
 import { readStatus, writeStatus } from '../status';
@@ -101,8 +104,14 @@ export class EditorJobs {
   private busy = false;
   /** Background layer extractions (separate from comic jobs; they are not tied to a comic). */
   readonly layers: LayerJobs;
+  /** Character measure-silhouette generation (project-level, not tied to a comic). */
+  readonly sizes: CharacterSizeJobs;
+  /** AI floor-scale estimates for location images (drafts only; project-level). */
+  readonly estimates: FloorEstimateJobs;
   constructor(readonly root: string, readonly codex: Codex) {
     this.layers = new LayerJobs(root, codex);
+    this.sizes = new CharacterSizeJobs(root, codex);
+    this.estimates = new FloorEstimateJobs(root, codex);
     for (const comic of this.comics()) {
       const path = join(root, COMIC_SRC_DIR, comic, 'editor-job.json');
       if (!existsSync(path)) continue;
@@ -196,6 +205,7 @@ export class EditorJobs {
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new PanelError('Choose a valid panel.', 400);
     if (!Number.isInteger(character) || !panels.panels[panel - 1].characters[character]) throw new PanelError('Choose a valid character.', 400);
+    if (mode === 'onepass') requireMeasured(this.root, dir, comic, panel, panels.panels[panel - 1].characters, panels.panels[panel - 1].characters[character].character);
     if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
     const job: Job = { id: comic, comic, kind: 'character', panel, source: panels.source, state: 'running', [mode]: tweak.trim() ? { character, tweak: tweak.trim().slice(0, 2000) } : { character } };
     this.jobs.set(comic, job); this.launch(job); return { ...job };

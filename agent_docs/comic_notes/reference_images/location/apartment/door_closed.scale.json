@@ -1,0 +1,37 @@
+{
+  "source": "apartment/door_closed.png",
+  "quad": [
+    {
+      "x": 472.2,
+      "y": 614.4
+    },
+    {
+      "x": 1063.8,
+      "y": 614.4
+    },
+    {
+      "x": 1305.6,
+      "y": 921.6
+    },
+    {
+      "x": 230.4,
+      "y": 921.6
+    }
+  ],
+  "widthCm": 100,
+  "depthCm": 100,
+  "origin": "human",
+  "updated": "2026-11-18T01:37:35.192Z",
+  "verticalRef": {
+    "base": {
+      "x": 501.1,
+      "y": 758.3
+    },
+    "top": {
+      "x": 501.1,
+      "y": 491.7
+    },
+    "heightCm": 100,
+    "label": "Estimated from characters"
+  }
+}

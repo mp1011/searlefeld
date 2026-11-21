@@ -1,0 +1,7 @@
+{
+  "characters": {
+    "Ailan": { "standingCm": 175, "sittingCm": 126, "turnaround": "character/ailan/ailan-human-turnaround-v1.png" },
+    "Max": { "standingCm": 183, "sittingCm": 132, "turnaround": "character/max/max-turnaround-v1.png" },
+    "Roko": { "standingCm": 191, "sittingCm": 138, "turnaround": "character/roko/roko-turnaround-v1.png" }
+  }
+}

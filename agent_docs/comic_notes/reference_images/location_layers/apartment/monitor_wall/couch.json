@@ -1,0 +1,13 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "name": "couch",
+  "order": 2,
+  "region": {
+    "x": 434,
+    "y": 449,
+    "width": 601,
+    "height": 237
+  },
+  "prompt": "extract couch",
+  "created": "2026-11-21T02:54:04.234Z"
+}

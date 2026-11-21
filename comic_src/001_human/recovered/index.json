@@ -1,0 +1,258 @@
+{
+  "restored": [
+    {
+      "file": "02_character_max_onepass.png",
+      "fromLog": "035",
+      "width": 2400,
+      "height": 1200
+    },
+    {
+      "file": "02_character_roko_onepass.png",
+      "fromLog": "036",
+      "width": 2400,
+      "height": 1200
+    },
+    {
+      "file": "02_character_chinese_room_onepass.png",
+      "fromLog": "041",
+      "width": 2400,
+      "height": 1200
+    }
+  ],
+  "versions": [
+    {
+      "id": "001",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dbac-6270-7d32-9c9b-c0e8c0dcda15/exec-61c572bf-f426-4872-8ff2-46721f65b4d5.png",
+      "file": "001_ailan.png"
+    },
+    {
+      "id": "002",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dbb5-1bee-71d0-aded-c4c4ea12d5f5/exec-28cdbcdb-ef87-43c9-977f-ca1d8caca675.png",
+      "file": "002_max.png"
+    },
+    {
+      "id": "003",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dbc1-8d49-7c51-bb8e-f2e4f9c870c4/exec-956c95be-3138-4159-95c1-90146a17a845.png",
+      "file": "003_roko.png"
+    },
+    {
+      "id": "004",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dd17-b44f-7fc0-9540-b51b819979fa/exec-e4faf767-c2b4-476c-bc54-56129de16e16.png",
+      "file": "004_ailan.png"
+    },
+    {
+      "id": "005",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dd1b-2b74-7ca1-a992-ece295958d20/exec-bc498440-fb1a-4209-8534-68803b2a0b52.png",
+      "file": "005_ailan.png"
+    },
+    {
+      "id": "006",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1df9d-7ffe-7600-a500-a42c62c06b58/exec-f425f470-462b-41a1-981d-bee4c6a330ab.png",
+      "file": "006_ailan.png"
+    },
+    {
+      "id": "007",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dfbf-26f0-7100-b0b3-f42ecf72ab21/exec-7a9c9d16-2baf-4134-b1b9-aa15b231ca36.png",
+      "file": "007_ailan.png"
+    },
+    {
+      "id": "009",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dff4-a0b8-7813-aa46-1f24ee6c41a7/exec-0ab541a0-07c1-4ea2-9cb0-eff28d11819f.png",
+      "file": "009_max.png"
+    },
+    {
+      "id": "010",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dff6-e7a0-7ff3-bf06-48c636e39aac/exec-7ca2332f-cf7a-446a-936d-0c61523d5df6.png",
+      "file": "010_max.png"
+    },
+    {
+      "id": "011",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dffa-be33-7840-9ae5-e585672d3d69/exec-bace06fa-f0ce-4734-836b-5c5a23eaf82e.png",
+      "file": "011_max.png"
+    },
+    {
+      "id": "012",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1dfff-f3c7-7583-a12c-e255b0471192/exec-d42e85ff-190f-4a85-98d5-ff14f6bb00b4.png",
+      "file": "012_max.png"
+    },
+    {
+      "id": "013",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e018-c1e1-7e11-8bfd-184563d0b539/exec-2ab3d7bd-5391-4d64-b129-4956a32a0bdb.png",
+      "file": "013_roko.png"
+    },
+    {
+      "id": "014",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e023-51c2-7e20-b554-1048392ddec2/exec-f6baf3a6-b423-4334-b237-52df3c531b75.png",
+      "file": "014_roko.png"
+    },
+    {
+      "id": "015",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e02c-c8e4-7c32-801a-b648b8531f87/exec-7c7cd41d-2e9f-4d64-ad2c-2877e49d3c85.png",
+      "file": "015_roko.png"
+    },
+    {
+      "id": "016",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e031-31c2-7072-ab61-0dccd875a06f/exec-407651f1-cf8f-4b20-a2e5-ccfa8178198e.png",
+      "file": "016_roko.png"
+    },
+    {
+      "id": "017",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e035-1135-7a30-a679-93ed29cbfe53/exec-57b7047c-f7dd-457f-9175-0c86f581960b.png",
+      "file": "017_ailan.png"
+    },
+    {
+      "id": "018",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e109-5548-7bc1-8734-ceadf8cc8654/exec-3f7d978d-9811-45c3-a0ee-1cbb0e05ba5f.png",
+      "file": "018_ailan.png"
+    },
+    {
+      "id": "020",
+      "character": "image",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e11b-a8aa-7631-a897-7b2718eaf82b/exec-cf06cbd2-ec42-40bb-9271-babc8fd04965.png",
+      "file": "020_image.png"
+    },
+    {
+      "id": "021",
+      "character": "image",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e11e-df0c-7303-af92-be272348e3e8/exec-dceb95fd-0369-4146-be66-e3ccbb3fe6da.png",
+      "file": "021_image.png"
+    },
+    {
+      "id": "022",
+      "character": "image",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e1a1-b604-7790-ac4a-bcdda94987ae/exec-ec85f9ad-6167-47b3-8ce0-01f4d3b666b8.png",
+      "file": "022_image.png"
+    },
+    {
+      "id": "023",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e1a5-05e9-7783-8437-06865161ccc9/exec-2f6e5652-8a62-49c5-85a5-245edb6afaf3.png",
+      "file": "023_ailan.png"
+    },
+    {
+      "id": "024",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e1ab-175d-7640-b5d9-fb7d23198f10/exec-38c1f28b-d930-424a-9d34-b59e82f926c1.png",
+      "file": "024_ailan.png"
+    },
+    {
+      "id": "025",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1e1b1-3269-7c63-94bc-7a2870643786/exec-41bc6f52-3ad2-4788-be27-bfcc40574544.png",
+      "file": "025_ailan.png"
+    },
+    {
+      "id": "026",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1ec5b-4937-7a42-9b8d-e29c94fcfd58/exec-c2a5f4ae-cb8a-4a97-893c-cd6763f37fde.png",
+      "file": "026_ailan.png"
+    },
+    {
+      "id": "027",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1ec60-84a8-7bf1-b09c-a5f8314d185c/exec-7a9b5948-3855-4597-aed8-47e4d4d33fc0.png",
+      "file": "027_max.png"
+    },
+    {
+      "id": "028",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1ec63-6923-75b0-b503-c761d16fc231/exec-d830841c-a434-42a9-a0d7-0f7ee8c8eda0.png",
+      "file": "028_max.png"
+    },
+    {
+      "id": "029",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1eed6-a9f8-70a3-a65d-023288ded23f/exec-c684c4e7-6da7-4454-bb28-2b14f03c5247.png",
+      "file": "029_max.png"
+    },
+    {
+      "id": "030",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1eedd-24a2-7ec0-baa4-63bf9d268ff2/exec-936eac35-cbab-43c1-a59f-2be329eaedec.png",
+      "file": "030_max.png"
+    },
+    {
+      "id": "031",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1eee3-a8a8-7650-ad9a-30e785f1a55e/exec-5db2a295-15bf-4dfa-afb9-e74aecdda9bc.png",
+      "file": "031_roko.png"
+    },
+    {
+      "id": "032",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1ef16-4289-7622-8b05-28ad0ac375c3/exec-b9280252-94ac-4518-88c3-00e9ae1047d7.png",
+      "file": "032_roko.png"
+    },
+    {
+      "id": "033",
+      "character": "ailan",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f6b0-8479-7282-bc6c-2a71fced74af/exec-bc98dcc5-8830-41dd-8dcf-44bce5cd3183.png",
+      "file": "033_ailan.png"
+    },
+    {
+      "id": "034",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f6c1-d46f-7382-9b14-6f710cac4d83/exec-70985b56-0007-47f8-99be-bb7396fe5fbe.png",
+      "file": "034_max.png"
+    },
+    {
+      "id": "035",
+      "character": "max",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f6ec-4abb-7f13-b642-8a7903e1269c/exec-e82c8608-035f-48df-bc47-c347cc0917ea.png",
+      "file": "035_max.png"
+    },
+    {
+      "id": "036",
+      "character": "roko",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f917-c4ba-7b22-b8df-9b0943ba43b7/exec-64bb14f1-87df-4f60-b27d-24ab2c715dd6.png",
+      "file": "036_roko.png"
+    },
+    {
+      "id": "037",
+      "character": "Chinese Room",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f92a-80a7-7cc2-8c99-2cdfcf21eaac/exec-90fa8ec6-5645-4975-8d96-87fb673838d4.png",
+      "file": "037_chinese_room.png"
+    },
+    {
+      "id": "038",
+      "character": "Chinese Room",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f92c-e6b4-70b1-a931-dc9a81f33b22/exec-6e4a39cd-51e1-44a1-9e21-a314d81fedf8.png",
+      "file": "038_chinese_room.png"
+    },
+    {
+      "id": "039",
+      "character": "Chinese Room",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f95c-e52b-7ca0-be7d-d63bb50890da/exec-50d73d93-5312-4772-819d-841285b1c433.png",
+      "file": "039_chinese_room.png"
+    },
+    {
+      "id": "040",
+      "character": "Chinese Room",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f960-838b-7011-bbb3-1cbcbc3d87dd/exec-8b33112d-6f2d-40bf-9586-c45db0590dca.png",
+      "file": "040_chinese_room.png"
+    },
+    {
+      "id": "041",
+      "character": "Chinese Room",
+      "source": "C:/Users/mwpas/.codex/generated_images/01a1f963-60bf-7ba2-ab0e-fc291b785ceb/exec-defc487c-3dcf-4f5e-896f-41eadce17482.png",
+      "file": "041_chinese_room.png"
+    }
+  ]
+}

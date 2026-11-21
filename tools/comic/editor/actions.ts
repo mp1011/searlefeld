@@ -6,6 +6,9 @@ import { chooseReference } from './referenceChoice';
 import { saveSpeechPositions } from './speechPositions';
 import { layerSplitterView, parseSplitRequest } from './layerSplitterView';
 import { layerJobView } from './layerJobs';
+import { floorScaleView, saveScale, scaleFromForm, MEASURE_BASE, measureLink } from './floorScale';
+import { estimateJobView } from './floorEstimate';
+import { characterSizesView, characterSizeJobView, SIZES_BASE } from './characterSizes';
 import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
 import { approvePanel, PanelError, savePanel } from './panelEditor';
@@ -15,6 +18,7 @@ import { acceptCharacterImage, acceptCharacters, returnToRender, saveLayerOrder 
 import { characterSlug } from './characterMain';
 import { acceptPanelCharacterImage } from './characterPanelImage';
 import { routeRepositionAction } from './characterReposition';
+import { routeMeasureAction } from './characterMeasure';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPanels } from '../panels';
@@ -39,6 +43,8 @@ const editorLocation = (job: Job, root?: string): string =>
 export async function routeCropAction(jobs: EditorJobs, method: string, rawPath: string, body = ''): Promise<EditorResponse | undefined> {
   const repositioned = await routeRepositionAction(jobs, method, rawPath, body);
   if (repositioned) return repositioned;
+  const measured = await routeMeasureAction(jobs, method, rawPath, body);
+  if (measured) return measured;
   const match = /^\/comics\/([^/]+)\/crop$/.exec(rawPath.split('?')[0]);
   const previewMatch = /^\/comics\/([^/]+)\/crop-preview$/.exec(rawPath.split('?')[0]);
   if (method === 'GET' && previewMatch) {
@@ -96,6 +102,54 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         return html(error.status, 'Background Layer Splitter', layerSplitterView(jobs.root, `<p role="alert">${escape(error.message)}</p>`, '', jobs.layers.running()));
       }
     }
+    if (method === 'POST' && path === MEASURE_BASE) {
+      const form = new URLSearchParams(body);
+      try {
+        return redirect(measureLink(saveScale(jobs.root, form).source));
+      } catch (error) {
+        if (!(error instanceof PanelError)) throw error;
+        const source = (form.get('source') ?? '').trim();
+        return html(error.status, 'Background Measurement', floorScaleView(jobs.root, source, `<p role="alert">${escape(error.message)}</p>`, scaleFromForm(form, source), jobs.estimates));
+      }
+    }
+    if (method === 'POST' && path === `${MEASURE_BASE}/estimate`) {
+      const source = (new URLSearchParams(body).get('source') ?? '').trim();
+      try {
+        jobs.estimates.start(source);
+        return redirect(measureLink(source));
+      } catch (error) {
+        if (!(error instanceof PanelError)) throw error;
+        return html(error.status, 'Background Measurement', floorScaleView(jobs.root, source, `<p role="alert">${escape(error.message)}</p>`, undefined, jobs.estimates));
+      }
+    }
+    if (method === 'GET' && path === MEASURE_BASE) return html(200, 'Background Measurement', floorScaleView(jobs.root, new URLSearchParams(rawPath.split('?')[1] ?? '').get('source') ?? '', '', undefined, jobs.estimates));
+    const estAgent = /^\/background-measurement\/jobs\/([^/]+)\/(progress|terminate)$/.exec(path);
+    if (estAgent) {
+      const id = decodeURIComponent(estAgent[1]);
+      if (method === 'POST' && estAgent[2] === 'terminate') { const job = jobs.estimates.terminate(id); return redirect(measureLink(job.source)); }
+      if (method === 'GET' && estAgent[2] === 'progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.estimates.progress(id)) };
+    }
+    const estJob = /^\/background-measurement\/jobs\/([^/]+)$/.exec(path);
+    if (method === 'GET' && estJob) return html(200, 'Background Measurement', estimateJobView(jobs.estimates.get(decodeURIComponent(estJob[1]))));
+    if (method === 'POST' && path === `${SIZES_BASE}/generate`) {
+      try {
+        const form = new URLSearchParams(body);
+        jobs.sizes.start(form.get('character') ?? '', form.get('pose') ?? '');
+        return redirect(SIZES_BASE);
+      } catch (error) {
+        if (!(error instanceof PanelError)) throw error;
+        return html(error.status, 'Character Sizes', characterSizesView(jobs.root, jobs.sizes.running(), `<p role="alert">${escape(error.message)}</p>`));
+      }
+    }
+    if (method === 'GET' && path === SIZES_BASE) return html(200, 'Character Sizes', characterSizesView(jobs.root, jobs.sizes.running()));
+    const sizeAgent = /^\/character-sizes\/jobs\/([^/]+)\/(progress|terminate)$/.exec(path);
+    if (sizeAgent) {
+      const id = decodeURIComponent(sizeAgent[1]);
+      if (method === 'POST' && sizeAgent[2] === 'terminate') { jobs.sizes.terminate(id); return redirect(SIZES_BASE); }
+      if (method === 'GET' && sizeAgent[2] === 'progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.sizes.progress(id)) };
+    }
+    const sizeJob = /^\/character-sizes\/jobs\/([^/]+)$/.exec(path);
+    if (method === 'GET' && sizeJob) return html(200, 'Character Sizes', characterSizeJobView(jobs.sizes.get(decodeURIComponent(sizeJob[1]))));
     const layerEdit = /^\/layer-splitter\/layers\/(update|delete)$/.exec(path);
     if (method === 'POST' && layerEdit) {
       const form = new URLSearchParams(body);

@@ -1,0 +1,9 @@
+{
+  "tool": "image_gen.imagegen",
+  "mode": "built-in",
+  "prompt": "Edit input 1, the rear-view KraqN console reference. Replace ONLY the old thin embossed squid emblem with the EXACT new two-color squid/K symbol from input 2. Input 1 is the edit target and authority for hardware, composition and comic rendering; input 2 is the exact replacement graphic. Keep console silhouette, slate blue shell, charcoal grips, warm gray trim, shoulder buttons, screws, panel seams, three vent slots, ivory background, lighting and framing unchanged. Keep the existing KraqN wordmark below the emblem unchanged. Place the new symbol centered above KraqN at approximately the previous emblem's height, balanced as a modest manufacturer badge. Faithfully reproduce pointed indigo mantle and side fins, indigo left descending tentacle, two independent cyan tentacles emerging directly from underside of body, curving upper-right and lower-right to suggest K. Preserve symbol proportions, curves, separate tentacle roots and negative spaces. The symbol is printed directly on the casing in indigo and cyan, clean understated factory branding, with casing showing through all negative spaces. NO ivory square or sticker background behind the symbol. No redesign, no additional marks or text. One isolated console, rear view, polished inked comic prop reference.",
+  "inputs": [
+    "handheld-game-system-back-v1.png",
+    "kraqn-squid-k-two-color-v3.png"
+  ]
+}

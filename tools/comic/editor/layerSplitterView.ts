@@ -7,10 +7,11 @@ import { layerListView, layerOutlines } from './layerListView';
 import { listLayers } from './layerStore';
 import { spinnerBlock, SPINNER_STYLE } from './progressView';
 import { LAYER_JOBS_BASE, type LayerJob } from './layerJobs';
+import { measureLink } from './floorScale';
 
 export const LOCATION_DIR = 'agent_docs/comic_notes/reference_images/location';
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
-const assetUrl = (id: string, mtime: number) => `/assets/references/location/${id.split('/').map(encodeURIComponent).join('/')}?v=${mtime}`;
+export const assetUrl = (id: string, mtime: number) => `/assets/references/location/${id.split('/').map(encodeURIComponent).join('/')}?v=${mtime}`;
 
 /** Every image under the location reference folder (symlinks are never followed), as forward-slash ids. */
 export function listLocationImages(root: string): string[] {
@@ -54,7 +55,7 @@ export function layerSplitterView(root: string, notice = '', selected = '', runn
   if (!ids.length) return '<nav><a href="/">← All comics</a></nav><h1>Background Layer Splitter</h1><p role="status">No location images found.</p>';
   const layers = listLayers(root, current);
   const num = (name: string) => `<label>${name}<input name="${name}" type="number" min="0" step="1" required data-region-field="${name}"></label>`;
-  return `<nav><a href="/">← All comics</a></nav><h1>Background Layer Splitter</h1>${notice}${running ? `${SPINNER_STYLE}${spinnerBlock(running, `Extracting layer "${escape(running.request.name)}".`, LAYER_JOBS_BASE)}` : ''}<div class="region-editor"><p>Pick a source image, then drag over it to select the area to extract (or type the box in source-image pixels).</p>`
+  return `<nav><a href="/">← All comics</a></nav><h1>Background Layer Splitter</h1>${notice}${running ? `${SPINNER_STYLE}${spinnerBlock(running, `Extracting layer "${escape(running.request.name)}".`, LAYER_JOBS_BASE)}` : ''}<div class="region-editor"><p><a href="${measureLink(current)}">Measure floor and scale for this image</a></p><p>Pick a source image, then drag over it to select the area to extract (or type the box in source-image pixels).</p>`
     + `<label>Source image<select name="source" form="splitter-form" data-splitter-source>${ids.map(id => `<option value="${escape(id)}" data-url="${escape(url(id))}"${id === current ? ' selected' : ''}>${escape(id)}</option>`).join('')}</select></label>`
     + `<div class="region-stage" style="position:relative;display:inline-block;max-width:100%;touch-action:none"><img data-region-image src="${escape(url(current))}" alt="Source image" style="display:block;max-width:100%;cursor:crosshair">${layerOutlines(layers)}<div data-region-rect hidden style="position:absolute;box-sizing:border-box;border:3px solid #ffeb00;outline:1px solid #000;pointer-events:none"></div></div>`
     + `<form id="splitter-form" method="post" action="/layer-splitter"><div class="numbers">${num('x')}${num('y')}${num('width')}${num('height')}</div>`
