@@ -79,36 +79,6 @@ it('an invalid config shows a readable error instead of crashing', () => {
   expect(String(res.body)).toMatch(/role="alert"[^>]*>[^<]*Bea/);
 });
 
-it('generate route runs the agent, then writes the processed silhouette and sidecar', async () => {
-  const root = withTurnarounds(fixture());
-  const prompts: string[] = [];
-  const codex = { runNonInteractive: async (_dir: string, prompt: string) => {
-    prompts.push(prompt);
-    writeFileSync(/Save the PNG to: (.+)$/m.exec(prompt)![1], await figure());
-    return { exitCode: 0, output: '' };
-  } };
-  const jobs = new EditorJobs(root, codex as never);
-  const res = routeActions(jobs, 'POST', '/character-sizes/generate', 'character=ailan&pose=standing');
-  expect(res.status).toBe(303);
-  await vi.waitFor(() => expect(jobs.sizes.running()).toBeUndefined());
-  const target = silhouettePath(root, { slug: 'ailan' }, 'standing');
-  expect(existsSync(target)).toBe(true);
-  expect((await sharp(target).metadata()).height).toBe(20);
-  expect(JSON.parse(readFileSync(target.replace('.png', '.prompt.json'), 'utf8')).inputs[0].path).toContain('ailan-turnaround');
-  expect(prompts[0]).toContain('standing');
-});
-
-it('a failing agent saves nothing and the page offers the job error', async () => {
-  const root = withTurnarounds(fixture());
-  const jobs = new EditorJobs(root, { runNonInteractive: async () => ({ exitCode: 1, output: 'nope' }) } as never);
-  const res = routeActions(jobs, 'POST', '/character-sizes/generate', 'character=max&pose=sitting');
-  await vi.waitFor(() => expect(jobs.sizes.running()).toBeUndefined());
-  expect(existsSync(silhouettePath(root, { slug: 'max' }, 'sitting'))).toBe(false);
-  const id = [...(jobs.sizes as unknown as { jobs: Map<string, unknown> }).jobs.keys()][0];
-  expect(String(routeActions(jobs, 'GET', `/character-sizes/jobs/${id}`).body)).toContain('Nothing was saved');
-  expect(res.location).toBe('/character-sizes');
-});
-
 it('generate rejects an unknown character or pose', () => {
   const jobs = new EditorJobs(fixture(), {} as never);
   expect(routeActions(jobs, 'POST', '/character-sizes/generate', 'character=nobody&pose=standing').status).toBe(404);

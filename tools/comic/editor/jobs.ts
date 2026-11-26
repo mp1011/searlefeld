@@ -1,29 +1,31 @@
 import { requireMeasured } from './characterGuide';
 import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
-import { stitchComic, COMIC_FILE, PREVIEW_COMIC_FILE, previewSketchFileName } from '../stages/stitch';
+import { stitchComic, COMIC_FILE } from '../stages/stitch';
 import { validateCharacterPrerequisites } from '../characterValidity';
 import { stageCharacterScene, writeCharacterRecord } from './characterScene';
 import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type StagedTemp } from '../staged';
 import { validScene } from '../uiCharacter';
-import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
-import type { Codex, CodexResult } from '../codex';
-import { renderOnepass } from './characterOnepass';
-import { extractCharacter as extractCharacterImage } from './extractCharacter';
-import { tweakCharacterImage } from './characterTweak';
+import type { Codex, CodexResult, RunHooks } from '../codex';
+import { resolveOnepassMismatch, SizeMismatchError } from './characterOnepass';
+import { assertPromptCurrent, reviewContents } from './promptReview';
+import { assertReviewContext, cleanPromptReview, editCharacterPrompt, generateCharacterPrompt, prepareBasicCharacterPrompt, prepareCharacterPrompt, type CharacterPromptReview } from './characterPromptReview';
+import { resolveTweakMismatch } from './characterTweak';
+import { dropGenerated, publishGeneratedScene, type GeneratedImage } from './characterGenerated';
+import { clearPreviewTemp, publishPreview } from './sketchReview';
+import { isCandidateFlow, type CandidateFlow } from './candidateReview';
 import { withGenerationRules } from '../generationRules';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { loadPanels } from '../panels';
-import { sketchPrompt, stageSketchPrompt, type SketchStage } from '../stages/sketch';
 import { confined } from './app';
 import { PanelError, assertValidLayout, commitPanels } from './panelEditor';
 import { parseSuggestions, suggestPositionsPrompt } from '../stages/suggestBubbles';
 import { loadFont } from '../stages/bubbles';
 import { revisitPanel } from '../revisit';
-import { copyFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { imageSize, cropPrompt, parseCropHint, cropBox, cropAndResize, boxToHint, type CropHint } from '../stages/background_reference';
-import { candidateTweakPrompt, regionEditPrompt, seamBand, seamFixPrompt, type RegionBox } from './tweak';
+import type { RegionBox } from './tweak';
 import sharp from 'sharp';
 import { referenceNote } from './referenceChoice';
 import { join, relative, resolve, sep } from 'node:path';
@@ -32,6 +34,7 @@ import { CharacterSizeJobs } from './characterSizes';
 import { FloorEstimateJobs } from './floorEstimate';
 import { scaffoldComic, SITUATIONS_DIR, COMIC_SRC_DIR } from '../scaffold';
 import { writeFileAtomic } from '../fsutil';
+import { discardReviewedSave, reviewedSaveRecovery } from '../reviewedImage';
 import { readStatus, writeStatus } from '../status';
 import { fillPanels, panelDescriptionsPrompt, listCast, listReferences, validatePanelsFile } from '../stages/panels';
 
@@ -49,15 +52,22 @@ export interface Job {
   /** Preview sketch jobs: the stage (4-6) it was started from and how much of the panel it covers. */
   stage?: number;
   scope?: 'stage' | 'all';
+  /** Full-comic preview jobs: zero-based panel whose sketch request is under review or generating. */
+  previewStep?: number;
   panel?: number;
   comic: string;
   source: string;
-  state: 'running' | 'failed' | 'succeeded' | 'awaiting_review';
+  state: 'running' | 'failed' | 'succeeded' | 'awaiting_review' | 'awaiting_prompt_review';
+  promptReview?: CharacterPromptReview;
+  /** Revision already submitted; retained to make repeated POSTs idempotent. */
+  submittedPrompt?: string;
   /** How a reviewed candidate was settled. */
   resolution?: 'accepted' | 'rejected';
   /** Held generation result awaiting Accept/Reject (files live in `.candidates/<kind>-<panel>`). */
   candidate?: Staged;
   error?: string;
+  /** Agent output retained when a job fails, so it remains visible after reload. */
+  failureOutput?: string;
   /** Non-fatal notice for the reviewer, e.g. the generation rules could not be matched. */
   warning?: string;
   /** Prompts sent to the agent so far; absent in job files written before this field existed. */
@@ -78,12 +88,18 @@ export interface Job {
   previousCrop?: CropHint;
   /** Optional extra user instruction appended to every agent prompt of this job. */
   instructions?: string;
-  /** Character-stage one-pass render of one character (zero-based); publishes directly, no review. */
+  /** Basic generation runs directly from the user's prompt. */
+  basic?: { context: boolean };
+  /** Character-stage render: prepares a prompt review before generation; image acceptance stays separate. */
   onepass?: { character: number; tweak?: string };
-  /** Character-stage extraction of one character (zero-based) from its one-pass image; publishes directly, no review. */
+  /** Character-stage extraction of one character (zero-based) from its one-pass image; publishes only after prompt review. */
   extract?: { character: number };
   /** Character-stage tweak of the current Render image (one-pass or extracted) of one character (zero-based); publishes directly, no review. */
   tweakImage?: { character: number; tweak: string };
+  /** One-pass render that came back at the wrong size: the held image (a file in the comic folder) and both sizes. */
+  sizeMismatch?: { character: number; image: string; actual: { width: number; height: number }; expected: { width: number; height: number } };
+  /** Generated one-pass/tweak image held beside the prompt review until Accept or Discard. */
+  generated?: GeneratedImage;
   /** A tweak of the held candidate is running. */
   tweaking?: boolean;
   /** Number of successful tweaks applied to the held candidate. */
@@ -101,6 +117,7 @@ const OUTPUT_LIMIT = 200_000;
 export class EditorJobs {
   private jobs = new Map<string, Job>();
   private sessions = new Map<string, Session>();
+  private settlingGenerated = new Set<string>();
   private busy = false;
   /** Background layer extractions (separate from comic jobs; they are not tied to a comic). */
   readonly layers: LayerJobs;
@@ -118,12 +135,23 @@ export class EditorJobs {
       const job = JSON.parse(readFileSync(path, 'utf8')) as Job;
       if (job.id !== comic || job.comic !== comic || !['panels', 'background', 'character', 'speech', 'stitch', 'sketch'].includes(job.kind)) throw new Error(`Invalid job in ${comic}`);
       if (job.state === 'running') {
-        job.state = 'failed'; job.error = 'Server stopped during generation. Retry to resume this comic.';
+        job.state = 'failed'; job.tweaking = false;
+        const recovery = this.saveRecovery(job);
+        job.error = recovery ? recovery.failure ?? 'Server stopped during the image save.' : 'Server stopped during generation. Retry to resume this comic.';
         this.save(job);
       }
+      if (job.state === 'failed' && this.saveRecovery(job)) this.busy = true;
       if (job.state === 'awaiting_review') {
         this.busy = true;
         if (job.tweaking) { job.tweaking = false; job.error = 'Server stopped during the tweak. The previous image is unchanged.'; this.save(job); }
+      }
+      if (job.state === 'awaiting_prompt_review') {
+        this.busy = true;
+        const request = job.promptReview?.request;
+        if (request && request.revision === job.submittedPrompt) {
+          request.revision = randomUUID();
+          this.save(job);
+        }
       }
       this.jobs.set(job.id, job);
     }
@@ -152,6 +180,10 @@ export class EditorJobs {
   }
   private save(job: Job): void {
     writeFileAtomic(join(this.root, COMIC_SRC_DIR, job.comic, 'editor-job.json'), JSON.stringify(job, null, 2) + '\n');
+  }
+  saveRecovery(job: Job) {
+    const request = job.promptReview?.request;
+    if (request && request.revision === job.submittedPrompt) return reviewedSaveRecovery(join(this.root, COMIC_SRC_DIR, job.comic), request);
   }
   start(source: string): Job {
     source = normalize(source);
@@ -192,6 +224,152 @@ export class EditorJobs {
   }
   /** Starts a one-pass Render job for one character of a panel (character stage). */
   onepass(comic: string, panel: number, character: number, tweak = ''): Job { return this.characterJob(comic, panel, character, 'onepass', tweak); }
+  basicGenerate(comic: string, panel: number, text: string, context: boolean, character?: number): Job {
+    if (!comic || /[\\/:\0]/.test(comic) || comic === '.' || comic === '..') throw new PanelError('Invalid comic.', 400);
+    const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
+    if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new PanelError('Comic not found.', 404);
+    const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
+    const selected = panels.panels[panel - 1];
+    if (!Number.isInteger(panel) || !selected) throw new PanelError('Choose a valid panel.', 400);
+    if (character !== undefined && (!Number.isInteger(character) || !selected.characters[character])) throw new PanelError('Choose a valid character.', 400);
+    assertValidLayout(panels);
+    if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
+    const tweak = text.trim().slice(0, 2000);
+    const job: Job = { id: comic, comic, kind: 'character', panel, source: panels.source, state: 'running', basic: { context },
+      ...(character === undefined ? { instructions: tweak } : { onepass: { character, tweak } }) };
+    this.jobs.set(comic, job); this.launch(job); return { ...job };
+  }
+  private promptReviewJob(id: string, revision: string): Job {
+    const job = this.jobs.get(id);
+    if (job?.state !== 'awaiting_prompt_review' || !job.promptReview || job.promptReview.request.revision !== revision) throw new PanelError('This review is stale. Reopen the current prompt review.', 409);
+    return job;
+  }
+  savePromptReview(id: string, form: URLSearchParams): Job {
+    const job = this.promptReviewJob(id, form.get('revision') ?? '');
+    const previous = job.promptReview;
+    job.promptReview = editCharacterPrompt(this.root, job, form);
+    try { this.save(job); } catch (error) { job.promptReview = previous; throw error; }
+    return { ...job };
+  }
+  submitPromptReview(id: string, revision: string, form?: URLSearchParams): Job {
+    const previous = this.jobs.get(id);
+    if (previous?.submittedPrompt === revision) return { ...previous };
+    const job = this.promptReviewJob(id, revision);
+    if (form?.has('prompt')) {
+      const edited = editCharacterPrompt(this.root, job, form);
+      if (reviewContents(edited.request) !== reviewContents(job.promptReview!.request)) return this.savePromptReview(id, form);
+    }
+    assertReviewContext(this.root, job, job.promptReview!.plan);
+    assertPromptCurrent(this.root, join(this.root, COMIC_SRC_DIR, job.comic), job.promptReview!.request);
+    return this.startReviewedSave(job, revision, false);
+  }
+  recoverPromptSave(id: string, revision: string): Job {
+    const job = this.jobs.get(id);
+    if (!job || job.submittedPrompt !== revision) throw new PanelError('This image save is stale. Reopen the current job.', 409);
+    if (job.state === 'running' || (job.state !== 'failed' && !this.saveRecovery(job))) return { ...job };
+    if (!this.saveRecovery(job)?.available || !job.promptReview) throw new PanelError('The retained image is no longer accessible.', 409);
+    assertReviewContext(this.root, job, job.promptReview.plan);
+    assertPromptCurrent(this.root, join(this.root, COMIC_SRC_DIR, job.comic), job.promptReview.request);
+    return this.startReviewedSave(job, revision, true);
+  }
+  private startReviewedSave(job: Job, revision: string, recovery: boolean): Job {
+    const previous = { state: job.state, submittedPrompt: job.submittedPrompt, tweaking: job.tweaking };
+    job.state = 'running'; job.submittedPrompt = revision; this.busy = true;
+    if (isCandidateFlow(job.promptReview!.flow)) job.tweaking = true;
+    try { this.save(job); } catch (error) { Object.assign(job, previous); throw error; }
+    const priorOutput = job.failureOutput;
+    const session = this.newSession(job);
+    const flow = job.promptReview!.flow;
+    const hadGenerated = !!job.generated;
+    const run = recovery ? undefined : (prompt: string, label: string, hooks?: Pick<RunHooks, 'generates' | 'reviewed'>) => this.reviewRun(job, prompt, label, hooks);
+    void generateCharacterPrompt(this.root, job, run, () => {
+      if (session.terminated) throw new Error('Session terminated by user.');
+    }).then(staged => {
+      delete job.error;
+      if (job.generated) { job.state = job.basic ? 'awaiting_review' : 'awaiting_prompt_review'; }
+      else if (isCandidateFlow(flow)) { job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak; job.tweaking = false; job.state = 'awaiting_review'; if (this.autoAccepts(job)) this.accept(job.id); }
+      else if (staged) this.hold(job, staged);
+      else if (flow === 'preview') return this.nextPreviewPanel(job);
+      else job.state = 'succeeded';
+    }).catch(error => {
+      job.failureOutput = session.output || (recovery ? priorOutput : undefined);
+      if (this.saveRecovery(job)) {
+        job.state = 'failed'; job.tweaking = false; job.error = (error as Error).message;
+        if (session.terminated) this.discardPromptSave(job.id, revision);
+        return;
+      }
+      if (flow === 'preview') clearPreviewTemp(join(this.root, COMIC_SRC_DIR, job.comic));
+      if (hadGenerated && job.promptReview) { job.state = 'awaiting_prompt_review'; job.promptReview.message = `Generation failed: ${(error as Error).message} The earlier generated image is kept.`; return; }
+      if (isCandidateFlow(flow)) { job.state = 'awaiting_review'; job.tweaking = false; job.error = `${flow === 'seams' ? 'Fix Seams' : 'Tweak'} failed: ${(error as Error).message}
+The previous image is unchanged.`; return; }
+      if (error instanceof SizeMismatchError) job.sizeMismatch = { character: (job.tweakImage ?? job.onepass)!.character, image: error.heldImage, actual: error.actual, expected: error.expected };
+      job.state = 'failed'; job.error = (error as Error).message;
+    }).finally(() => {
+      const retained = this.saveRecovery(job);
+      if (job.state !== 'awaiting_prompt_review' && !(job.basic && job.state === 'awaiting_review') && !retained) delete job.promptReview;
+      else if (job.state === 'awaiting_prompt_review' && !retained && job.promptReview?.request.revision === revision) {
+        const { request } = job.promptReview;
+        job.promptReview = { ...job.promptReview, request: { ...request, revision: randomUUID() } };
+      }
+      try { this.save(job); } finally { this.busy = !!retained || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review'; }
+    }).catch(error => { job.state = 'failed'; job.error = `Cannot persist job: ${(error as Error).message}`; });
+    return { ...job };
+  }
+  discardPromptSave(id: string, revision: string): Job {
+    const job = this.jobs.get(id);
+    if (!job || job.submittedPrompt !== revision) throw new PanelError('This image save is stale. Reopen the current job.', 409);
+    if (job.state !== 'failed' || !job.promptReview || !this.saveRecovery(job)) return { ...job };
+    const { plan, request, flow } = job.promptReview;
+    const dir = join(this.root, COMIC_SRC_DIR, job.comic);
+    discardReviewedSave(dir, request);
+    delete job.error; delete job.failureOutput;
+    if (job.generated) {
+      job.state = 'awaiting_prompt_review';
+      job.promptReview.request = { ...request, revision: randomUUID() };
+    } else {
+      cleanPromptReview(plan, true);
+      delete job.promptReview;
+      job.state = job.candidate ? 'awaiting_review' : 'succeeded';
+      if (!job.candidate) job.resolution = 'rejected';
+    }
+    if (flow === 'preview') clearPreviewTemp(dir);
+    this.busy = job.state !== 'succeeded';
+    this.save(job);
+    return { ...job };
+  }
+  /** After a reviewed preview panel: prepare the next panel's separate review, or publish once every panel was reviewed and generated. */
+  private async nextPreviewPanel(job: Job): Promise<void> {
+    const dir = join(this.root, COMIC_SRC_DIR, job.comic);
+    const count = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels.length;
+    if ((job.previewStep ?? 0) + 1 < count) {
+      job.previewStep = (job.previewStep ?? 0) + 1; delete job.submittedPrompt;
+      job.promptReview = await prepareCharacterPrompt(this.root, job, (prompt, label, hooks) => this.reviewRun(job, prompt, label, hooks));
+      job.state = 'awaiting_prompt_review'; return;
+    }
+    await publishPreview(dir);
+    job.state = 'succeeded';
+  }
+  cancelPromptReview(id: string, revision: string): Job {
+    const job = this.promptReviewJob(id, revision), review = job.promptReview!;
+    if (isCandidateFlow(review.flow)) { // The held candidate is untouched; return to its acceptance review.
+      job.state = 'awaiting_review'; job.tweaking = false; delete job.promptReview;
+      try { this.save(job); } catch (error) { job.state = 'awaiting_prompt_review'; job.promptReview = review; throw error; }
+      cleanPromptReview(review.plan);
+      return { ...job };
+    }
+    const generated = job.generated;
+    job.state = 'succeeded'; job.resolution = 'rejected'; delete job.promptReview; delete job.generated;
+    try { this.save(job); } catch (error) { job.state = 'awaiting_prompt_review'; job.promptReview = review; if (generated) job.generated = generated; throw error; }
+    if (generated) rmSync(join(this.root, COMIC_SRC_DIR, job.comic, generated.image), { force: true });
+    cleanPromptReview(review.plan); this.busy = false;
+    if (review.flow === 'preview') clearPreviewTemp(join(this.root, COMIC_SRC_DIR, job.comic));
+    return { ...job };
+  }
+  private reviewRun(job: Job, prompt: string, label: string, hooks?: Pick<RunHooks, 'generates' | 'reviewed'>): Promise<CodexResult> {
+    (job.prompts ??= []).push({ label, text: prompt });
+    this.save(job);
+    return this.exec(job, join(this.root, COMIC_SRC_DIR, job.comic), prompt, undefined, hooks);
+  }
   /** Starts a job that lifts one character out of its one-pass image into a transparent image and builds the overlay. */
   extractCharacter(comic: string, panel: number, character: number): Job { return this.characterJob(comic, panel, character, 'extract'); }
   /** Starts a job that revises the character's current Render image with a prompt. */
@@ -206,6 +384,8 @@ export class EditorJobs {
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new PanelError('Choose a valid panel.', 400);
     if (!Number.isInteger(character) || !panels.panels[panel - 1].characters[character]) throw new PanelError('Choose a valid character.', 400);
     if (mode === 'onepass') requireMeasured(this.root, dir, comic, panel, panels.panels[panel - 1].characters, panels.panels[panel - 1].characters[character].character);
+    const previous = this.jobs.get(comic);
+    if (previous?.[mode]?.character === character && previous.panel === panel && ['running', 'awaiting_prompt_review'].includes(previous.state)) return { ...previous };
     if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
     const job: Job = { id: comic, comic, kind: 'character', panel, source: panels.source, state: 'running', [mode]: tweak.trim() ? { character, tweak: tweak.trim().slice(0, 2000) } : { character } };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
@@ -263,18 +443,21 @@ export class EditorJobs {
   }
   /** Starts a fresh session record for a job's next agent work (output of the previous one is dropped). */
   private newSession(job: Job): Session {
+    delete job.failureOutput;
     const session: Session = { output: '', abort: new AbortController(), terminated: false };
     this.sessions.set(job.id, session);
     return session;
   }
   /** Runs one non-interactive agent call, streaming its output into the job's session; refuses once terminated. */
-  private async exec(job: Job, cwd: string, prompt: string, codex: Codex = this.codex): Promise<CodexResult> {
+  private async exec(job: Job, cwd: string, prompt: string, codex: Codex = this.codex, hooks?: Pick<RunHooks, 'generates' | 'reviewed'>): Promise<CodexResult> {
     const session = this.sessions.get(job.id) ?? this.newSession(job);
     if (session.terminated) throw new Error('Session terminated by user.');
     const result = await codex.runNonInteractive(cwd, prompt, {
+      ...hooks,
       signal: session.abort.signal,
       onOutput: chunk => { session.output = (session.output + chunk).slice(-OUTPUT_LIMIT); },
     });
+    if (!session.output && result.output) session.output = result.output.slice(-OUTPUT_LIMIT);
     if (session.terminated) throw new Error('Session terminated by user.');
     return result;
   }
@@ -318,7 +501,48 @@ export class EditorJobs {
     const job = this.jobs.get(id);
     if (!job) throw new Error('Job not found');
     if (job.state !== 'failed' || job.kind === 'panels') return { ...job };
+    if (job.promptReview) { cleanPromptReview(job.promptReview.plan); delete job.promptReview; }
+    if (job.preview) clearPreviewTemp(join(this.root, COMIC_SRC_DIR, job.comic));
+    if (job.sizeMismatch) { rmSync(join(this.root, COMIC_SRC_DIR, job.comic, job.sizeMismatch.image), { force: true }); delete job.sizeMismatch; }
     job.state = 'succeeded'; job.resolution = 'rejected'; delete job.error;
+    this.save(job);
+    return { ...job };
+  }
+  /** Settles the held generated image of a reviewed one-pass/tweak: Accept publishes it (resized first for `resize`); Discard leaves the previous image, extraction and approvals untouched. */
+  async settleGenerated(id: string, choice: 'accept' | 'resize' | 'discard'): Promise<Job> {
+    const job = this.jobs.get(id);
+    if (!job?.generated || job.state !== (job.basic ? 'awaiting_review' : 'awaiting_prompt_review') || !job.promptReview || !job.panel) throw new PanelError('No generated image is waiting.', 409);
+    if (this.settlingGenerated.has(id)) throw new PanelError('The generated image is already being saved.', 409);
+    this.settlingGenerated.add(id);
+    try {
+      const review = job.promptReview;
+      const assertCurrent = () => assertReviewContext(this.root, job, review.plan);
+      if (choice !== 'discard') {
+        if (job.basic) assertCurrent();
+        if (job.generated.character === undefined) {
+          const dir = join(this.root, COMIC_SRC_DIR, job.comic);
+          await publishGeneratedScene(dir, job.panel - 1, job.generated, choice, assertCurrent);
+          writeCharacterRecord(dir, job.panel - 1);
+        } else {
+          if (job.tweakImage) await resolveTweakMismatch(this.root, job.comic, job.panel, job.generated.character, choice);
+          else await resolveOnepassMismatch(this.root, job.comic, job.panel, job.generated.character, choice, job.basic ? assertCurrent : undefined);
+        }
+      }
+      dropGenerated(this.root, job); delete job.promptReview;
+      job.state = 'succeeded'; job.resolution = choice === 'discard' ? 'rejected' : 'accepted';
+      this.save(job); cleanPromptReview(review.plan); this.busy = false;
+      return { ...job };
+    } finally {
+      this.settlingGenerated.delete(id);
+    }
+  }
+  /** Settles a wrong-sized one-pass render by resizing it to the panel or keeping it as rendered. */
+  async resolveSizeMismatch(id: string, choice: 'resize' | 'accept'): Promise<Job> {
+    const job = this.jobs.get(id);
+    if (!job?.sizeMismatch || job.state !== 'failed' || !(job.onepass || job.tweakImage) || !job.panel) throw new PanelError('No wrong-sized image is waiting.', 409);
+    if (job.tweakImage) await resolveTweakMismatch(this.root, job.comic, job.panel, job.sizeMismatch.character, choice);
+    else await resolveOnepassMismatch(this.root, job.comic, job.panel, job.sizeMismatch.character, choice);
+    delete job.sizeMismatch; delete job.error; job.state = 'succeeded'; job.resolution = 'accepted';
     this.save(job);
     return { ...job };
   }
@@ -392,73 +616,22 @@ export class EditorJobs {
     this.newSession(job);
     if (job.region) job.region.request = text;
     this.save(job);
-    void this.runTweak(job, text);
+    void this.prepareCandidateReview(job, text, job.kind === 'speech' ? 'speech' : job.region ? 'region' : 'candidate');
     return { ...job };
   }
-  private async runTweak(job: Job, text: string): Promise<void> {
-    const held = this.candidatePath(job), current = join(held, job.candidate!.files[job.candidate!.files.length - 1]);
-    const temp = join(held, `${randomUUID()}_tweak.png`);
+  /** Every candidate tweak, region edit and seam fix is prepared for prompt review; the held candidate is untouched until a reviewed generation succeeds. */
+  private async prepareCandidateReview(job: Job, text: string, flow: CandidateFlow): Promise<void> {
+    const target = join(this.candidatePath(job), job.candidate!.files[job.candidate!.files.length - 1]);
     try {
-      if (job.kind === 'speech') await this.speechTweak(job, text, held);
-      else {
-      const published = join(this.root, COMIC_SRC_DIR, job.comic, job.candidate!.files[job.candidate!.files.length - 1]);
-      const base = job.region ? published : current;
-      const before = await imageSize(base);
-      copyFileSync(base, temp);
-      const originals = (job.prompts ?? []).filter(p => p.label.startsWith('Prompt '));
-      const original = originals[originals.length - 1]?.text;
-      const prompt = (job.region ? regionEditPrompt(original, published, temp, job.region, text, before) : candidateTweakPrompt(original, current, temp, text, published)) + referenceNote(this.root, join(this.root, COMIC_SRC_DIR, job.comic), job.kind, job.panel);
-      (job.prompts ??= []).push({ label: `${job.region ? 'Region edit' : 'Tweak'} ${job.prompts.filter(p => p.label.startsWith(job.region ? 'Region edit ' : 'Tweak ')).length + 1}`, text: prompt });
-      try { this.save(job); } catch { /* Progress display is best effort. */ }
-      const result = await this.exec(job, join(this.root, COMIC_SRC_DIR, job.comic), prompt);
-      if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} while tweaking: ${result.output.slice(-2000)}`);
-      const after = await imageSize(temp);
-      if (after.width !== before.width || after.height !== before.height) throw new Error(`Tweaked image is ${after.width}x${after.height}, expected ${before.width}x${before.height}.`);
-      if (job.region) {
-        // The script pastes the rectangle (no blending), so pixels outside it stay identical to the original.
-        const { x: left, y: top, width, height } = job.region;
-        const piece = await sharp(temp).extract({ left, top, width, height }).toBuffer();
-        writeFileSync(temp, await sharp(published).composite([{ input: piece, left, top }]).png().toBuffer());
-      }
-      renameSync(temp, current);
-      }
-      job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak;
-      job.tweaking = false;
-      if (this.autoAccepts(job)) this.accept(job.id);
+      job.promptReview = await prepareCharacterPrompt(this.root, job, (prompt, label, hooks) => this.reviewRun(job, prompt, label, hooks), { path: target, text, flow });
+      job.state = 'awaiting_prompt_review'; job.tweaking = false;
     } catch (error) {
-      job.error = `Tweak failed: ${(error as Error).message}\nThe previous image is unchanged.`;
-      if (this.autoAccepts(job)) { rmSync(held, { recursive: true, force: true }); delete job.candidate; job.state = 'failed'; this.busy = false; }
-    } finally {
-      rmSync(temp, { force: true });
-      job.tweaking = false;
-      try { this.save(job); } catch { /* In-memory state stays correct. */ }
-    }
+      job.failureOutput = this.sessions.get(job.id)?.output || undefined;
+      job.error = `Tweak failed: ${(error as Error).message}
+The previous image is unchanged.`; job.tweaking = false;
+    } finally { try { this.save(job); } catch { /* In-memory state stays correct. */ } }
   }
-  /** Tweaks the held speech layer (drawn on the key colour for the agent), then re-keys it and rebuilds the composite so both files agree. */
-  private async speechTweak(job: Job, text: string, held: string): Promise<void> {
-    const dir = join(this.root, COMIC_SRC_DIR, job.comic), index = job.panel! - 1;
-    const layer = join(held, speechLayerFileName(index)), composite = join(held, speechFileName(index));
-    const guide = join(held, `${randomUUID()}_guide.png`), temp = join(held, `${randomUUID()}_speech_tweak.png`), keyed = join(held, `${randomUUID()}_keyed.png`);
-    try {
-      const before = await imageSize(layer);
-      const flat = await sharp({ create: { width: before.width, height: before.height, channels: 3, background: KEY_COLOR } }).composite([{ input: layer }]).png().toBuffer();
-      writeFileSync(guide, flat); writeFileSync(temp, flat);
-      const originals = (job.prompts ?? []).filter(p => p.label.startsWith('Prompt '));
-      const note = ` The image contains only speech bubbles on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, keep that colour out of the bubbles and text, and keep every line of text spelled exactly as it is unless the request says otherwise.`;
-      const prompt = candidateTweakPrompt(originals[originals.length - 1]?.text, guide, temp, text) + note + referenceNote(this.root, dir, job.kind, job.panel);
-      (job.prompts ??= []).push({ label: `Tweak ${job.prompts.filter(p => p.label.startsWith('Tweak ')).length + 1}`, text: prompt });
-      try { this.save(job); } catch { /* Progress display is best effort. */ }
-      const result = await this.exec(job, dir, prompt);
-      if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} while tweaking: ${result.output.slice(-2000)}`);
-      const after = await imageSize(temp);
-      if (after.width !== before.width || after.height !== before.height) throw new Error(`Tweaked image is ${after.width}x${after.height}, expected ${before.width}x${before.height}.`);
-      writeFileSync(keyed, await keyToAlpha(readFileSync(temp)));
-      const scene = join(dir, characterFileName(index)), rebuilt = join(held, `${randomUUID()}_composite.png`);
-      try { await compositeLayer(keyed, scene, rebuilt); renameSync(rebuilt, composite); } finally { rmSync(rebuilt, { force: true }); }
-      renameSync(keyed, layer);
-    } finally { rmSync(guide, { force: true }); rmSync(keyed, { force: true }); }
-  }
-  /** Blends the border of a held region-edit candidate: only a band around the region border is taken from the agent's output. */
+  /** Prepares a separate reviewed request to blend the border of a held region-edit candidate; nothing is generated until it is submitted. */
   fixSeams(id: string): Job {
     const job = this.reviewable(id);
     if (!job?.region) throw new PanelError('Fix Seams is only available for a region edit awaiting review.', 400);
@@ -466,34 +639,8 @@ export class EditorJobs {
     job.tweaking = true; delete job.error; delete job.lastTweak;
     this.newSession(job);
     this.save(job);
-    void this.runSeams(job);
+    void this.prepareCandidateReview(job, '', 'seams');
     return { ...job };
-  }
-  private async runSeams(job: Job): Promise<void> {
-    const held = this.candidatePath(job), current = join(held, job.candidate!.files[job.candidate!.files.length - 1]);
-    const temp = join(held, `${randomUUID()}_seams.png`);
-    try {
-      const before = await imageSize(current);
-      copyFileSync(current, temp);
-      const prompt = seamFixPrompt(current, temp, job.region!, before);
-      (job.prompts ??= []).push({ label: `Fix seams ${job.prompts.filter(p => p.label.startsWith('Fix seams ')).length + 1}`, text: prompt });
-      try { this.save(job); } catch { /* Progress display is best effort. */ }
-      const result = await this.exec(job, join(this.root, COMIC_SRC_DIR, job.comic), prompt);
-      if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} while fixing seams: ${result.output.slice(-2000)}`);
-      const after = await imageSize(temp);
-      if (after.width !== before.width || after.height !== before.height) throw new Error(`Seam-fixed image is ${after.width}x${after.height}, expected ${before.width}x${before.height}.`);
-      const pieces = await Promise.all(seamBand(job.region!, before).map(async r => ({ input: await sharp(temp).extract(r).toBuffer(), left: r.left, top: r.top })));
-      writeFileSync(temp, await sharp(current).composite(pieces).png().toBuffer());
-      renameSync(temp, current);
-      job.tweaks = (job.tweaks ?? 0) + 1;
-    } catch (error) {
-      job.error = `Fix Seams failed: ${(error as Error).message}
-The previous image is unchanged.`;
-    } finally {
-      rmSync(temp, { force: true });
-      job.tweaking = false;
-      try { this.save(job); } catch { /* In-memory state stays correct. */ }
-    }
   }
   /** Discards the held candidate; artifacts and approvals stay untouched. */
   reject(id: string): Job {
@@ -508,12 +655,24 @@ The previous image is unchanged.`;
   private launch(job: Job): void {
     this.busy = true; job.state = 'running'; delete job.error;
     this.newSession(job);
+    if (job.promptReview) { cleanPromptReview(job.promptReview.plan); delete job.promptReview; }
+    delete job.submittedPrompt;
     job.prompts = []; delete job.mode; delete job.imageSource; delete job.crop; delete job.resolution;
-    delete job.tweaks; delete job.lastTweak; delete job.tweaking; delete job.warning;
+    delete job.tweaks; delete job.lastTweak; delete job.tweaking; delete job.warning; delete job.sizeMismatch; delete job.previewStep;
     try { this.save(job); } catch (error) { this.busy = false; throw error; }
-    void this.generate(job).catch(error => {
+    const run = async () => {
+      if (!job.basic) { await this.generate(job); return false; }
+      job.promptReview = prepareBasicCharacterPrompt(this.root, job);
+      this.startReviewedSave(job, job.promptReview.request.revision, false);
+      return true;
+    };
+    void run().catch(error => {
+      job.failureOutput = this.sessions.get(job.id)?.output || undefined;
       job.state = 'failed'; job.error = `${(error as Error).message}\nRetry resumes ${job.comic}.`;
-    }).finally(() => { try { this.save(job); } finally { this.busy = job.state === 'awaiting_review'; } }).catch(error => {
+    }).then(startedSave => {
+      if (startedSave) return; // The save runner owns persistence and the busy flag.
+      try { this.save(job); } finally { this.busy = job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review'; }
+    }).catch(error => {
       job.state = 'failed'; job.error = `Cannot persist job: ${(error as Error).message}`;
     });
   }
@@ -530,9 +689,14 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       try { this.save(job); } catch { /* Progress display is best effort. */ }
       return this.exec(job, cwd, prompt, base);
     } };
-    if (job.extract) { await extractCharacterImage(this.root, job.comic, job.panel!, job.extract.character, recording); job.state = 'succeeded'; return; }
-    if (job.tweakImage) { await tweakCharacterImage(this.root, job.comic, job.panel!, job.tweakImage.character, recording, job.tweakImage.tweak); job.state = 'succeeded'; return; }
-    if (job.onepass) { await renderOnepass(this.root, job.comic, job.panel!, job.onepass.character, recording, job.onepass.tweak); job.state = 'succeeded'; return; }
+    const castPanel = job.kind === 'character' && !job.referenceCrop ? (() => { try { return loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[job.panel! - 1]; } catch { return undefined; } })() : undefined;
+    const sceneReview = !!castPanel && castPanel.style !== 'sketch' && castPanel.characters.some(c => c.character.trim());
+    const sketchReview = job.kind === 'sketch' || (job.kind === 'stitch' && !!job.preview);
+    if (job.onepass || job.tweakImage || job.extract || sceneReview || sketchReview) {
+      if (job.kind === 'stitch') { clearPreviewTemp(dir); job.previewStep = 0; }
+      job.promptReview = await prepareCharacterPrompt(this.root, job, (prompt, label, hooks) => this.reviewRun(job, prompt, label, hooks));
+      job.state = 'awaiting_prompt_review'; return;
+    }
     const ruled = withGenerationRules(recording, message => { job.warning = message; });
     if (job.referenceCrop) {
       const reference = confined(join(this.root, 'agent_docs/comic_notes/reference_images'), job.referenceCrop);
@@ -575,24 +739,6 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       const panel = panelAt();
       if (panel && dialogueLines(panel).length === 0) mechanical(characterFileName(job.panel! - 1));
     }
-    if (job.kind === 'stitch' && job.preview) {
-      const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels;
-      mkdirSync(join(dir, '.candidates'), { recursive: true });
-      const sheet = (file: string) => resolve(this.root, 'agent_docs', 'comic_notes', 'reference_images', file);
-      const made: { temp: string; name: string }[] = [];
-      try {
-        for (const [i, panel] of panels.entries()) {
-          const temp = join(dir, '.candidates', `${randomUUID()}_preview.png`);
-          made.push({ temp, name: previewSketchFileName(i) });
-          const result = await ruled.runNonInteractive(dir, sketchPrompt(panel, temp, sheet), { generates: temp });
-          if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} without writing the sketch for panel ${i + 1}: ${result.output.slice(-2000)}`);
-          await imageSize(temp);
-        }
-        for (const { temp, name } of made) renameSync(temp, join(dir, name));
-      } finally { for (const { temp } of made) rmSync(temp, { force: true }); }
-      await stitchComic(dir, { names: previewSketchFileName, output: PREVIEW_COMIC_FILE });
-      job.state = 'succeeded'; return;
-    }
     if (job.kind === 'stitch') {
       const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels;
       const status = readStatus(dir);
@@ -603,22 +749,6 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       const current = { ...JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')), ...readStatus(dir) };
       writeStatus(dir, { ...current, stage: 8, completed: [...new Set([...current.completed, 7])], editorSelection: { stage: 7, panel: 0 } });
       job.state = 'succeeded'; return;
-    }
-    if (job.kind === 'sketch') {
-      const panel = panelAt();
-      if (!panel) throw new Error('Panel no longer exists');
-      const stage: SketchStage = job.stage === 5 ? 'character' : 'speech';
-      const name = job.stage === 5 ? characterFileName(job.panel! - 1) : speechFileName(job.panel! - 1); // A sketch is saved as the stage's panel image.
-      mkdirSync(join(dir, '.candidates'), { recursive: true });
-      const temp = join(dir, '.candidates', `${randomUUID()}_sketch.png`);
-      const sheet = (file: string) => resolve(this.root, 'agent_docs', 'comic_notes', 'reference_images', file);
-      try {
-        const prompt = job.scope === 'all' ? sketchPrompt(panel, temp, sheet) : stageSketchPrompt(panel, stage, temp, sheet);
-        const result = await ruled.runNonInteractive(dir, prompt, { generates: temp });
-        if (result.exitCode !== 0 || !existsSync(temp)) throw new Error(`Codex exited ${result.exitCode} without writing the sketch: ${result.output.slice(-2000)}`);
-        await imageSize(temp);
-      } catch (error) { rmSync(temp, { force: true }); throw error; }
-      this.hold(job, { files: [{ name, temp }], inputs: [] }); return;
     }
     if (job.kind === 'speech') {
       const undo = job.suggest ? await this.applySuggestion(job, dir) : undefined;

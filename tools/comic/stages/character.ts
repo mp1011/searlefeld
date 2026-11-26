@@ -1,10 +1,15 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { loadPanels, type Panel } from '../panels';
 import { backgroundFileName, panelPixelSize, tweakPrompt } from './background';
-import { characterDescription } from './character_references';
+import { characterDescription, characterReference } from './character_references';
 import { reviewPanels, type PanelResult } from './review';
-import { KEY_COLOR_HEX, keyAndComposite, transparentLike } from './layers';
+import { KEY_COLOR_HEX, decodeStrict, keyAndComposite, transparentLike } from './layers';
+import { cliRequestFields } from '../cliRequest';
+import { readPending, reviewAndGenerate, type CliOperation, type CliOutcome } from '../cliReview';
+import { writeFileAtomic } from '../fsutil';
+import { candidateTweakPrompt } from '../editor/tweak';
 import { enforceStyle, ensureStyle, stylePrompt } from './style';
 import type { StageContext, StageHandler } from './index';
 
@@ -74,11 +79,30 @@ export function characterTweakPrompt(layerPath: string, panel?: Panel): string {
   return `${tweakPrompt(layerPath, panel)} The image contains only the characters on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, with no other background, and keep that colour out of the characters.`;
 }
 
+/** Reviewed tweak request for the character layer: the layer is edited as a copy and keyed back to transparency after publication. */
+export function characterTweakRequestPrompt(layerCopy: string, destination: string, layer: string, request: string): string {
+  return `${candidateTweakPrompt(undefined, layerCopy, destination, request, layer)} The image contains only the characters on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, with no other background, and keep that colour out of the characters.`;
+}
+
 export const characterStage: StageHandler = async (ctx: StageContext) => {
   // comic_src/NNN_name -> repo root
   const repoRoot = dirname(dirname(ctx.comicDir));
   const sheetPath = (sheet: string) => resolve(repoRoot, 'agent_docs', 'comic_notes', 'reference_images', sheet);
   const loadCurrent = () => loadPanels(readFileSync(join(ctx.comicDir, 'panels.json'), 'utf8'));
+  const num = (index: number) => String(index).padStart(2, '0');
+
+  /** Every image run waits for its own explicit review; a validated result is returned for publication. */
+  const reviewed = async (key: string, build: () => Promise<CliOperation | undefined>): Promise<{ bytes: Buffer; complete: () => void } | string> => {
+    const outcome: CliOutcome = await reviewAndGenerate(ctx, build, key);
+    if (outcome.status !== 'generated') return outcome.message;
+    const bytes = readFileSync(outcome.destination);
+    try { await decodeStrict(bytes); } catch (e) {
+      rmSync(outcome.destination, { force: true });
+      return `The generated image is not a usable PNG (${(e as Error).message}); existing artwork is unchanged and the review is still pending.`;
+    }
+    try { outcome.assertCurrent(); } catch (e) { return (e as Error).message; }
+    return { bytes, complete: outcome.complete };
+  };
 
   const generate = async (index: number): Promise<PanelResult> => {
     let panel: Panel;
@@ -92,30 +116,80 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
     if (!existsSync(background)) return { ok: false, message: `background image not found: ${background}` };
     const composite = join(ctx.comicDir, characterFileName(index));
     const destination = join(ctx.comicDir, characterLayerFileName(index));
-    rmSync(destination, { force: true });
-    rmSync(composite, { force: true });
     const mask = join(ctx.comicDir, foregroundMaskFileName(index));
-    rmSync(mask, { force: true });
     if (!panel.characters.some((c) => c.character.trim())) {
+      // Mechanical: a transparent layer over the background, no image generation.
+      rmSync(mask, { force: true });
       writeFileSync(destination, await transparentLike(readFileSync(background)));
       await keyAndComposite(destination, background, composite);
       return { ok: true, message: composite };
-    }
-    if (panel.background.foreground?.trim()) {
-      const made = await ctx.codex.runNonInteractive(ctx.comicDir, foregroundMaskPrompt(panel, background, mask));
-      if (!existsSync(mask)) return { ok: false, message: `Codex exited ${made.exitCode} without writing ${mask}` };
     }
     if (!panel.style) {
       await ensureStyle(ctx, index);
       panel = loadCurrent().panels[index];
     }
-    const result = await ctx.codex.runNonInteractive(ctx.comicDir, characterPrompt(panel, background, destination, sheetPath), { generates: destination });
-    if (!existsSync(destination)) {
-      return { ok: false, message: `Codex exited ${result.exitCode} without writing ${destination}` };
+    const hasForeground = !!panel.background.foreground?.trim();
+    const maskKey = `mask-${num(index)}`;
+    const restyleKey = `restyle-${num(index)}`;
+    const restyle = async (failure?: string): Promise<string | undefined> => {
+      const corrected = await reviewed(restyleKey, async () => {
+        const copy = join(ctx.comicDir, `${randomUUID()}.cli-input.png`), temp = join(ctx.comicDir, `${randomUUID()}.cli-restyle.png`);
+        copyFileSync(destination, copy);
+        return {
+          key: restyleKey, title: `Corrective sketch redraw for panel ${index}`, destination: temp,
+          request: cliRequestFields(ctx.comicDir, index, 'tweak', 'character layer', `Redraw this image as a sketch, keeping every size, position and angle exactly as they are. ${stylePrompt(panel)} Keep the flat ${KEY_COLOR_HEX} (pure magenta) background.`), inputs: [{ path: copy, role: 'image to redraw as a sketch' }],
+          temporaryInputs: [copy], contextFiles: ['panels.json', characterLayerFileName(index)], target: characterLayerFileName(index),
+        };
+      });
+      if (typeof corrected === 'string') return failure ? `${failure}. ${corrected}` : corrected;
+      writeFileAtomic(destination, corrected.bytes);
+      corrected.complete();
+      const verdict = await enforceStyle(ctx, panel, destination);
+      return verdict ? `${verdict} after the reviewed redraw` : undefined;
+    };
+    if (readPending(ctx.comicDir, restyleKey)) {
+      const failure = await restyle();
+      if (failure) return { ok: false, message: failure };
+      await keyAndComposite(destination, background, composite, hasForeground ? mask : undefined);
+      return { ok: true, message: composite };
     }
+    if (hasForeground && (!existsSync(mask) || statSync(mask).mtimeMs < statSync(background).mtimeMs || existsSync(join(ctx.comicDir, 'cli-review', `${maskKey}.json`)))) {
+      const made = await reviewed(maskKey, async () => {
+        const temp = join(ctx.comicDir, `${randomUUID()}.cli-mask.png`);
+        return {
+          key: maskKey, title: `Foreground mask for panel ${index}`, destination: temp,
+          request: cliRequestFields(ctx.comicDir, index, 'mask', panel.background.foreground!.trim(), ''), inputs: [{ path: background, role: 'background image' }],
+          temporaryInputs: [], contextFiles: ['panels.json', backgroundFileName(index)],
+        };
+      });
+      if (typeof made === 'string') return { ok: false, message: made };
+      writeFileAtomic(mask, made.bytes);
+      made.complete();
+    }
+    const rendered = await reviewed(`render-${num(index)}`, async () => {
+      const temp = join(ctx.comicDir, `${randomUUID()}.cli-render.png`);
+      const inputs = [{ path: background, role: 'background image (scene, positions and scale)' }];
+      for (const c of panel.characters.filter((c) => c.character.trim())) {
+        const sheet = characterReference(c.character)?.sheet;
+        if (sheet) inputs.push({ path: sheetPath(sheet), role: 'character identity reference sheet' });
+      }
+      const request = cliRequestFields(ctx.comicDir, index, 'render', 'characters', `Draw only the characters, in the positions and scale they have in the background image, on a flat ${KEY_COLOR_HEX} (pure magenta) background with no scene. Keep that colour out of the characters. Retain held objects and contact shadows.`);
+      return {
+        key: `render-${num(index)}`, title: `Character layer for panel ${index}`, destination: temp, request, inputs, temporaryInputs: [],
+        contextFiles: ['panels.json', backgroundFileName(index), ...(hasForeground ? [foregroundMaskFileName(index)] : [])],
+      };
+    });
+    if (typeof rendered === 'string') return { ok: false, message: rendered };
+    writeFileAtomic(destination, rendered.bytes);
+    rendered.complete();
     const failure = await enforceStyle(ctx, panel, destination);
-    if (failure) return { ok: false, message: failure };
-    await keyAndComposite(destination, background, composite, mask);
+    if (failure) {
+      // The verdict is text-only; a corrective redraw is its own request that waits for review and submission.
+      ctx.log(`${failure}; preparing a corrective redraw for review. The current image is kept.`);
+      const correctionFailure = await restyle(failure);
+      if (correctionFailure) return { ok: false, message: correctionFailure };
+    }
+    await keyAndComposite(destination, background, composite, hasForeground ? mask : undefined);
     return { ok: true, message: composite };
   };
 
@@ -123,14 +197,31 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
     label: 'Character image',
     panelCount: loadCurrent().panels.length,
     generate,
+    tweakLabel: () => 'Tweak the character layer with a described change (prepared, then reviewed in the browser before generation)',
     tweak: async (index) => {
       const layer = join(ctx.comicDir, characterLayerFileName(index));
-      await ctx.codex.runInteractive(ctx.comicDir, characterTweakPrompt(layer, loadCurrent().panels[index]));
-      if (existsSync(layer)) {
-        await keyAndComposite(layer, join(ctx.comicDir, backgroundFileName(index)), join(ctx.comicDir, characterFileName(index)), join(ctx.comicDir, foregroundMaskFileName(index)));
-      }
+      if (!existsSync(layer)) { ctx.log(`Panel ${index} has no character layer to tweak.`); return; }
+      const key = `tweak-${num(index)}`;
+      const outcome = await reviewed(key, async () => {
+        const request = (await ctx.ask('Describe the change you want to the character layer (empty to cancel): ')).trim();
+        if (!request) return undefined;
+        const copy = join(ctx.comicDir, `${randomUUID()}.cli-input.png`), temp = join(ctx.comicDir, `${randomUUID()}.cli-tweak.png`);
+        copyFileSync(layer, copy);
+        const style = stylePrompt(loadCurrent().panels[index]);
+        return {
+          key, title: `Character layer tweak for panel ${index}`, destination: temp,
+          request: cliRequestFields(ctx.comicDir, index, 'tweak', 'character layer', `${request} The image contains only the characters on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, with no other background, and keep that colour out of the characters.${style ? ` The image must stay in this style: ${style}` : ''}`),
+          inputs: [{ path: copy, role: 'edit target: current character layer (flat magenta background)' }],
+          temporaryInputs: [copy], contextFiles: ['panels.json', characterLayerFileName(index), backgroundFileName(index)],
+        };
+      });
+      if (typeof outcome === 'string') { ctx.log(outcome); return; }
+      writeFileAtomic(layer, outcome.bytes);
+      outcome.complete();
+      const mask = join(ctx.comicDir, foregroundMaskFileName(index));
+      await keyAndComposite(layer, join(ctx.comicDir, backgroundFileName(index)), join(ctx.comicDir, characterFileName(index)), loadCurrent().panels[index].background.foreground?.trim() ? mask : undefined);
     },
-    exists: (index) => existsSync(join(ctx.comicDir, characterFileName(index))),
+    exists: (index) => !['mask', 'render', 'restyle'].some(step => readPending(ctx.comicDir, `${step}-${num(index)}`)) && existsSync(join(ctx.comicDir, characterFileName(index))),
   });
   if (!done) return ctx.status;
   return {

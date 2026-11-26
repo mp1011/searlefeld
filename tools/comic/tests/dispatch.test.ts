@@ -1,4 +1,5 @@
 import { mkdtempSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,17 @@ const newComic = (stage: number, completed: number[]) => {
 };
 
 describe('dispatch', () => {
+  it('loads character generation before the stage registry under Node/tsx', () => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', '-e', `
+      const assert = require('node:assert/strict');
+      const { characterStage } = require('./tools/comic/stages/character.ts');
+      const { stageHandlers } = require('./tools/comic/stages/index.ts');
+      assert.equal(typeof characterStage, 'function');
+      assert.equal(stageHandlers[5], characterStage);
+    `], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+  });
+
   it('calls only the handler for the stage in status.json', async () => {
     const dir = newComic(3, [1, 2]);
     const calls: number[] = [];

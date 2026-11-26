@@ -12,6 +12,7 @@ import { overlayComposite } from '../editor/extractCharacter';
 import { boxOf, dragBox, transformOf } from '../editor/characterReposition';
 import { extractedImageName, overlayImageName, readCharacterRecord } from '../editor/characterStore';
 import { settle } from './editorAccept';
+import { withPreparedPrompt } from './promptReviewAgent';
 import type { Codex } from '../codex';
 
 const roots: string[] = [];
@@ -57,7 +58,7 @@ function fixture() {
   if (characterReference('Ailan')) { mkdirSync(dirname(sheet), { recursive: true }); writeFileSync(sheet, 'x'); }
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '3': [0], '4': [0] } }));
   const codex = { runNonInteractive: async (_d: string, prompt: string) => { writeFileSync(/Store the result as a PNG in (.+)\./.exec(prompt)![1], await block()); return { exitCode: 0, output: '' }; }, runInteractive: async () => { throw new Error('no'); } } as unknown as Codex;
-  return { dir, jobs: new EditorJobs(root, codex) };
+  return { dir, jobs: new EditorJobs(root, withPreparedPrompt(codex)) };
 }
 async function seeded() {
   const f = fixture();

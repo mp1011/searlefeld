@@ -8,6 +8,7 @@ import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
 import { routeEditor } from '../editor/app';
+import { withPreparedPrompt } from './promptReviewAgent';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -30,12 +31,18 @@ async function fixture(withImage = true, outputSize = 400) {
   const calls: string[] = [];
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
     calls.push(prompt);
-    writeFileSync(/Save the adjusted image as a PNG with exactly the same pixel dimensions to: (.+)$/m.exec(prompt)![1], await solid('blue', outputSize));
+    writeFileSync(/Store the result as a PNG in (.+.png)/.exec(prompt)![1], await solid('blue', outputSize));
     return { exitCode: 0, output: '' };
   } };
-  const jobs = new EditorJobs(root, codex);
+  const jobs = new EditorJobs(root, withPreparedPrompt(codex as never));
   const body = (box: Record<string, string>, request = 'add a window') => new URLSearchParams({ panel: '1', revision: revision(text), generator: 'character', request, ...box }).toString();
-  const settle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
+  const idle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
+  /** Waits for the prepared review, explicitly submits it, then waits for the generation to finish. */
+  const settle = async () => {
+    await idle();
+    const job = jobs.get('000_test');
+    if (job.state === 'awaiting_prompt_review') { jobs.submitPromptReview('000_test', job.promptReview!.request.revision); await idle(); }
+  };
   return { root, dir, jobs, calls, body, settle };
 }
 const box = { x: '100', y: '100', width: '200', height: '150' };
@@ -53,7 +60,7 @@ it('pastes only the region and names image, box and request in the prompt', asyn
   const { dir, jobs, body, calls, settle } = await fixture();
   expect(routeActions(jobs, 'POST', '/comics/000_test/region', body(box)).status).toBe(303);
   await settle();
-  for (const text of [join(dir, '00_background_and_character.png'), '100', '150', '200', JSON.stringify('add a window'), 'exactly the same pixel dimensions']) expect(calls[0]).toContain(text);
+  for (const text of ['.region-input.png', '100', '150', '200', '# Region', '.region-mask.png', 'add a window', 'identical to the attached image']) expect(calls[0]).toContain(text);
   expect(await at(join(dir, '00_background_and_character.png'), 150, 150)).toEqual([255, 0, 0]);
   const held = join(jobs.candidatePath(jobs.get('000_test')), '00_background_and_character.png');
   for (const [x, y, colour] of [[0, 0, [255, 0, 0]], [399, 399, [255, 0, 0]], [99, 100, [255, 0, 0]], [100, 99, [255, 0, 0]], [100, 100, [0, 0, 255]], [299, 249, [0, 0, 255]], [300, 249, [255, 0, 0]], [299, 250, [255, 0, 0]]] as const)

@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
@@ -13,6 +13,7 @@ import { readCharacterRecord } from '../editor/characterStore';
 import { readStatus } from '../status';
 import { panelPixelSize } from '../stages/background';
 import type { Codex } from '../codex';
+import { withPreparedPrompt, submitPreparedPrompt, attachedScene } from './promptReviewAgent';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -38,7 +39,7 @@ function fixture(stage: string, agent: (dest: string, size: { width: number; hei
     runNonInteractive: async (_d, prompt) => { await agent(/Store the result as a PNG in (.+)\./.exec(prompt)![1], size, prompt); return { exitCode: 0, output: '' }; },
     runInteractive: async () => { throw new Error('no'); },
   } as Codex;
-  return { root, dir, size, jobs: new EditorJobs(root, codex) };
+  return { root, dir, size, jobs: new EditorJobs(root, withPreparedPrompt(codex)) };
 }
 const page = (f: ReturnType<typeof fixture>) => String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body);
 const run = async (f: ReturnType<typeof fixture>, body = 'panel=1&character=0') => {
@@ -52,12 +53,12 @@ it('Render writes the one-pass image; the page shows it with Regenerate and Acce
   const f = fixture('render', async (dest, s) => { writeFileSync(dest, await fill(s.width, s.height, 250)); });
   writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
   const before = page(f);
-  expect(before).toContain('>Render</button>'); expect(before).not.toContain('Accept Character Image');
+  expect(before).toContain('>Generate (advanced)</button>'); expect(before).not.toContain('<button>Accept Character<');
   await run(f);
   expect(await pixel(readFileSync(join(f.dir, onepassImageName(0, 'Ailan'))))).toBe(250);
   expect(onepassImageName(0, 'Ailan')).toBe('00_character_ailan_onepass.png');
   const after = page(f);
-  expect(after).toContain('00_character_ailan_onepass.png'); expect(after).toContain('Regenerate'); expect(after).toContain('Accept Character Image');
+  expect(after).toContain('00_character_ailan_onepass.png'); expect(after).toContain('<button>Accept Character<');
   for (const gone of ['Positional', 'Full Render', 'Area of Effect', 'Reposition']) expect(after).not.toContain(gone);
 });
 
@@ -67,21 +68,33 @@ it('the prompt names the source, reference sheets, placement action and optional
   writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
   await run(f, 'panel=1&character=0&tweak=warmer');
   const p = prompts[0];
-  for (const part of ['Place the character where this action puts them', characterReference('Ailan')!.sheet.split('/').pop()!,'"hi"', '"warmer"', 'directly affects', 'shadows']) expect(p).toContain(part);
-  const source = /Using the comic image (.+) as the scene/.exec(p)![1];
+  for (const part of ['Create one image for panel 1', 'Action:** a', 'hi', 'warmer', 'contact and cast shadows', 'match the attached reference sheet for Ailan', characterReference('Ailan')!.look]) expect(p).toContain(part);
+  expect(p.split('\n\nATTACH:')[0]).not.toContain(f.dir);
+  expect(JSON.parse(/ATTACH: (.+)/.exec(p)![1]).map((i: { role: string }) => i.role)).toEqual(expect.arrayContaining([expect.stringContaining('scene'), 'identity reference: Ailan']));
+  const source = attachedScene(p);
   expect(source).not.toContain('00_background.png'); // a temporary copy of the source
   const before = readFileSync(join(f.dir, onepassImageName(0, 'Ailan')));
   bad = true;
   f.jobs.onepass('000_test', 1, 0);
-  await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).toBe('failed');
-  expect(f.jobs.get('000_test').error).toMatch(/dimensions/);
+  await submitPreparedPrompt(f.jobs, '000_test');
+  await expect.poll(() => f.jobs.get('000_test').generated, { timeout: 15000 }).toBeTruthy();
+  expect(f.jobs.get('000_test').generated!.actual).toEqual({ width: 7, height: 7 }); // held, flagged as the wrong size, not published
   expect(readFileSync(join(f.dir, onepassImageName(0, 'Ailan'))).equals(before)).toBe(true);
+});
+
+it('rendering one character of a two-character panel tells the generator not to draw the other, even without measurements', async () => {
+  const prompts: string[] = [];
+  const f = fixture('render', async (dest, s, prompt) => { prompts.push(prompt); writeFileSync(dest, await fill(s.width, s.height, 90)); }, ['render', 'render']);
+  writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
+  await run(f);
+  expect(prompts[0]).toContain('Draw only Ailan');
+  expect(prompts[0]).toContain('Do not draw Bea');
 });
 
 it('the source of a later character is the previous character\'s approved image, not the bare background', async () => {
   const sources: number[] = [];
   const f = fixture('approved', async (dest, s, prompt) => {
-    sources.push(await pixel(readFileSync(/Using the comic image (.+) as the scene/.exec(prompt)![1])));
+    sources.push(await pixel(readFileSync(attachedScene(prompt))));
     writeFileSync(dest, await fill(s.width, s.height, 250));
   }, ['approved', 'render']);
   writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
@@ -96,7 +109,7 @@ it('the source of a later character is the previous character\'s approved image,
 it('an earlier character can be rendered after a later one: the basis is the latest approved image, else the background', async () => {
   const sources: number[] = [];
   const f = fixture('render', async (dest, s, prompt) => {
-    sources.push(await pixel(readFileSync(/Using the comic image (.+) as the scene/.exec(prompt)![1])));
+    sources.push(await pixel(readFileSync(attachedScene(prompt))));
     writeFileSync(dest, await fill(s.width, s.height, 250));
   }, ['render', 'approved', 'approved']);
   writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
@@ -115,7 +128,7 @@ it('Regenerate starts from scratch: the prompt does not reference the previous o
   writeFileSync(join(f.dir, onepassImageName(0, 'Ailan')), await fill(f.size.width, f.size.height, 55));
   await run(f, 'panel=1&character=0&tweak=bluer');
   expect(prompts[0]).not.toContain('_character_ailan_onepass'); expect(prompts[0]).not.toContain('Revise');
-  expect(prompts[0]).toContain('"bluer"');
+  expect(prompts[0]).toContain('bluer');
 });
 
 it('Accept approves the character with its one-pass image and enables accepting the panel Character stage', async () => {
@@ -142,7 +155,8 @@ it('sending character 1 back clears character 2\'s approved state and image', as
   const rec = readCharacterRecord(f.dir, 0, 2).characters;
   expect(rec.map(c => c.stage)).toEqual(['render', 'render']);
   expect(rec.every(c => c.approvedImage === undefined)).toBe(true);
-  for (const n of NAMES.slice(0, 2)) expect(existsSync(join(f.dir, onepassImageName(0, n)))).toBe(false);
+  expect(existsSync(join(f.dir, onepassImageName(0, NAMES[0])))).toBe(true);
+  expect(existsSync(join(f.dir, onepassImageName(0, NAMES[1])))).toBe(false);
 });
 
 it('records saved at positional or full open in the Render phase', () => {
@@ -151,7 +165,7 @@ it('records saved at positional or full open in the Render phase', () => {
     const res = routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan');
     expect(res.status).toBe(200);
     expect(readCharacterRecord(f.dir, 0, 1).characters[0].stage).toBe('render');
-    expect(String(res.body)).toContain('>Render</button>');
+    expect(String(res.body)).toContain('>Generate (advanced)</button>');
   }
 });
 
@@ -160,4 +174,65 @@ it('onepassPrompt lists front layers', () => {
   panel.characters = [{ character: 'Ailan', action: 'a', mood: 'm', dialogue: '' }];
   const text = onepassPrompt(panel, 0, { layerOrder: 2, prompt: '' }, 'src.png', [{ name: 'Sofa', order: 3, path: 'sofa.png' }], 'out.png', s => s);
   expect(text).toContain('layer order 3 "Sofa": sofa.png'); expect(text).toContain('out.png');
+});
+
+it('a wrong-sized render is shown with both sizes and can be resized, accepted as is, or retried', async () => {
+  let wrong = true;
+  const f = fixture('render', async (dest, s) => { writeFileSync(dest, wrong ? await fill(7, 5, 1) : await fill(s.width, s.height, 90)); });
+  writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
+  const start = async () => {
+    f.jobs.onepass('000_test', 1, 0);
+    await submitPreparedPrompt(f.jobs, '000_test');
+    await expect.poll(() => f.jobs.get('000_test').generated, { timeout: 15000 }).toBeTruthy();
+  };
+  await start();
+  const view = String(routeActions(f.jobs, 'GET', '/jobs/000_test').body);
+  expect(view).toContain('Generated at 7x5'); expect(view).toContain(`${f.size.width}x${f.size.height}`);
+  expect(view).toContain('Resize and Accept Image'); expect(view).toContain('Accept image'); expect(view).toContain('Discard image');
+  const { routeCropAction } = await import('../editor/actions');
+  const post = async (choice: string) => routeCropAction(f.jobs, 'POST', `/jobs/000_test/generated/${choice}`);
+  expect((await post('resize'))?.status).toBe(303);
+  const resized = await sharp(readFileSync(join(f.dir, onepassImageName(0, 'Ailan')))).metadata();
+  expect([resized.width, resized.height]).toEqual([f.size.width, f.size.height]);
+  expect(readdirSync(f.dir).some(n => n.includes('mismatch'))).toBe(false);
+  await start();
+  expect((await post('accept'))?.status).toBe(303);
+  expect((await sharp(readFileSync(join(f.dir, onepassImageName(0, 'Ailan')))).metadata()).width).toBe(7);
+  await start();
+  const kept = readFileSync(join(f.dir, onepassImageName(0, 'Ailan')));
+  expect((await post('discard'))?.status).toBe(303);
+  expect(readFileSync(join(f.dir, onepassImageName(0, 'Ailan'))).equals(kept)).toBe(true);
+  expect(readdirSync(f.dir).some(n => n.includes('mismatch'))).toBe(false);
+  expect(f.jobs.get('000_test').state).toBe('succeeded');
+});
+
+it('a generated render stays in the review with a previous/new toggle; Discard keeps the previous image, Accept publishes and keeps the character', async () => {
+  let shade = 90;
+  const f = fixture('render', async (dest, s) => { writeFileSync(dest, await fill(s.width, s.height, shade)); });
+  writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
+  await run(f); // first render published through Accept
+  const published = join(f.dir, onepassImageName(0, 'Ailan'));
+  const previous = readFileSync(published);
+  const statusBefore = readFileSync(join(f.dir, 'status.json'));
+  shade = 200;
+  f.jobs.onepass('000_test', 1, 0);
+  await submitPreparedPrompt(f.jobs, '000_test');
+  await expect.poll(() => f.jobs.get('000_test').generated, { timeout: 15000 }).toBeTruthy();
+  const view = String(routeActions(f.jobs, 'GET', '/jobs/000_test?panel=1&stage=5').body);
+  expect(view).toContain('Previous image'); expect(view).toContain('alt="Generated image" data-zoom');
+  expect(view).toContain('Discard image'); expect(view).toContain('Accept image'); expect(view).toContain('Refresh Prompt'); expect(view).toContain('Generate Image');
+  expect(view).not.toContain('Resize and Accept Image');
+  expect(readFileSync(published).equals(previous)).toBe(true);
+  const { routeCropAction } = await import('../editor/actions');
+  const discard = await routeCropAction(f.jobs, 'POST', '/jobs/000_test/generated/discard');
+  expect(discard?.status).toBe(303); expect(discard?.location).toContain('character=ailan');
+  expect(readFileSync(published).equals(previous)).toBe(true);
+  expect(f.jobs.get('000_test').state).toBe('succeeded');
+  f.jobs.onepass('000_test', 1, 0);
+  await submitPreparedPrompt(f.jobs, '000_test');
+  await expect.poll(() => f.jobs.get('000_test').generated, { timeout: 15000 }).toBeTruthy();
+  const accept = await routeCropAction(f.jobs, 'POST', '/jobs/000_test/generated/accept');
+  expect(accept?.status).toBe(303); expect(accept?.location).toContain('character=ailan');
+  expect(await pixel(readFileSync(published))).toBe(200);
+  expect(readFileSync(join(f.dir, 'status.json')).equals(statusBefore)).toBe(true); // no approvals changed
 });

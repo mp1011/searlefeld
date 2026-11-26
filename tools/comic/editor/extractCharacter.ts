@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import type { Codex } from '../codex';
 import { loadPanels } from '../panels';
 import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
@@ -12,23 +11,14 @@ import { PanelError } from './panelEditor';
 import { listLayers } from './layerStore';
 import type { CropRegion } from './cropMath';
 import { sourceLayerDir } from './layerExtract';
-import { readBackgroundRecord } from './backgroundCrop';
-import { sourceImagePath } from './characterOnepass';
+import { backgroundJsonName, readBackgroundRecord } from './backgroundCrop';
+import { contextDigests } from './promptReview';
+import { renderImagePrompt, type ImageRequestFields } from './imageRequest';
+import { sourceImagePath, type OnepassPlan } from './characterOnepass';
 import { extractedImageName, type CharacterTransform, onepassImageName, overlayImageName, readCharacterRecord, writeCharacterEntry } from './characterStore';
 
 /** Where the extracted image goes over the source: scaled about its own top-left corner, then moved by (dx, dy). Defaults to untransformed. */
 export type OverlayTransform = Partial<CharacterTransform>;
-
-/** Prompt asking the agent to lift only the character, their shadows and environmental deformations out of the one-pass image. */
-export function extractPrompt(width: number, height: number, onepass: string, destination: string): string {
-  return [
-    `Using the comic image ${onepass}, produce a ${width}x${height} pixel PNG (the same size) with a fully transparent background that contains only the drawn character, their cast or contact shadows, and any environmental deformations they cause (such as a cushion compressing under their weight).`,
-    'Everything else in the image must be fully transparent. Keep the character, shadows and deformations pixel-for-pixel as drawn in the source image, in the same position. Shadows and deformations may be partially transparent so they blend over the original scene.',
-    'Include no background, speech bubbles or text.',
-    'The PNG must have an alpha channel.',
-    `Store the result as a PNG in ${destination}.`,
-  ].join('\n');
-}
 
 /** Composites `extractedPath` over `sourcePath`, then each front layer (ordered back to front) on top. Pure: writes nothing. */
 export async function overlayComposite(sourcePath: string, extractedPath: string, frontLayers: string[], transform: OverlayTransform = {}, region?: CropRegion): Promise<Buffer> {
@@ -72,10 +62,10 @@ async function hasTransparency(image: Buffer): Promise<boolean> {
 }
 
 /**
- * Runs the agent to extract one character from its one-pass image, then builds the overlay itself. Both files are published together
- * after validation; any failure leaves earlier files unchanged.
+ * Local ingredients for extracting one character from its one-pass image: a retained copy of the source as the edit target.
+ * The generation agent runs only after prompt review; nothing is published here.
  */
-export async function extractCharacter(root: string, comic: string, panelNumber: number, charIndex: number, codex: Codex): Promise<void> {
+export async function prepareExtraction(root: string, comic: string, panelNumber: number, charIndex: number): Promise<OnepassPlan> {
   const dir = confined(join(root, COMIC_SRC_DIR), comic);
   if (!dir) throw new PanelError('Comic not found.', 404);
   const i = panelNumber - 1;
@@ -84,25 +74,45 @@ export async function extractCharacter(root: string, comic: string, panelNumber:
   const count = panel.characters.length, name = panel.characters[charIndex].character;
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is not in the Render phase.', 409);
-  const onepass = join(dir, onepassImageName(i, name));
+  const onepassName = onepassImageName(i, name), onepass = join(dir, onepassName);
   if (!existsSync(onepass)) throw new PanelError('Render the character before extracting it.', 409);
-  const front = frontLayerPaths(root, dir, i, entry.layerOrder);
   const temp = join(dir, `${randomUUID()}.extracted.png`), onepassCopy = join(dir, `${randomUUID()}.onepass.png`);
+  const pad = String(i).padStart(2, '0');
   try {
     writeFileAtomic(onepassCopy, readFileSync(onepass));
     const size = panelPixelSize(panel);
-    const result = await codex.runNonInteractive(dir, extractPrompt(size.width, size.height, onepassCopy, temp), { generates: temp });
-    if (result.exitCode !== 0) throw new Error(`Extraction failed (exit ${result.exitCode}): ${result.output}`);
-    if (!existsSync(temp)) throw new Error('The agent did not write the extracted image.');
-    const extracted = readFileSync(temp);
-    const meta = await sharp(extracted).metadata();
-    if (meta.width !== size.width || meta.height !== size.height) throw new Error('Extracted image dimensions must match the panel.');
-    if (!await hasTransparency(extracted)) throw new Error('The extracted image has no transparency: the character was not separated from the background.');
-    const overlay = await overlayComposite(sourceImagePath(dir, i, count, charIndex), temp, front, {}, readBackgroundRecord(dir, i)?.region);
-    const latest = readCharacterRecord(dir, i, count).characters[charIndex];
-    if (latest.stage !== 'render') throw new Error('The character left the Render phase during extraction. Retry.');
-    writeFileAtomic(join(dir, extractedImageName(i, name)), extracted);
-    writeFileAtomic(join(dir, overlayImageName(i, name)), overlay);
-    { const { transform: _reset, ...kept } = latest; writeCharacterEntry(dir, i, count, charIndex, { ...kept, image: 'extracted' }); }
-  } finally { for (const f of [temp, onepassCopy]) rmSync(f, { force: true }); }
+    const request: ImageRequestFields = {
+      operation: 'extract', subject: name, panelNumber, comicTitle: loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).title,
+      panelDescription: '', panelWidth: panel.width, panelHeight: panel.height, imageWidth: size.width, imageHeight: size.height,
+      characters: [], otherCharacters: [], frontLayers: [], comicRules: '', userInstruction: '',
+    };
+    const watched = ['panels.json', 'status.json', `${pad}_character.json`, backgroundJsonName(i), onepassName, sourceImagePath(dir, i, count, charIndex).slice(dir.length + 1)];
+    return {
+      prompt: renderImagePrompt(request), request, available: [], destination: temp, temporaryInputs: [onepassCopy],
+      inputs: [{ path: onepassCopy, role: 'edit target: one-pass character image to extract from' }], context: contextDigests(dir, watched),
+    };
+  } catch (error) { rmSync(onepassCopy, { force: true }); throw error; }
+}
+
+/** Validates a generated extraction, builds the overlay and publishes both together; any failure leaves earlier files unchanged. */
+export async function publishExtraction(root: string, comic: string, panelNumber: number, charIndex: number, temp: string, assertCurrent?: () => void): Promise<void> {
+  const dir = confined(join(root, COMIC_SRC_DIR), comic);
+  if (!dir) throw new PanelError('Comic not found.', 404);
+  const i = panelNumber - 1;
+  const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
+  if (!panel || !panel.characters[charIndex]) throw new PanelError('Choose a valid panel and character.', 400);
+  const count = panel.characters.length, name = panel.characters[charIndex].character;
+  const entry = readCharacterRecord(dir, i, count).characters[charIndex];
+  if (!existsSync(temp)) throw new Error('The agent did not write the extracted image.');
+  const extracted = readFileSync(temp), size = panelPixelSize(panel);
+  const meta = await sharp(extracted).metadata();
+  if (meta.width !== size.width || meta.height !== size.height) throw new Error('Extracted image dimensions must match the panel.');
+  if (!await hasTransparency(extracted)) throw new Error('The extracted image has no transparency: the character was not separated from the background.');
+  const overlay = await overlayComposite(sourceImagePath(dir, i, count, charIndex), temp, frontLayerPaths(root, dir, i, entry.layerOrder), {}, readBackgroundRecord(dir, i)?.region);
+  const latest = readCharacterRecord(dir, i, count).characters[charIndex];
+  if (latest.stage !== 'render') throw new Error('The character left the Render phase during extraction. Retry.');
+  assertCurrent?.();
+  writeFileAtomic(join(dir, extractedImageName(i, name)), extracted);
+  writeFileAtomic(join(dir, overlayImageName(i, name)), overlay);
+  { const { transform: _reset, ...kept } = latest; writeCharacterEntry(dir, i, count, charIndex, { ...kept, image: 'extracted' }); }
 }

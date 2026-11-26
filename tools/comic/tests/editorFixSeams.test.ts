@@ -8,6 +8,7 @@ import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
 import { SEAM_MARGIN } from '../editor/tweak';
+import { withPreparedPrompt } from './promptReviewAgent';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -33,11 +34,17 @@ async function fixture() {
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
     calls.push(prompt);
     if (calls.length > 1 && state.failSeams) return { exitCode: 1, output: 'boom' };
-    writeFileSync(/Save the adjusted image as a PNG with exactly the same pixel dimensions to: (.+)$/m.exec(prompt)![1], await solid(calls.length === 1 ? 'blue' : 'lime'));
+    writeFileSync(/Store the result as a PNG in (.+.png)/.exec(prompt)![1], await solid(calls.length === 1 ? 'blue' : 'lime'));
     return { exitCode: 0, output: '' };
   } };
-  const jobs = new EditorJobs(root, codex);
-  const settle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
+  const jobs = new EditorJobs(root, withPreparedPrompt(codex as never));
+  const idle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
+  /** Waits for the prepared review, explicitly submits it, then waits for the generation to finish. */
+  const settle = async () => {
+    await idle();
+    const job = jobs.get('000_test');
+    if (job.state === 'awaiting_prompt_review') { jobs.submitPromptReview('000_test', job.promptReview!.request.revision); await idle(); }
+  };
   routeActions(jobs, 'POST', '/comics/000_test/region', new URLSearchParams({ panel: '1', revision: revision(text), generator: 'character', request: 'add a window', ...box }).toString());
   await settle();
   const held = () => join(jobs.candidatePath(jobs.get('000_test')), '00_background_and_character.png');
@@ -49,7 +56,7 @@ it('rewrites only the seam band, with an automatic prompt and no user text', asy
   expect(routeActions(jobs, 'POST', '/jobs/000_test/seams').status).toBe(303);
   await settle();
   const prompt = calls[1];
-  for (const text of [held(), '100', '150', '200']) expect(prompt).toContain(text);
+  for (const text of ['.seams-input.png', '100', '150', '200']) expect(prompt).toContain(text);
   expect(prompt).not.toContain('add a window');
   expect(jobs.get('000_test').error).toBeUndefined();
   const m = SEAM_MARGIN;
@@ -61,9 +68,10 @@ it('rewrites only the seam band, with an automatic prompt and no user text', asy
 });
 
 it('can run twice and Accept publishes the latest candidate', async () => {
-  const { dir, jobs, settle, held } = await fixture();
+  const { dir, jobs, calls, settle, held } = await fixture();
   for (let i = 0; i < 2; i++) { routeActions(jobs, 'POST', '/jobs/000_test/seams'); await settle(); expect(jobs.get('000_test').error).toBeUndefined(); }
-  expect(jobs.get('000_test').prompts!.filter(p => p.label.startsWith('Fix seams'))).toHaveLength(2);
+  expect(calls).toHaveLength(3); // the region edit plus one separately reviewed generation per seam fix
+  expect(jobs.get('000_test').prompts!.filter(p => p.label === 'Prepare image prompt')).toHaveLength(3);
   const latest = readFileSync(held());
   jobs.accept('000_test');
   expect(readFileSync(join(dir, '00_background_and_character.png')).equals(latest)).toBe(true);

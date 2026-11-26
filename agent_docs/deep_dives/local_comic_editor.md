@@ -167,6 +167,85 @@ then approve. Check the next Speech panel and final Full Comic transition. Check
 silent panel and a failed job/retry. Automated tests exercise the same rendered
 routes with fake Codex and decoded real PNGs; no live generation is needed.
 
+## Basic character image generation
+
+The stage 5 prompt form offers **Generate (advanced)** and **Generate (basic)**
+for the whole panel and for an individual character in Render. Basic sends the
+prompt straight to image generation with the panel background and pixel
+dimensions. With **Use Existing Image as Context** checked, it also attaches
+the current image for the selected scope as the edit target. For an extracted
+character, this is the displayed overlay.
+
+Basic skips reference checks and lookup. To supply another reference, include
+its image path in the prompt.
+
+The basic result opens in an image-only review. **Accept image** saves it,
+**Resize and Accept Image** fits a size mismatch to the panel, and **Discard
+image** leaves the previous image intact. A basic character result is saved as
+a one-pass render. A basic whole-panel result becomes the current character
+scene and keeps the previous version available for comparison.
+
+## Prompt review before initial character rendering
+
+Render and Regenerate on an individual character now prepare an image prompt first.
+The preparation spinner changes to **Review image prompt**, with the agent's complete
+editable image prompt, ordered absolute input paths and roles, and previews of all
+available inputs. Missing inputs show a replacement error. Resolve reference questions
+in the prompt/input fields and clear their question lines before saving.
+
+Use **Save review edits / refresh inputs** to inspect changes, then **Generate reviewed
+image**. Clicking Generate with unsaved edits saves a fresh review and waits for another
+explicit submission. **Cancel generation** preserves the previous render, extracted
+image, overlay and approvals. Image acceptance remains the later **Accept Character
+Image** step. Generation failures and size-mismatch retries prepare a new prompt review;
+there is no automatic image regeneration in this path.
+
+The flow reuses the existing `Codex` launcher and configured image AI. `characterOnepass.ts`
+builds local source/placement inputs and later checks and publishes the generated PNG.
+`characterPromptReview.ts` asks the agent to write a structured prepared-request JSON
+artifact and stop, reads it into the job, and later invokes generation with the approved
+values. It includes chosen references and comic rules during preparation, before review.
+`promptReview.ts` validates requests, snapshots input contents, renders the shared review
+form and constructs the execution instruction. Generation receives the reviewed prompt
+verbatim and the reviewed ordered inputs/options; no visual instructions are appended
+by the editor's general recording/rules wrapper after review.
+
+**One character per request.** `prepareOnepass` sets `excludedCharacters` to the panel's
+other characters, measured or not. The renderer (`imageRequest.ts`) then adds a `# Scope`
+section above the precedence list ("Draw only X. Do not draw Y"), adds "draws only X" to
+the intro, notes under `# Panel` that the description covers the whole panel, and adds
+"Do not draw Y" to General Instructions. Preparation is told to restate cross-panel
+references ("match panel 1") in terms of X alone. Without this, the panel description
+("Roko plays while Max watches") ranks above the general "no other characters" rule, and
+an attached two-character panel image adds to it, so the generator draws the whole cast.
+Whole-panel requests (`panelRequestFields`) leave `excludedCharacters` unset.
+
+`editor-job.json` persists `awaiting_prompt_review`, the prepared request, revision,
+input digests and preparation context. Pending reviews hold the editor generation lock
+and survive restart without starting an agent. Temporary source inputs remain until
+submission or cancellation. Submission rejects stale revisions and changed input contents;
+saving refreshes the previews/digests and creates a new revision. Changed panel, character,
+measurement or source context requires cancellation and preparation again. Repeated
+submission of the same revision returns the existing job, including after restart.
+The routes are `POST /jobs/:id/prompt/{save,submit,cancel}`; GET only observes state.
+
+Application control flow enforces the preparation/review/generation sequence. Preparation
+instructs the existing agent not to invoke image generation; execution instructs it to
+use approved values with its existing tool and to stop instead of making an unreviewed
+repair. These instructions rely on agent compliance. This integration does not intercept
+internal tool arguments or remove image capabilities from the preparation process.
+Logs distinguish **Prepare image prompt** from **Generate reviewed image**.
+
+Coverage: `tools/comic/tests/promptReview.test.ts` drives the real action router with a
+recording Codex launcher and real PNGs, checking preview bytes, saved/submitted payloads,
+launch counts, cancel/restart, stale content/revisions, unresolved/missing references,
+comic confinement, failed preparation/generation, and preservation of previous artwork.
+Other generation operations retain their existing behavior until their prompt-review
+subtasks are implemented. No separate heavy suite is configured. For browser review,
+restart the user-managed editor, render a disposable character, inspect and edit the
+prepared request, and cancel or explicitly submit it; automated verification uses no
+server or real model/image calls.
+
 ## Reference comparison
 
 The Compare pane has a read-only GET picker and previous/next links. Its `compare`
@@ -276,9 +355,25 @@ trimmed, max 2000 chars, stored on the job). Every agent prompt of that job gets
 ## Edit Region (stages 4-5)
 - Action menu "Edit Region" (only with an image; not Speech) links to `?panel&stage&region=1`, which shows the image with a drag-to-draw rectangle (`regionView.ts`, script served at `/assets/region.js` because the CSP forbids inline scripts) plus numeric x/y/width/height fields in source-image pixels (the no-JS fallback) and the request.
 - `POST /comics/<name>/region` → `EditorJobs.tweakImage(..., box)`. The box is validated synchronously against the PNG header (whole pixels, size > 0, inside the image; 400 otherwise, no job starts). The job is a held `awaiting_review` candidate whose `job.region` stores box + request.
-- `runTweak` with a region: the agent gets `regionEditPrompt` (published image path, size, pixel box, JSON-quoted request) and edits a copy of the **published** image; the script extracts the box from the result and composites it over the published image with `sharp` (no blending of edges), so everything outside the box is the original. A size mismatch fails the job and leaves files unchanged. The paste assumes opaque images (stages 4-5 are opaque).
+- A region edit (like every candidate tweak, speech tweak and Fix Seams) first prepares a prompt review (see "Prompt review for candidate edits" below); nothing generates until **Generate reviewed image**. The reviewed prompt carries `regionEditPrompt` (a retained copy of the published image, size, pixel box, JSON-quoted request) and edits a copy of the **published** image; the script extracts the box from the result and composites it over the published image with `sharp` (no blending of edges), so everything outside the box is the original. A size mismatch fails the job and leaves files unchanged. The paste assumes opaque images (stages 4-5 are opaque).
 - Reject keeps `job.region` in `editor-job.json`; the redirect carries `region=1` and `readComic` exposes it as `lastRegion` so the next drawing step is pre-filled. The review page's generic Tweak form re-runs the region edit with the new text on the same box. Fix Seams is subtask 06b.
 - Test: `tools/comic/tests/editorRegionEdit.test.ts`.
+
+## Prompt review for candidate edits, regions and seams
+
+Character-scene tweaks, speech tweaks, region edits and **Fix Seams** (including each
+retry or changed follow-up) show the same **Review image prompt** page as character renders
+before any image is generated, with the held candidate still visible. Each review lists
+ordered inputs with previews and pixel dimensions: the edit target (a retained copy of the
+held/published image), the keyed magenta speech guide plus its scene, or the composited image
+for seams. Region and seam boundaries, preservation and output instructions, comic rules and
+chosen references are in the prompt before review. **Cancel generation** returns to the held
+candidate's Accept/Reject review and leaves the published image and candidate unchanged. A seam
+fix always creates its own review; it never runs under the earlier region approval.
+Acceptance of the candidate stays a separate later step; region-only compositing and the
+seam-band publication are still done by script after the reviewed generation
+(`candidateReview.ts`). Restarting or refreshing never submits; lost temporary inputs or changed
+sources require cancelling and preparing again. Test: `tools/comic/tests/editorCandidateReview.test.ts`.
 
 ## Waiting spinner, live agent output and Terminate
 
@@ -292,6 +387,7 @@ trimmed, max 2000 chars, stored on the job). Every agent prompt of that job gets
 - `page()` in `views.ts` holds the whole stylesheet (`STYLE`). The comic header is one line (`.topbar`: back link and title). The panel list is a compact sticky sidebar. The Compare pane is sticky next to the stage pane, and drops below it under 1100px.
 - Stages 4-6 render `.stage-view`: the artwork, or the region drawing step, comes **first** in `.stage-art`. After it, `.stage-controls` holds the Approve form (with its "approved" note) and then the `.image-actions` grid. Editor images marked `data-zoom` are capped at `calc(100vh - 190px)`, so the whole image fits on screen without scrolling. The region image keeps `width:auto` so its aspect ratio, and the source-pixel mapping of the drag rectangle, stay correct.
 - **Zoomable images are explicit.** Only `img[data-zoom]` opens the full-size viewer (`COMPARISON_SCRIPT`) and gets the `zoom-in` cursor. The marked images are stage artwork, the full comic, the comparison image, the held candidate, the crop original, and catalog artwork. Sidebar panel thumbnails, which are navigation links and get `cursor:pointer`, are not marked. Neither are the region drawing image and the reference-picker thumbnails. When you render a new image, add `data-zoom` only if clicking it should open the viewer.
+- **Stage 5 docked workspace.** Stage 5 renders `.stage-view.character-workspace` with three regions in order: `data-region="image"` (flex-fills the free height, image scaled to fit), `data-region="prompt"` (empty placeholder for the prompt UI), and `data-region="controls"` (docked at the bottom, scrolls internally past 35vh). At >=1100px wide, `body:has(.character-workspace)` locks the page to the viewport height so the page never scrolls; below that it falls back to normal scrolling. The per-character page puts the Approve form in the controls region too. Stages 4 and 6 are unchanged.
 - Test: `tools/comic/tests/editorLayout.test.ts` (rendered DOM order and zoom markers).
 
 ## Speech position editor
@@ -324,7 +420,7 @@ On the Speech stage, "Edit Speech Positions" (`?panel=N&stage=6&positions=1`) ap
 
 ## Character sizes and measure silhouettes
 - Heights live in `agent_docs/comic_notes/reference_images/character/character_sizes.json` (`standingCm`, optional `sittingCm` defaulting to round(0.72 x standing), optional `turnaround`). Chinese Room is a monitor and is not listed. `tools/comic/characterSizes.ts` is the pure loader/validator (errors name the character) and resolves silhouette paths: `character/<slug>/<slug>-measure-{standing,sitting}.png` with a `.prompt.json` sidecar.
-- Page `GET /character-sizes` (linked from the index) lists heights and silhouette thumbnails or a "Silhouette missing" placeholder; a bad config shows a readable `role=alert` error. `POST /character-sizes/generate` (`character` slug, `pose`) starts an in-memory `CharacterSizeJobs` job (`editor/characterSizes.ts`, one at a time, spinner/terminate under `/character-sizes/jobs/<id>`). The agent draws a figure on white from the turnaround sheet; `makeMeasureSilhouette` thresholds it to one solid colour, transparent, trimmed to the figure, so pixel height = configured height. Nothing is saved on failure.
+- Page `GET /character-sizes` (linked from the index) lists heights and silhouette thumbnails or a "Silhouette missing" placeholder; a bad config shows a readable `role=alert` error. `POST /character-sizes/generate` (`character` slug, `pose`) starts an in-memory `CharacterSizeJobs` job (`editor/characterSizes.ts`, one at a time, spinner/terminate under `/character-sizes/jobs/<id>`). It only *prepares* a request (Codex, no generation) and shows an editable review at `/character-sizes/jobs/<id>`: full prompt, ordered inputs with previews (the turnaround sheet), options, unresolved questions and the temporary output path. `POST .../prompt/save|submit|cancel` (bound to the review `revision`) edit, generate exactly the reviewed request, or discard it. Submit is rejected (409) if the turnaround sheet or `character_sizes.json` changed since preparation, or an input is missing; every Generate/Regenerate needs a fresh review, and a restart drops pending reviews (never auto-submits). After the reviewed run, `makeMeasureSilhouette` thresholds the figure to one solid colour, transparent, trimmed, so pixel height = configured height; the `.prompt.json` sidecar records the submitted prompt/inputs. Failure or cancel leaves the published silhouette and sidecar unchanged.
 - Test: `tools/comic/tests/characterSizes.test.ts`. Manual check (user-run server, real model): generate one silhouette and confirm it appears.
 
 ## Background Measurement (floor scale)
@@ -356,3 +452,63 @@ Reference characters on the page can be resized with the yellow top-right grip (
 - `tools/comic/editor/characterGuide.ts`: with a committed `NN_measure.json`, `preparePlacement` writes `NN_character_<slug>_guide.png` (background + tinted silhouette of the character, dashed outlines for the others) and returns a prompt clause (box, px height, other boxes, guide role). `onepassPrompt` takes it as a trailing `placement` argument; the tweak prompt passes it too so tweaks keep the size.
 - Gate: `jobs.characterJob` (onepass) calls `requireMeasured` → 409 pointing to Measure for measurable characters in unmeasured panels. Characters outside the sizes config render as before.
 - `writeMeasure`/`removeMeasure` delete the panel's guide images. The character page shows the guide and "Placed at N px tall"; the reposition page draws the measured box (`data-rp-measured`).
+
+## Prompt review for scene and sketch requests
+
+The docked character Prompt Review has three tabs: **Full Prompt**, **Reference Images**, and
+**Available Panel Images**. Reference Images uses a picker for one attached image (or an empty
+add-reference row) at a time, with its path, role, dimensions and zoomable preview. Hidden rows
+stay in the same form, preserving unsaved edits and submission order when switching references
+or tabs. Available Panel Images shows all optional panel previews together; those images remain
+separate from the attached inputs. The non-docked review keeps its list layout. Regression:
+`tools/comic/tests/promptReview.test.ts`.
+
+Cast-bearing `/character` scene renders, `/sketch` (stage and all-stages scopes at stages 5/6) and
+`/preview-sketch` first show the **Review image prompt** page; nothing generates until
+**Generate reviewed image**. The prompt (comic rules and chosen visuals already resolved) and ordered
+inputs you submit are what generation receives, unchanged. Editing and saving creates a new revision;
+duplicate, stale or changed-source submissions are rejected, and a restart keeps the review pending
+(never auto-submits). Cancel leaves published files untouched. A full-comic preview reviews and submits
+**each panel separately** (the job shows the next panel's review after each generation); generated panels are
+kept in `.candidates/preview-sketch/` and only published, together with the stitched
+`comic_preview_sketch.png`, after the last panel. Cancel or failure deletes the temporary panels and
+keeps existing preview files. No-cast scene copies, reference crop selection, speech drawing/suggestions
+and ordinary stitching stay mechanical or text-only with no review; unsupported stage-4 and browser sketch assembly
+routes stay rejected. Code: `editor/sketchReview.ts`, `editor/jobs.ts`.
+
+### Layer extraction prompt review
+
+A layer extraction with prompt text is prepared first: the configured agent writes a fully specified request (no generation) and `/layer-splitter/jobs/:id` shows an editable review (source, region, size, output path, prompt, ordered inputs with previews). Nothing generates until `POST /layer-splitter/jobs/:id/prompt/submit`; `/save` re-validates edits and `/cancel` discards the request. If the result fails the automatic checks, a corrective request is prepared for a new review instead of retrying automatically. Blank text still extracts the rectangle mechanically with no review. Jobs are in memory only: a restart expires a pending review (404) and never submits it. Code: `editor/layerJobs.ts`; tests: `layerReview.test.ts`.
+
+### CLI character stage review (stage 5)
+
+`npm run comic` no longer generates stage-5 images directly. For each foreground mask (`mask-NN`), character layer (`render-NN`) and character-layer tweak (`tweak-NN`) the CLI first *prepares* a request (an agent writes the full prompt and ordered inputs; nothing is generated; the preparation call carries no `generates` hook), saves it to `comic_src/<comic>/cli-review/<key>.json`, and prints the review URL `http://127.0.0.1:<COMIC_EDITOR_PORT|4310>/cli-review/<comic>/<key>` plus the reminder to start `npm run comic:editor` yourself (the CLI never starts a server). That page shows the editable prompt, options, ordered input previews and an output path, and has Save (new revision) and Cancel but no Generate button. Back in the terminal: `y` submits the revision that was shown (an edit saved in the browser meanwhile changes the revision and is re-asked), `c` cancels and discards, anything else leaves the review pending. Changed input files are refreshed into a new revision and re-asked; changed `panels.json`/background/layer sources discard the pending review and prepare a new one. Rerunning the CLI resumes a pending review and never auto-submits. A submitted revision runs through the shared staging and PNG validation path. The comic rules are resolved into the prompt at preparation and the rules wrapper can inspect the staged PNG. Operation-specific checks run before publishing over the existing layer or mask. A corrective style redraw requires its own review. A tweak asks for the change text, edits a copy of the layer, and re-keys/composites after publication. Panels with no characters stay mechanical (no review, zero image runs). Code: `cliReview.ts`, `stages/character.ts`, `editor/actions.ts` route `/cli-review/...`; tests: `cliCharacterReview.test.ts`.
+
+### CLI colour conversion, final-comic edits and Modify Finished Comic (plan 04b)
+
+The same `cliReview.ts` lifecycle covers the remaining stitch-stage image runs. Each sketch panel's colour conversion is its own review (`color-NN`; inputs in order: the sketch, the room reference if any, then each character sheet). The next panel is not prepared until the previous one was submitted, so no conversion runs unseen. A final-comic tweak asks for the change text, prepares a request (`final-00`) against a copy of `comic_full.png`, and only an explicit `y` generates; the result is validated, then `comic_full.prev.png` is refreshed and `comic_full.png` replaced. Cancel/exit/restart leave `comic_full.png`, the previous image and approvals untouched and never generate; changed sources discard the pending review.
+
+"Modify Finished Comic" no longer hands over an unrestricted session: its prompt allows text edits (`panels.json`) and request *preparation* only. For an image change the session writes `<comic>/modify-request.json` (`target` = existing PNG directly in the comic folder, full `prompt`, ordered `inputs`, `options`). On exit the application validates it, saves it as review `modify-00` (browser URL printed as for other CLI reviews), and generates only after explicit submission, publishing over the target after validation and keeping `<name>.prev.png`. Rerunning Modify Finished Comic resumes a pending review without a new session; a request file left by the `comic-edit` skill is picked up the same way. Downstream stages are never rebuilt or re-approved. The application cannot intercept image tool calls made inside an interactive session; the prompt forbids them and execution is the supported path. Panel text review, ordinary stitching, crop/resize and speech drawing stay mechanical (no image review). Code: `stages/stitch.ts`, `modifyComic.ts`, `mainMenu.ts`; tests: `cliStitchReview.test.ts`.
+
+## Reviewed image output handoff
+
+The editor and comic CLI use the configured `codex exec` session. In the observed Windows deployment, the npm `codex.cmd` shim resolves to 0.171.0. The built-in `image_gen.imagegen` tool gives the agent a saved local path when it can persist the result. The execution prompt tells the agent to copy that exact PNG unchanged to the application's staging path and leave the source in place. If the path is missing or inaccessible, the run stops without guessing a filename or making another image call. [Codex image tool](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/ext/image-generation/src/tool.rs) · [Output hint](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/ext/image-generation/src/artifact.rs)
+
+For reviewed runs, the launcher uses `codex exec --json`. Its progress output and `.output.txt` log record the revision, method, exit code, CLI thread ID when available, and whether the destination exists. The `agentReport` field identifies what the agent says happened and can carry the original artifact path. This version of `exec --json` omits the built-in image event, so the application trusts the agent to use the reported tool result and cannot verify the tool call, original bytes, or tool-specific IDs independently. Raw subprocess output, including image bodies and credentials, is omitted from these reviewed-run summaries. [Codex exec event mapping](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/exec/src/event_processor_with_jsonl_output.rs)
+
+The editor and CLI distinguish agent-reported tool unavailability, explicit tool errors, missing output, staging read errors, invalid PNGs, and transfer failures. Without a recognized handoff report, the generation outcome is unknown even on exit zero. For an unavailable tool, check the editor process's `codex` resolution and run `codex features list` from the comic directory to check the configured image feature. For an agent-reported save failure, check access to the tool's returned path and the staging folder.
+
+`reviewedImage.ts` reserves a directory under `logs/reviewed-images/` in the launch working directory for each revision. The directory reservation prevents a second launch of that revision, including across CLI processes. The application fully decodes the staged PNG, rechecks the review's inputs and context, then atomically transfers the original bytes to the reviewed scratch destination. Rule verdicts inspect readable PNGs. The regular flow still checks dimensions and transparency and manages candidate acceptance. When a held review offers generation again, its form uses a fresh revision.
+
+### Retry a failed image save
+
+Fix the write or access problem shown on the comic job's error page, then choose **Retry image save**. In the CLI, return to the operation that owns the pending review and choose **r** when offered. The pending CLI browser review also shows the save diagnosis and terminal instructions. The retry reads the retained PNG, checks its recorded digest, decodes it again, and uses the normal dimension, transparency and candidate flow. It makes zero calls to Codex. Any candidate acceptance still required by the operation happens in the usual review.
+
+Each revision's `result.json` records the staging and scratch paths, available handoff evidence, and validation and save outcomes. The saved editor job or CLI review retains the original request and its inputs. A retry can use either the application's validated staging copy or a readable PNG reported by the agent after a copy failure under `$CODEX_HOME/generated_images/<CLI thread ID>/` (default Codex home is `~/.codex`). The app uses only the reported path for that thread and records its digest when the failure is handled. The agent report still supplies the link to the tool's actual result. The app can verify the file bytes it received and detect later changes.
+
+Completed save failures survive an editor or CLI restart while the retained file remains accessible and the inputs and sources match the submitted review. If Codex exits unsuccessfully after reporting a copy, the app retains a readable staged PNG for explicit save recovery and records the nonzero exit. A failure to write the subprocess log or complete the text-only rules check produces a warning and preserves a valid handoff. Another save error keeps the reference for another attempt. The error screen offers discard if the retained file has disappeared or the review is stale. **Discard pending save** in the editor, or **c** in the CLI, removes the request's staged files and working copies. A revised CLI review discards the old revision's staged output. Successful transfer removes the staged copy. The revision record remains for diagnostics and launch deduplication, and the original Codex artifact stays in the tool's storage.
+
+If the process stops before it records the handoff outcome, or the tool returns an inaccessible or unsupported reference, recovery may be unavailable. A failure during the operation's later image checks follows that operation's normal review or correction path. The project-level Layer Splitter and Character Sizes jobs use in-memory reviews and have a separate job lifecycle.
+
+## Generated image review (character one-pass / tweak)
+A reviewed one-pass or tweak generation is no longer published when it finishes. `generateCharacterPrompt` moves the result to the held name (`mismatchImageName`) and records `job.generated` (`characterGenerated.ts`); the job returns to `awaiting_prompt_review` (generation lock held) with the plan inputs kept, so Refresh Prompt / Generate Image can run again and replace the held image. The docked review shows a Previous/New toggle (both `data-zoom`) and Discard image, Accept image and, only when the size differs from the panel, Resize and Accept Image (`POST /jobs/:id/generated/{discard,accept,resize}` via `EditorJobs.settleGenerated`). Accept/Resize reuse `resolveOnepassMismatch` / `resolveTweakMismatch`, so the transparency and Render-phase checks run at accept time. Accept does not approve the character; Discard touches nothing but the held file.

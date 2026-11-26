@@ -19,6 +19,10 @@ Use the available imagegen skill and built-in image generation/editing tool when
 
 ## Reference selection and precedence
 
+In the Image Creator's **Generate (basic)** mode, use the provided panel
+images and any reference image paths the user includes in the prompt. Skip
+reference lookup and proceed with the supplied images.
+
 1. Honor the user's explicit image, state, angle, style and changes first.
 2. Inspect the relevant current reference files and read the relevant character/scene notes. Check that paths exist; do not assume a historical filename still exists.
 3. Use the selected canonical character, location and prop images as actual generation inputs. Preserve their designs rather than reinventing them from prose.

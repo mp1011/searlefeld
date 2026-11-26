@@ -14,6 +14,7 @@ import { tweakCharacterImage } from '../editor/characterTweak';
 import { composeGuide, placementClause, sizeLookup } from '../editor/characterGuide';
 import { guideImageName, removeMeasure, writeMeasure, type MeasureRecord } from '../measureStore';
 import type { Codex } from '../codex';
+import { withPreparedPrompt } from './promptReviewAgent';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -49,7 +50,7 @@ async function fixture(measured: boolean) {
     runNonInteractive: async (_d, prompt) => { prompts.push(prompt); writeFileSync(/Store the result as a PNG in (.+)\./.exec(prompt)![1], await sharp({ create: { width: size.width, height: size.height, channels: 3, background: 'red' } }).png().toBuffer()); return { exitCode: 0, output: '' }; },
     runInteractive: async () => { throw new Error('no'); },
   } as Codex;
-  return { root, dir, size, prompts, jobs: new EditorJobs(root, codex) };
+  return { root, dir, size, prompts, jobs: new EditorJobs(root, withPreparedPrompt(codex)) };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const page = (f: Fixture, who = 'max') => String(routeActions(f.jobs, 'GET', `/comics/000_test?panel=1&stage=5&character=${who}`).body);
@@ -87,10 +88,15 @@ it('Render in an unmeasured panel returns 409 pointing to Measure and starts no 
   const r = routeActions(f.jobs, 'POST', '/comics/000_test/character-render', 'panel=1&character=0');
   expect(r.status).toBe(409); expect(String(r.body)).toContain('/measure?panel=1'); expect(f.prompts).toHaveLength(0);
   expect(f.jobs.list().length).toBe(0);
+  expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-generate', 'panel=1&character=0&tweak=x').status).toBe(409);
+  expect(f.jobs.list().length).toBe(0);
   const html = page(f);
-  expect(html).toContain('data-needs-measure'); expect(html).toMatch(/<button disabled>Render<\/button>/);
+  expect(html).toContain('data-needs-measure');
+  expect(html).toContain('value="advanced" disabled>Generate (advanced)</button>');
+  expect(html).toContain('value="basic">Generate (basic)</button>');
   expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-render', 'panel=1&character=2').status).toBe(303);
   await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).not.toBe('running');
+  await settle(f.jobs, '000_test');
   expect(f.prompts[0]).not.toContain('Measured size');
 });
 
@@ -101,9 +107,10 @@ it('Render in a measured panel attaches the guide image; the page shows it; remo
   expect(f.jobs.get('000_test').error ?? '').toBe('');
   await settle(f.jobs, '000_test');
   const guide = join(f.dir, guideImageName(0, 'Max'));
-  expect(f.prompts[0]).toContain(guide); expect(f.prompts[0]).toContain('50 px tall'); expect(existsSync(guide)).toBe(true);
+  expect(JSON.parse(/ATTACH: (.+)/.exec(f.prompts[0])![1]).map((i: { path: string; role: string }) => i.path)).toContain(guide); expect(f.prompts[0]).toContain('50 px tall'); expect(existsSync(guide)).toBe(true);
   const html = page(f);
-  expect(html).toContain('00_character_max_guide.png'); expect(html).toContain('Placed at 50 px tall');
+  expect(html).toContain('Placed at 50 px tall'); expect(html).toContain('view=measure');
+  expect(String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=max&view=measure').body)).toContain('00_character_max_guide.png');
   expect(html).not.toContain('data-needs-measure');
   removeMeasure(f.dir, 0);
   expect(existsSync(guide)).toBe(false);
@@ -129,4 +136,24 @@ it('tweaks give the agent the measured size: the one-pass tweak and the extracte
   writeFileSync(join(f.dir, '00_character_max_extracted.png'), await png());
   await expect(tweakCharacterImage(f.root, '000_test', 1, 0, codex, 'bigger smile')).rejects.toThrow(/Tweak failed/);
   expect(prompts[1]).toContain('50 px tall'); expect(prompts[1]).toContain('100 px tall in this image');
+});
+
+it('a wrong-sized tweak is held with both sizes, then can be resized or accepted instead of failing outright', async () => {
+  const f = await fixture(true);
+  const solid = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 1 } } }).png().toBuffer();
+  const original = await solid(f.size.width, f.size.height);
+  writeFileSync(join(f.dir, '00_character_max_onepass.png'), original);
+  const codex = { runNonInteractive: async (_d: string, prompt: string) => { writeFileSync(/Store the result as a PNG in (.+)\./.exec(prompt)![1], await solid(7, 5)); return { exitCode: 0, output: '' }; } } as unknown as Codex;
+  const { SizeMismatchError } = await import('../editor/characterOnepass');
+  const { resolveTweakMismatch } = await import('../editor/characterTweak');
+  const err = await tweakCharacterImage(f.root, '000_test', 1, 0, codex, 'bigger smile').catch(e => e);
+  expect(err).toBeInstanceOf(SizeMismatchError);
+  expect(err.actual).toEqual({ width: 7, height: 5 }); expect(err.expected).toEqual(f.size);
+  expect(readFileSync(join(f.dir, '00_character_max_onepass.png')).equals(original)).toBe(true);
+  await resolveTweakMismatch(f.root, '000_test', 1, 0, 'resize');
+  const meta = await sharp(readFileSync(join(f.dir, '00_character_max_onepass.png'))).metadata();
+  expect([meta.width, meta.height]).toEqual([f.size.width, f.size.height]);
+  await tweakCharacterImage(f.root, '000_test', 1, 0, codex, 'again').catch(() => undefined);
+  await resolveTweakMismatch(f.root, '000_test', 1, 0, 'accept');
+  expect((await sharp(readFileSync(join(f.dir, '00_character_max_onepass.png'))).metadata()).width).toBe(7);
 });

@@ -54,11 +54,15 @@ export async function runMainMenu(deps: MainMenuDeps): Promise<void> {
   }
 }
 
-/** Prompt handed to the agent for a "Modify Finished Comic" session. */
+/** Prompt handed to the agent for a "Modify Finished Comic" session: text edits and request preparation only. */
 export function modifyPrompt(comicDir: string): string {
   return [
     'The user wants to change a finished comic.',
     `The comic folder is: ${comicDir}`,
-    'Ask the user what they wish to change, then make the change within that folder.',
-  ].join('\n');
+    'Ask the user what they wish to change. You may edit text data (panels.json) within that folder directly.',
+    'Do NOT generate, edit or redraw any image in this session and do not invoke any image tool. The application generates images only after the user reviews and submits an exact request.',
+    `For an image change, write the prompt with the sections of agent_docs/plans/image_generator/prompt_review/better_image_prompts/template.md (Panel, Characters, General Instructions, User Instruction, Output; image paths go only in \"inputs\", never in the prompt text) and write ${comicDir}/modify-request.json:`,
+    '{"target":"<existing PNG file name directly in the comic folder>","prompt":"<the complete final image-tool prompt>","inputs":[{"path":"<absolute image path>","role":"<edit target / identity reference / ...>"}],"options":{}}',
+    'List every image the tool should receive, in order, including the target itself as the edit target. Then tell the user to exit this session; the application will show the request for review and generate only after they submit it.',
+  ].join(String.fromCharCode(10));
 }

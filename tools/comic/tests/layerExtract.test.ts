@@ -3,9 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import type { Codex } from '../codex';
 import { checkLayer, failedChecks } from '../editor/layerChecks';
-import { extractLayer, layerPaths, MAX_ATTEMPTS } from '../editor/layerExtract';
+import { extractLiteralLayer, layerPaths } from '../editor/layerExtract';
 import { LOCATION_DIR, type SplitRequest } from '../editor/layerSplitterView';
 
 const roots: string[] = [];
@@ -72,39 +71,12 @@ it('fails a recoloured object', async () => {
   expect(await failures(source, root, data)).toEqual(['matches-source']);
 });
 
-/** Stub generator: each call saves the next scripted image (or nothing) to the path named in the prompt. */
-function stub(results: (Buffer | undefined)[]) {
-  const prompts: string[] = [];
-  const codex = {
-    async runNonInteractive(_cwd: string, prompt: string) {
-      const n = prompts.push(prompt) - 1;
-      const out = /Save the PNG with an alpha channel to: (.+)$/m.exec(prompt)![1];
-      if (results[n]) writeFileSync(out, await png(results[n]!));
-      return { exitCode: 0, output: '' };
-    },
-  } as unknown as Codex;
-  return { codex, prompts };
-}
 const layerDir = (root: string) => layerPaths(root, REQUEST.source, REQUEST.name).dir;
 const saved = (root: string) => existsSync(layerDir(root)) ? readdirSync(layerDir(root)).sort() : [];
 
-it('saves a good first result with a matching PNG/JSON pair', async () => {
-  const { root } = await fixture();
-  const { codex, prompts } = stub([goodLayer()]);
-  await extractLayer(root, codex, REQUEST);
-  expect(prompts).toHaveLength(1);
-  expect(saved(root)).toEqual(['lamp.json', 'lamp.png']);
-  expect(layerDir(root).replaceAll('\\', '/')).toContain('reference_images/location_layers/apartment/room');
-  const record = JSON.parse(readFileSync(join(layerDir(root), 'lamp.json'), 'utf8'));
-  expect(record).toMatchObject({ source: 'apartment/room.png', name: 'Lamp', order: 2, region: BOX, prompt: 'keep the lamp' });
-  expect(Number.isNaN(Date.parse(record.created))).toBe(false);
-});
-
 it('with a blank prompt, takes the rectangle literally without calling the agent', async () => {
   const { root } = await fixture();
-  const { codex, prompts } = stub([]);
-  await extractLayer(root, codex, { ...REQUEST, prompt: '   ' });
-  expect(prompts).toHaveLength(0);
+  await extractLiteralLayer(root, { ...REQUEST, prompt: '   ' });
   expect(saved(root)).toEqual(['lamp.json', 'lamp.png']);
   const { data, info } = await sharp(join(layerDir(root), 'lamp.png')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   expect([info.width, info.height]).toEqual([W, H]);
@@ -117,30 +89,8 @@ it('with a blank prompt, takes the rectangle literally without calling the agent
   expect(record).toMatchObject({ region: BOX, prompt: '' });
 });
 
-it('retries with a prompt naming the failed check, then saves', async () => {
+it('rejects a duplicate layer name for the same source', async () => {
   const { root } = await fixture();
-  const { codex, prompts } = stub([empty(), goodLayer()]);
-  await extractLayer(root, codex, REQUEST);
-  expect(prompts).toHaveLength(2);
-  expect(prompts[0]).not.toContain('PREVIOUS ATTEMPT');
-  expect(prompts[1]).toContain('PREVIOUS ATTEMPT');
-  expect(prompts[1]).toContain('not-empty');
-  expect(saved(root)).toEqual(['lamp.json', 'lamp.png']);
-});
-
-it('gives up after three bad attempts and saves nothing', async () => {
-  const { root } = await fixture();
-  const { codex, prompts } = stub([undefined, empty(), empty()]);
-  await expect(extractLayer(root, codex, REQUEST)).rejects.toThrow(/after 3 attempts/);
-  expect(prompts).toHaveLength(MAX_ATTEMPTS);
-  expect(saved(root)).toEqual([]);
-  expect(readdirSync(join(root, 'tmp/layer-splitter')).filter(f => f.endsWith('.png'))).toEqual([]);
-});
-
-it('rejects a duplicate layer name for the same source before calling the generator', async () => {
-  const { root } = await fixture();
-  await extractLayer(root, stub([goodLayer()]).codex, REQUEST);
-  const second = stub([goodLayer()]);
-  await expect(extractLayer(root, second.codex, { ...REQUEST, name: 'LAMP' })).rejects.toThrow(/already exists/);
-  expect(second.prompts).toHaveLength(0);
+  await extractLiteralLayer(root, { ...REQUEST, prompt: '' });
+  await expect(extractLiteralLayer(root, { ...REQUEST, prompt: '', name: 'LAMP' })).rejects.toThrow(/already exists/);
 });

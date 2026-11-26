@@ -1,0 +1,11 @@
+Generated using built-in image_gen.
+Style reference: ../city_street/city-sidewalk-v4.png
+
+Use case: illustration-story.
+Asset type: city park location background for the same comic as the reference image.
+Reference role: rendering style, material detail, and lighting ONLY; create a new park setting, do not copy the storefronts or signs.
+Primary request: An empty city park with a park bench prominently displayed in a medium shot. Background environment only, absolutely no people or robots.
+Composition: wide landscape frame, eye-level medium shot centered on a single attractive wooden-slat park bench with dark cast-iron arms and legs. View bench almost straight on with a subtle three-quarter angle so seat depth is visible. Entire bench visible, large enough to occupy roughly two-thirds of the image width, seat and back unobstructed and empty for later character compositing. Camera close enough that this is a bench-focused medium shot, not a distant park establishing shot. Include clear path in front and useful space above the bench for future characters.
+Scene: bench on a paved park path, green lawn, mature leafy trees, restrained shrubs and flower beds behind it; glimpses of city brick apartment buildings beyond the park establish the urban location without dominating. Calm inviting neighborhood park.
+Style: match the reference's richly detailed semi-realistic illustrated animated-film look, dimensional shading, fine wood grain, subtly weathered metal, textured paving, detailed foliage, restrained fine outlines and polished warm material rendering. Warm late-afternoon sunlight with soft dappled leaf shadows, consistent with the reference.
+Constraints: no people, robots, humanoids, silhouettes, faces, animals, vehicles, text, signage, logos, watermarks, captions, speech bubbles or panel borders. No objects resting on the bench.

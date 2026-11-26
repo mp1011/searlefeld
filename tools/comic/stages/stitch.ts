@@ -1,10 +1,13 @@
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { writeFileAtomic } from '../fsutil';
 import { loadPanels, type Panel } from '../panels';
 import { LAST_STAGE } from '../status';
-import { COMIC_HEIGHT, COMIC_WIDTH, GUTTER, resolveReference, tweakPrompt } from './background';
+import { COMIC_HEIGHT, COMIC_WIDTH, GUTTER, resolveReference } from './background';
+import { cliRequestFields } from '../cliRequest';
+import { readPending, reviewAndGenerate, type CliOperation } from '../cliReview';
 import { characterReference } from './character_references';
 import { speechFileName } from './speech';
 import type { StageContext, StageHandler } from './index';
@@ -74,8 +77,26 @@ export function colorPrompt(
 }
 
 /**
- * Makes a colour version of every sketch panel that lacks one. Returns an error message if Codex
- * did not produce one; undefined when all are present.
+ * Reviewed image run for the stitch stage: the request is prepared and reviewed in the browser, and only an explicit
+ * submission generates. A validated result is returned for publication; anything else is a message.
+ */
+async function reviewedImage(ctx: StageContext, key: string, build: () => Promise<CliOperation | undefined>): Promise<{ bytes: Buffer; complete: () => void } | string> {
+  const outcome = await reviewAndGenerate(ctx, build, key);
+  if (outcome.status !== 'generated') return outcome.message;
+  const bytes = readFileSync(outcome.destination);
+  try { await sharp(bytes).metadata().then((m) => { if (m.format !== 'png' || !m.width || !m.height) throw new Error('not a PNG'); }); } catch (e) {
+    rmSync(outcome.destination, { force: true });
+    return `The generated image is not a usable PNG (${(e as Error).message}); existing artwork is unchanged and the review is still pending.`;
+  }
+  try { outcome.assertCurrent(); } catch (e) { return (e as Error).message; }
+  rmSync(outcome.destination, { force: true });
+  return { bytes, complete: outcome.complete };
+}
+
+/**
+ * Makes a colour version of every sketch panel that lacks one, one reviewed request per panel: a panel's colour
+ * conversion is prepared and must be submitted before the next panel is even prepared. Returns a message when a
+ * conversion is not (yet) available; undefined when all are present.
  */
 export async function colorizeSketches(ctx: StageContext): Promise<string | undefined> {
   const repoRoot = dirname(dirname(ctx.comicDir));
@@ -83,16 +104,26 @@ export async function colorizeSketches(ctx: StageContext): Promise<string | unde
   const { panels } = loadPanels(readFileSync(join(ctx.comicDir, 'panels.json'), 'utf8'));
   for (const [i, panel] of panels.entries()) {
     if (panel.style !== 'sketch') continue;
-    const destination = join(ctx.comicDir, colorFileName(i));
-    if (existsSync(destination)) continue;
+    const target = join(ctx.comicDir, colorFileName(i));
+    if (existsSync(target)) continue;
     const source = join(ctx.comicDir, speechFileName(i));
     if (!existsSync(source)) return `Missing panel image(s): ${speechFileName(i)}`;
     const ref = panel.background.reference?.trim();
-    ctx.log(`Panel ${i}: creating the full-colour version of the sketch.`);
-    const result = await ctx.codex.runNonInteractive(
-      ctx.comicDir, colorPrompt(panel, source, destination, ref ? resolveReference(repoRoot, ref) : undefined, sheetPath), { generates: destination },
-    );
-    if (!existsSync(destination)) return `Codex exited ${result.exitCode} without writing ${destination}`;
+    const made = await reviewedImage(ctx, `color-${String(i).padStart(2, '0')}`, async () => {
+      const temp = join(ctx.comicDir, `${randomUUID()}.cli-color.png`);
+      const inputs = [{ path: source, role: 'sketch to convert to full colour (keep layout exactly)' }];
+      const room = ref ? resolveReference(repoRoot, ref) : undefined;
+      if (room) inputs.push({ path: room, role: 'room reference' });
+      for (const c of panel.characters.filter((c) => c.character.trim())) {
+        const ref = characterReference(c.character);
+        if (ref) inputs.push({ path: sheetPath(ref.sheet), role: 'character identity reference sheet' });
+      }
+      const request = cliRequestFields(ctx.comicDir, i, 'tweak', 'sketch panel', 'Make a full-colour version of this sketch. Every size, position and angle of every character, object, speech bubble and line of text must be exactly the same as in the sketch, as if colour were painted over it; do not move, resize, add or remove anything. Use the true colours of the reference images, matching each character and the room to its reference, with the polished inked comic look instead of sketch lines.');
+      return { key: `color-${String(i).padStart(2, '0')}`, title: `Full-colour version of sketch panel ${i}`, destination: temp, request, inputs, temporaryInputs: [], contextFiles: ['panels.json', speechFileName(i)], target: colorFileName(i) };
+    });
+    if (typeof made === 'string') return made;
+    writeFileAtomic(target, made.bytes);
+    made.complete();
   }
   return undefined;
 }
@@ -126,9 +157,12 @@ export async function stitchAndApprove(ctx: StageContext): Promise<boolean> {
   const image = join(ctx.comicDir, COMIC_FILE);
   const previous = join(ctx.comicDir, COMIC_PREV_FILE);
   try {
-    const failure = await colorizeSketches(ctx);
-    if (failure) throw new Error(failure);
-    await stitchComic(ctx.comicDir);
+    // A pending final edit was reviewed against the existing final image.
+    if (!readPending(ctx.comicDir, 'final-00') || !existsSync(image)) {
+      const failure = await colorizeSketches(ctx);
+      if (failure) throw new Error(failure);
+      await stitchComic(ctx.comicDir);
+    }
   } catch (e) {
     ctx.log((e as Error).message);
     return false;
@@ -138,8 +172,21 @@ export async function stitchAndApprove(ctx: StageContext): Promise<boolean> {
     const answer = await ctx.ask('Accept the final image? (y/n, q to quit and resume later) ');
     if (isYes(answer)) return true;
     if (/^q/i.test(answer.trim())) return false;
+    const tweaked = await reviewedImage(ctx, 'final-00', async () => {
+      const request = (await ctx.ask('Describe the change you want to the final image (empty to cancel): ')).trim();
+      if (!request) return undefined;
+      const copy = join(ctx.comicDir, `${randomUUID()}.cli-input.png`), temp = join(ctx.comicDir, `${randomUUID()}.cli-tweak.png`);
+      copyFileSync(image, copy);
+      return {
+        key: 'final-00', title: 'Final comic edit', destination: temp,
+        request: cliRequestFields(ctx.comicDir, undefined, 'tweak', 'final comic', request, image),
+        inputs: [{ path: copy, role: 'edit target: current final comic' }], temporaryInputs: [copy], contextFiles: ['panels.json', COMIC_FILE], target: COMIC_FILE,
+      };
+    });
+    if (typeof tweaked === 'string') { ctx.log(tweaked); continue; }
     copyFileSync(image, previous);
-    await ctx.codex.runInteractive(ctx.comicDir, tweakPrompt(image));
+    writeFileAtomic(image, tweaked.bytes);
+    tweaked.complete();
     ctx.log(`The previous image is kept as ${previous}; copy it over ${COMIC_FILE} to undo the edit.`);
   }
 }

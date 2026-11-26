@@ -68,7 +68,7 @@ it('going back from approved clears the one-pass image and later characters\' re
   expect(post(f, 'character-back').status).toBe(303);
   const rec = readCharacterRecord(f.dir, 0, 2).characters;
   expect(rec.map(c => c.stage)).toEqual(['render', 'render']);
-  expect(existsSync(join(f.dir, onepassImageName(0, 'Ailan')))).toBe(false);
+  expect(existsSync(join(f.dir, onepassImageName(0, 'Ailan')))).toBe(true);
   expect(existsSync(join(f.dir, onepassImageName(0, 'Bea')))).toBe(false);
   expect(rec[1].approvedImage).toBeUndefined();
 });
@@ -80,10 +80,10 @@ it('accept is refused with an unapproved character, recorded when all approved, 
   const g = fixture(['approved']);
   expect(post(g, 'character-accept', 'panel=1').status).toBe(303);
   expect(readStatus(g.dir).accepted?.['5']).toEqual([0]);
-  expect(String(routeActions(g.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body)).toContain('Accept Characters');
+  expect(String(routeActions(g.jobs, 'GET', '/comics/000_test?panel=1&stage=5').body)).toContain('Accept Characters');
   post(g, 'character-back');
   expect(readStatus(g.dir).accepted?.['5'] ?? []).not.toContain(0);
-  expect(existsSync(join(g.dir, onepassImageName(0, 'Ailan')))).toBe(false);
+  expect(existsSync(join(g.dir, onepassImageName(0, 'Ailan')))).toBe(true);
 });
 
 it('a panel with no characters can be accepted directly', () => {

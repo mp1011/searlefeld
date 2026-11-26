@@ -74,14 +74,10 @@ describe('enforceStyle', () => {
     expect(prompts).toHaveLength(1);
   });
 
-  it('redraws once on a fail, then passes', async () => {
+  it('reports a failure without redrawing; the verdict is text-only', async () => {
     const { result, prompts } = await run('sketch', ['STYLE: FAIL', 'STYLE: PASS']);
-    expect(result).toBeUndefined();
-    expect(prompts[1]).toContain('Redraw the image /i.png');
-  });
-
-  it('reports an error when still failing after the redraw', async () => {
-    expect((await run('sketch', ['STYLE: FAIL', 'STYLE: FAIL'])).result).toContain('still not in sketch style');
+    expect(result).toContain('not in sketch style');
+    expect(prompts).toEqual([verifyPrompt('/i.png')]);
   });
 
   it('does nothing for inked', async () => {

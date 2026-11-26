@@ -10,9 +10,11 @@ import { revision } from '../editor/panelEditor';
 import { routeEditor } from '../editor/app';
 import { validCharacter } from '../characterValidity';
 
+import { withPreparedPrompt, submitPreparedPrompt } from './promptReviewAgent';
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
 const waitReview = async (jobs: EditorJobs) => {
+  await submitPreparedPrompt(jobs, '000_test');
   for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
   return jobs.get('000_test');
 };
@@ -33,7 +35,7 @@ async function fixture(cast = false) {
     writeFileSync(target, blue);
     return { exitCode: 0, output: '' };
   } };
-  return { root, dir, red, blue, jobs: new EditorJobs(root, codex), codex, calls };
+  return { root, dir, red, blue, jobs: new EditorJobs(root, withPreparedPrompt(codex as never)), codex, calls };
 }
 const form = (dir: string) => new URLSearchParams({ panel: '1', revision: revision(readFileSync(join(dir, 'panels.json'), 'utf8')) }).toString();
 const status = (dir: string) => readFileSync(join(dir, 'status.json'), 'utf8');

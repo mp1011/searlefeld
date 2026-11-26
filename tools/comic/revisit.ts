@@ -1,7 +1,7 @@
 import type { Ask } from './menu';
 import { chooseOption } from './menu';
 import { LAST_STAGE, type Status } from './status';
-import { STAGE_NAMES } from './stages';
+import { STAGE_NAMES } from './status';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { backgroundFileName } from './stages/background';

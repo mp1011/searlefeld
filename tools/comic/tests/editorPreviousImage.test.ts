@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { reviewCodex } from './sketchReviewCodex';
 import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
@@ -24,15 +25,13 @@ function setup() {
   writeFileSync(join(dir, 'panels.json'), text);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '3': [0], '4': [0] } }));
   let colour = 'red';
-  const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, p) => {
-    const destination = /Store the result as a PNG in (.+)\.$/.exec(p)![1];
-    await sharp({ create: { width: 800, height: 800, channels: 3, background: colour } }).png().toFile(destination);
-    return { exitCode: 0, output: '' };
-  } });
+  const jobs = new EditorJobs(root, reviewCodex(() => sharp({ create: { width: 800, height: 800, channels: 3, background: colour } }).png().toBuffer()).codex as never);
   const generate = async (c: string) => {
     colour = c;
     const form = new URLSearchParams({ panel: '1', revision: revision(text), stage: '5', scope: 'stage' }).toString();
     routeActions(jobs, 'POST', '/comics/000_test/sketch', form);
+    for (let i = 0; i < 200 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
+    routeActions(jobs, 'POST', '/jobs/000_test/prompt/submit', new URLSearchParams({ revision: jobs.get('000_test').promptReview!.request.revision }).toString());
     for (let i = 0; i < 200 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
   };
   return { root, dir, jobs, generate };

@@ -11,6 +11,12 @@ import { readStatus } from '../status';
 import { confined } from './app';
 import { sceneRecord } from '../uiCharacter';
 import { inputDigests, type StagedTemp } from '../staged';
+import { contextDigests } from './promptReview';
+import type { OnepassPlan } from './characterOnepass';
+import { availablePanelImages, panelRequestFields, renderImagePrompt } from './panelRequest';
+import { characterReference } from '../stages/character_references';
+import { COMIC_SRC_DIR } from '../scaffold';
+import { join as joinPath } from 'node:path';
 /** Browser operation: generates and publishes immediately. */
 export async function generateCharacterScene(root: string, dir: string, i: number, codex: Codex): Promise<void> {
   const staged = await stageCharacterScene(root, dir, i, codex);
@@ -48,10 +54,53 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
       if (result.exitCode !== 0) throw new Error(`Character generation failed (exit ${result.exitCode}): ${result.output}`);
       bytes = readFileSync(destination);
     } else { bytes = readFileSync(background); writeFileSync(destination, bytes); }
-    const image = await decodeStrict(bytes), bg = await decodeStrict(readFileSync(background));
-    const size = panelPixelSize(panel);
-    if (image.width !== bg.width || image.height !== bg.height || image.width !== size.width || image.height !== size.height) throw new Error('Character scene dimensions must match the panel and background.');
+    await assertSceneSize(bytes, background, panel);
     if (readFileSync(join(dir, 'panels.json'), 'utf8') !== text || fileDigest(background) !== digest) throw new Error('Character inputs changed during generation. Retry.');
     return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', `${String(i).padStart(2, '0')}_background.png`]) };
   } catch (error) { rmSync(destination, { force: true }); throw error; }
+}
+
+async function assertSceneSize(bytes: Buffer, background: string, panel: Parameters<typeof panelPixelSize>[0]): Promise<void> {
+  const image = await decodeStrict(bytes), bg = await decodeStrict(readFileSync(background));
+  const size = panelPixelSize(panel);
+  if (image.width !== bg.width || image.height !== bg.height || image.width !== size.width || image.height !== size.height) throw new Error('Character scene dimensions must match the panel and background.');
+}
+
+/** Prepares a reviewable full-scene request; nothing is generated or published. Empty casts stay mechanical and are not prepared. */
+export function prepareCharacterScene(root: string, comic: string, panelNumber: number, instructions = ''): OnepassPlan {
+  const dir = confined(joinPath(root, COMIC_SRC_DIR), comic);
+  if (!dir) throw new Error('Comic not found.');
+  const i = panelNumber - 1, text = readFileSync(join(dir, 'panels.json'), 'utf8');
+  const panel = loadPanels(text).panels[i];
+  if (!panel || panel.style === 'sketch') throw new Error('UI character generation requires a non-sketch panel.');
+  if (!readStatus(dir).accepted?.['4']?.includes(i)) throw new Error('Approve the background before generating characters.');
+  const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
+  const background = confined(dir, backgroundName);
+  if (!background) throw new Error('Generate a background first.');
+  const scene = join(dir, characterFileName(i)), previous = existsSync(scene) ? scene : undefined;
+  const destination = join(dir, `${randomUUID()}.character.png`);
+  const references = join(root, 'agent_docs/comic_notes/reference_images');
+  // Instructions on an existing scene revise it, so it is attached as the previous image; otherwise it is only available as context.
+  const revising = !!(previous && instructions.trim());
+  const inputs: OnepassPlan['inputs'] = [{ path: background, role: 'scene: retain this background, its objects and shadows' }];
+  if (revising && previous) inputs.push({ path: previous, role: 'previous image' });
+  for (const c of panel.characters.filter(c => c.character.trim())) {
+    const sheet = characterReference(c.character)?.sheet;
+    if (!sheet) continue;
+    const path = confined(references, sheet);
+    if (!path) throw new Error(`Missing character reference: ${sheet}`);
+    if (!inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
+  }
+  const request = panelRequestFields(dir, panelNumber, revising ? 'tweak' : 'render', 'scene', instructions);
+  return { prompt: renderImagePrompt(request), destination, temporaryInputs: [], inputs, request, available: availablePanelImages(dir, inputs), context: contextDigests(dir, ['panels.json', 'status.json', backgroundName, characterFileName(i)]) };
+}
+
+/** Validates a reviewed scene render and returns it as a held, unpublished candidate. */
+export async function finishCharacterScene(dir: string, i: number, destination: string): Promise<StagedTemp> {
+  const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
+  if (!panel) throw new Error('Panel no longer exists');
+  const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
+  if (!existsSync(destination)) throw new Error('The reviewed generation did not write the scene.');
+  await assertSceneSize(readFileSync(destination), join(dir, backgroundName), panel);
+  return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', backgroundName]) };
 }

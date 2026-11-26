@@ -2,18 +2,78 @@
   "id": "002_paperclips",
   "comic": "002_paperclips",
   "kind": "character",
-  "panel": 1,
+  "panel": 3,
   "source": "agent_docs/comic_notes/situations/paperclips.md",
-  "state": "succeeded",
+  "state": "awaiting_review",
+  "basic": {
+    "context": true
+  },
   "onepass": {
-    "character": 0
+    "character": 0,
+    "tweak": "rotate roko about 45 degrees to the left"
   },
   "prompts": [
     {
-      "label": "Prompt 1",
-      "text": "Using the comic image C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\38120830-05cf-443a-a381-1b4d77965d3f.source.png as the scene, produce a 2400x792 pixel image (the same size) in which this character is drawn in full colour: roko: action: Sits comfortably on the left, eyes on the game screen, playing with his controller in both hands.; mood: Relaxed and absorbed in the game.; look: tallest of the cast, horned, habitual slouch; reference sheet: C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\character\\roko\\roko-turnaround-v1.png.\nPlace the character where this action puts them: Sits comfortably on the left, eyes on the game screen, playing with his controller in both hands.\nUse the reference sheet(s) above for identity and colours. Draw the character as a natural part of the image, matching the scene's perspective, lighting, colours, linework and rendering style.\nUse image generation to create the complete scene. Do not paste or composite pixels with code or an image editor.\nDo not change any background pixels except where the character directly affects them: contact and cast shadows matching the scene lighting, and local physical deformations such as a cushion compressing under their weight. Keep the scene's composition, objects, colours and lighting otherwise identical, and preserve any characters already present.\nBackground layers with order higher than 2 must appear in front of the character, partly hiding it where they overlap. Those layers, as transparent PNGs of the same scene:\n- layer order 3 \"table\": C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\location_layers\\apartment\\monitor_wall\\table.png\n- layer order 4 \"chair\": C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\location_layers\\apartment\\monitor_wall\\chair.png\nMeasured size and placement (pixel coordinates in the 2400x792 image): roko is sitting; their whole figure must fit the box x=907, y=289, width=159, height=382, so they are 382 px tall in total, with their feet at (986, 670).\nOther characters in this panel, for relative scale only (do not draw them unless they are already in the image): max (sitting) x=1118, y=311, width=129, height=345.\nThe guide image C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_character_roko_guide.png is the scene with a translucent silhouette of roko showing where and how large they must be (other characters are outlined). It is a placement and size guide only: do not copy the silhouette or outlines into the output.\nInclude no speech bubbles, text or additional characters.\nStore the result as a PNG in C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\1d1b4ff3-31ea-4dad-be7f-3d6ebdf19aad.onepass.png."
+      "label": "Generate basic image",
+      "text": "GENERATE BASIC IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, the listed image inputs and the supplied options. Attach any additional reference images explicitly supplied by path in the prompt. Proceed with the supplied images even if the prompt mentions a reference without giving its path. Skip reference review and lookup. Use only the supplied images and instructions.\n\nSave only the PNG returned by this invocation. If the actual image-tool result identifies a saved local PNG (for example the built-in tool’s output_hint), copy that exact file to the JSON destination without re-encoding it. The JSON destination is the only path to write, even if the reviewed prompt contains a different path. Keep the source file. On Windows use a literal source path when copying.\n\nIf there is no readable PNG at the exact path returned by the tool, stop. Do not guess a payload or filename, search directories, reconstruct a file from a preview, print image bytes, or call image generation again.\n\nEnd with one unformatted line beginning COMIC_IMAGE_HANDOFF followed by a JSON object. Use {\"status\":\"saved\",\"artifactPath\":\"<exact absolute path from the tool>\"} after copying. Use {\"status\":\"save_failed\"} when the tool returned an image but the PNG could not be saved, including artifactPath only if the tool supplied that exact local PNG path. Use {\"status\":\"tool_unavailable\"} when the configured image tool is absent, {\"status\":\"tool_failed\"} only after an explicit image-tool error, and {\"status\":\"unknown\"} when the outcome cannot be established. Include no other fields, image data or credentials.\n\n{\n  \"prompt\": \"Modify the image \\\"C:\\\\Users\\\\mwpas\\\\source\\\\repos\\\\mp1011\\\\searlefeld\\\\comic_src\\\\002_paperclips\\\\02_character_roko_onepass.png\\\" with the following changes: rotate roko about 45 degrees to the left. If you need to reposition a character, refer to \\\"C:\\\\Users\\\\mwpas\\\\source\\\\repos\\\\mp1011\\\\searlefeld\\\\comic_src\\\\002_paperclips\\\\02_background.png\\\" to see what was behind the character. The new image should be 1200 x 816.\",\n  \"inputs\": [\n    {\n      \"path\": \"C:\\\\Users\\\\mwpas\\\\source\\\\repos\\\\mp1011\\\\searlefeld\\\\comic_src\\\\002_paperclips\\\\02_character_roko_onepass.png\",\n      \"role\": \"image to modify\"\n    },\n    {\n      \"path\": \"C:\\\\Users\\\\mwpas\\\\source\\\\repos\\\\mp1011\\\\searlefeld\\\\comic_src\\\\002_paperclips\\\\02_background.png\",\n      \"role\": \"panel background\"\n    }\n  ],\n  \"options\": {},\n  \"destination\": \"C:\\\\Users\\\\mwpas\\\\source\\\\repos\\\\mp1011\\\\searlefeld\\\\comic_src\\\\002_paperclips\\\\logs\\\\reviewed-images\\\\aad4c3cb88d7a7130d0b81d98b87063bb6807a0c71b5969e8ae97057e6a724dd\\\\staged-b8f69180-2297-4709-ad55-abeb8ece4fec.basic.png\"\n}"
     }
   ],
-  "mode": "agent",
-  "resolution": "rejected"
+  "promptReview": {
+    "flow": "basic",
+    "plan": {
+      "prompt": "Modify the image \"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_onepass.png\" with the following changes: rotate roko about 45 degrees to the left. If you need to reposition a character, refer to \"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_background.png\" to see what was behind the character. The new image should be 1200 x 816.",
+      "destination": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\b8f69180-2297-4709-ad55-abeb8ece4fec.basic.png",
+      "inputs": [
+        {
+          "path": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_onepass.png",
+          "role": "image to modify"
+        },
+        {
+          "path": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_background.png",
+          "role": "panel background"
+        }
+      ],
+      "temporaryInputs": [],
+      "context": {
+        "panels.json": "6b3e2bc04e485f0ab159a16a4a5249a44e1323fddc3e8aef4794238cac91d1fc",
+        "status.json": "303495b337e739fc9e1ccd9bb410afecdd41b88f610d5968f99ff5ad443bd8c9",
+        "02_background.png": "c4ba9ef7e83a192f3fee14d59553fad6c2d9cf2c702ed8cc79e598c3baf4f394",
+        "02_character.json": "3522b4ab4140647cdd9e50b773eca33ed4737ad6c3867e27d305e9e98ad42f7c",
+        "02_character_roko_onepass.png": "bbbc0082e870d42f3df2429b8beaf426560a2cb859c7c34815a30d35b9b4d27c"
+      }
+    },
+    "request": {
+      "revision": "d9a4f811-9dd0-4dc5-8363-76ce96d99abf",
+      "prompt": "Modify the image \"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_onepass.png\" with the following changes: rotate roko about 45 degrees to the left. If you need to reposition a character, refer to \"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_background.png\" to see what was behind the character. The new image should be 1200 x 816.",
+      "inputs": [
+        {
+          "path": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_onepass.png",
+          "role": "image to modify",
+          "digest": "bbbc0082e870d42f3df2429b8beaf426560a2cb859c7c34815a30d35b9b4d27c"
+        },
+        {
+          "path": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_background.png",
+          "role": "panel background",
+          "digest": "c4ba9ef7e83a192f3fee14d59553fad6c2d9cf2c702ed8cc79e598c3baf4f394"
+        }
+      ],
+      "options": {},
+      "destination": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\b8f69180-2297-4709-ad55-abeb8ece4fec.basic.png",
+      "unresolved": []
+    },
+    "target": "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_onepass.png"
+  },
+  "submittedPrompt": "d9a4f811-9dd0-4dc5-8363-76ce96d99abf",
+  "generated": {
+    "character": 0,
+    "image": "02_character_roko_onepass_mismatch.png",
+    "actual": {
+      "width": 1521,
+      "height": 1034
+    },
+    "expected": {
+      "width": 1200,
+      "height": 816
+    }
+  }
 }

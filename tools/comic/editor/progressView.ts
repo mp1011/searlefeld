@@ -1,5 +1,16 @@
 import { escape } from './views';
 import type { Job } from './jobs';
+import type { reviewedSaveRecovery } from '../reviewedImage';
+import { basicGeneratedView } from './characterGenerated';
+
+type SaveRecovery = ReturnType<typeof reviewedSaveRecovery>;
+
+function saveRecoveryView(job: Job, recovery: NonNullable<SaveRecovery>): string {
+  const base = `/jobs/${encodeURIComponent(job.id)}/prompt`;
+  const form = (action: string, label: string) => `<form method="post" action="${base}/${action}"><input type="hidden" name="revision" value="${escape(job.submittedPrompt!)}"><button>${label}</button></form>`;
+  const retry = recovery.available ? form('recover', 'Retry image save') : '<p>The retained image is no longer accessible.</p>';
+  return `<p role="alert">${escape(job.error ?? 'Image save failed.')}</p><p>PNG validation: ${escape(recovery.validation)}. Save: ${escape(recovery.save)}.</p>${retry}${form('discard-save', 'Discard pending save')}`;
+}
 
 const STYLE = '<style>@keyframes spin{to{transform:rotate(360deg)}}.spinner{width:1.5rem;height:1.5rem;border:3px solid #ccc;border-top-color:#333;border-radius:50%;animation:spin 1s linear infinite}.prompt pre{max-height:16rem;overflow:auto;white-space:pre-wrap}.spinner-button{background:none;border:0;padding:4px;margin:0;cursor:pointer}#agent-output{width:min(60rem,92vw)}#agent-output pre{max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#1d1e24;color:#eee;padding:12px}</style>';
 
@@ -56,6 +67,10 @@ function promptsView(job: Job): string {
   return prompts.map(p => `<details class="prompt" open><summary>${escape(p.label)}</summary><pre>${escape(p.text)}</pre></details>`).join('');
 }
 
+function failureOutputView(job: Job): string {
+  return job.failureOutput ? `<details class="prompt" open><summary>Agent output</summary><pre>${escape(job.failureOutput)}</pre></details>` : '';
+}
+
 /** URL of the held candidate image, if any. */
 export function candidateUrl(job: Job): string | undefined {
   const files = job.candidate?.files ?? [];
@@ -72,29 +87,40 @@ function candidateView(job: Job, embedded = false): string {
   const head = embedded ? STYLE : `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Review ${escape(job.kind)} for panel ${job.panel}</h1><p>${escape(job.comic)}</p>`;
   if (job.tweaking) return `${head}${spinnerBlock(job, 'Tweaking the image.')}${image}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
   const failed = job.error ? `<p role="alert">${escape(job.error)}</p>${job.lastTweak ? `<form method="post" action="/jobs/${id}/tweak"><input type="hidden" name="request" value="${escape(job.lastTweak)}"><button>Retry tweak</button></form>` : ''}` : '';
-  return `${head}<p role="status">The new image is ready. It is not saved until you accept it.</p>${job.warning ? `<p role="alert">${escape(job.warning)}</p>` : ''}${failed}${image}<form method="post" action="/jobs/${id}/accept"><button>Accept</button></form><form method="post" action="/jobs/${id}/reject"><button>Reject</button></form>${job.region ? `<form method="post" action="/jobs/${id}/seams"><button>Fix Seams</button></form>` : ''}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
+  return `${head}<p role="status">The new image is ready. It is not saved until you accept it.</p>${job.warning ? `<p role="alert">${escape(job.warning)}</p>` : ''}${failed}${failureOutputView(job)}${image}<form method="post" action="/jobs/${id}/accept"><button>Accept</button></form><form method="post" action="/jobs/${id}/reject"><button>Reject</button></form>${job.region ? `<form method="post" action="/jobs/${id}/seams"><button>Fix Seams</button></form>` : ''}${modeLine(job)}${cropView(job)}${promptsView(job)}`;
+}
+
+/** A one-pass render of the wrong size: the image itself, both sizes, and the ways forward. */
+function sizeMismatchView(job: Job): string {
+  const m = job.sizeMismatch!, id = encodeURIComponent(job.id), comic = encodeURIComponent(job.comic);
+  const fix = (choice: string, label: string) => `<form method="post" action="/comics/${comic}/character-size-fix"><input type="hidden" name="panel" value="${job.panel}"><input type="hidden" name="character" value="${m.character}"><input type="hidden" name="choice" value="${choice}"><button>${label}</button></form>`;
+  return `<p role="alert">${escape(job.error || 'Rendered image dimensions must match the panel.')}</p><p>Rendered at ${m.actual.width}x${m.actual.height}; the panel needs ${m.expected.width}x${m.expected.height}.</p><img id="mismatch-image" src="/assets/comics/${comic}/${encodeURIComponent(m.image)}?v=${Date.now()}" alt="Wrong-sized render" data-zoom>${fix('resize', `Resize to ${m.expected.width}x${m.expected.height}`)}${fix('accept', 'Accept as is')}<form method="post" action="/jobs/${id}/retry"><button>Retry render</button></form><form method="post" action="/jobs/${id}/dismiss"><button>Discard</button></form>`;
 }
 
 /** True for jobs that act on one panel and so are shown inside the comic editor. */
 export const isPanelJob = (job: Job): boolean => job.kind === 'background' || job.kind === 'character' || job.kind === 'speech' || job.kind === 'sketch';
 
 /** Content of the editor's main section for an unsettled panel job (no page chrome). */
-export function jobPanelSection(job: Job): string {
-  if (job.state === 'awaiting_review') return candidateView(job, true);
+export function jobPanelSection(job: Job, recovery?: SaveRecovery): string {
+  if (job.state === 'awaiting_review') return job.basic && job.generated ? basicGeneratedView(job) : candidateView(job, true);
   const id = encodeURIComponent(job.id);
+  if (job.state === 'failed' && job.sizeMismatch) return `${STYLE}${sizeMismatchView(job)}${modeLine(job)}${promptsView(job)}`;
   const status = job.state === 'running'
-    ? spinnerBlock(job, 'Generation is running.')
+    ? spinnerBlock(job, job.onepass && !job.submittedPrompt ? 'Preparing the image prompt for review.' : 'Generation is running.')
+    : recovery ? saveRecoveryView(job, recovery)
     : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind}</button></form><form method="post" action="/jobs/${id}/dismiss"><button>Dismiss</button></form>`;
-  return `${STYLE}${status}${modeLine(job)}${promptsView(job)}`;
+  return `${STYLE}${status}${job.state === 'failed' ? failureOutputView(job) : ''}${modeLine(job)}${promptsView(job)}`;
 }
 
 /** Waiting/failed page body for a job that has not succeeded. */
-export function progressView(job: Job): string {
-  if (job.state === 'awaiting_review') return candidateView(job);
+export function progressView(job: Job, recovery?: SaveRecovery): string {
+  if (job.state === 'awaiting_review') return job.basic && job.generated ? basicGeneratedView(job) : candidateView(job);
+  if (job.state === 'failed' && job.sizeMismatch) return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Review character for panel ${job.panel}</h1><p>${escape(job.comic)}</p>${sizeMismatchView(job)}${modeLine(job)}${promptsView(job)}`;
   const id = encodeURIComponent(job.id);
   const title = job.kind !== 'panels' ? (job.kind === 'stitch' ? 'full comic' : `${job.kind} for panel ${job.panel}`) : 'panel descriptions';
   const status = job.state === 'running'
-    ? spinnerBlock(job, 'Generation is running.')
+    ? spinnerBlock(job, job.onepass && !job.submittedPrompt ? 'Preparing the image prompt for review.' : 'Generation is running.')
+    : recovery ? saveRecoveryView(job, recovery)
     : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind !== 'panels' ? job.kind : 'panel descriptions'}</button></form>`;
-  return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Generating ${title}</h1><p>${escape(job.comic)}</p>${status}${modeLine(job)}${promptsView(job)}`;
+  return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Generating ${title}</h1><p>${escape(job.comic)}</p>${status}${job.state === 'failed' ? failureOutputView(job) : ''}${modeLine(job)}${promptsView(job)}`;
 }

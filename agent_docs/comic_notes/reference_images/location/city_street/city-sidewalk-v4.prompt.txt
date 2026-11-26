@@ -1,0 +1,4 @@
+Generated using built-in image_gen.
+Edit target: city-sidewalk-v3.png
+
+Use case: text-localization. Edit only the two business names in this image. Replace "Quiet Corner Café" on the green cafe sign with exactly "Ann's Corner". Replace "Hydraulics Ajustment Clinic" on the red awning with exactly "Callisto Hydraulics", arranged over two lines if needed. Match the existing tasteful cream serif lettering, perspective, sign materials and lighting. Keep the window text, emblems, shop interiors, architecture, narrow sidewalk, street, trees, lamps, composition, framing, rich material detail, colors and warm lighting unchanged. No people or robots. No other changes.

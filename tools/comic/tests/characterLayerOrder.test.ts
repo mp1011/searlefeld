@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,7 +57,7 @@ it('a new character opens straight in Render: no Pre-Render phase, region drawin
   expect(page).toContain('1. Render'); expect(page).toContain('2. Accepted');
   expect(page).toContain('name="layerOrder"'); expect(page).toContain('name="tweak"');
   for (const gone of ['Pre-Render', 'Confirm', 'data-region-image', 'Positional', 'Full Render']) expect(page).not.toContain(gone);
-  expect(page).toContain('action="/comics/000_test/character-render"');
+  expect(page).toContain('action="/comics/000_test/character-generate"');
 });
 
 it('the layer order dropdown shows layer names beside the numbers', () => {
@@ -81,4 +81,22 @@ it('a legacy pre-render record loads as render', () => {
   const [c] = readCharacterRecord(f.dir, 0, 2).characters;
   expect(c).toEqual({ layerOrder: 1, prompt: 'p', stage: 'render' });
   expect(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').status).toBe(200);
+});
+
+describe('POST /character-layer', () => {
+  const post = (f: ReturnType<typeof fixture>, jobs: EditorJobs, order: string) => routeActions(jobs, 'POST', '/comics/000_test/character-layer', new URLSearchParams({ panel: '1', character: '0', layerOrder: order }).toString());
+  it('saves a valid order, redirects to the character view and starts no job', () => {
+    const f = fixture(); const jobs = f.jobs;
+    const res = post(f, jobs, '2');
+    expect(res.status).toBe(303);
+    expect(res.location).toContain('stage=5&character=');
+    expect(readCharacterRecord(f.dir, 0, 2).characters[0].layerOrder).toBe(2);
+    expect(jobs.list()).toEqual([]);
+  });
+  it('rejects an invalid order with 422 and leaves the record unchanged', () => {
+    const f = fixture(); const jobs = f.jobs;
+    expect(post(f, jobs, '9').status).toBe(422);
+    expect(readCharacterRecord(f.dir, 0, 2).characters[0].layerOrder).toBe(0);
+    expect(jobs.list()).toEqual([]);
+  });
 });

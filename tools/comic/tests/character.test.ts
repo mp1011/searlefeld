@@ -8,6 +8,7 @@ import type { Codex } from '../codex';
 import { loadPanels, panelsTemplate, validatePanels, type Panel, type PanelCharacter } from '../panels';
 import { readStatus, writeStatus } from '../status';
 import type { StageContext } from '../stages';
+import { reviewCodex } from './cliReviewCodex';
 import { characterFileName, characterLayerFileName, characterPrompt, characterStage, foregroundMaskFileName, foregroundMaskPrompt } from '../stages/character';
 
 const who = (character: string, action: string, mood: string): PanelCharacter => ({ character, action, mood, dialogue: 'SECRET LINE' });
@@ -110,18 +111,13 @@ describe('characterStage', () => {
     expect(status.stage).toBe(6);
   });
 
-  it('keys the Codex output into a layer, composites it over the untouched background and advances', async () => {
+  it('keys the reviewed Codex output into a layer, composites it over the untouched background and advances', async () => {
     const comicDir = await setupPngs([panel([who('Roko', 'a', 'b')]), panel([who('Max', 'c', 'd')])]);
     const keyed = await keyedCharacter();
-    const codex: Codex = {
-      runNonInteractive: vi.fn(async (_d: string, prompt: string) => {
-        writeFileSync(/in (.+_character\.png)\./.exec(prompt)![1], keyed);
-        return { exitCode: 0, output: '' };
-      }),
-      runInteractive: vi.fn(async () => 0),
-    };
-    const status = await run(comicDir, ['y', 'y'], codex);
-    expect(codex.runNonInteractive).toHaveBeenCalledTimes(2);
+    const { codex, log } = reviewCodex(() => keyed);
+    const status = await run(comicDir, ['y', 'y', 'y', 'y'], codex);
+    expect(log.generate).toHaveLength(2);
+    expect(log.generate.every((g) => g.hooks?.generates === g.request.destination && g.hooks?.reviewed)).toBe(true);
     const layer = await pixels(join(comicDir, characterLayerFileName(1)));
     expect(px(layer, 0, 0)[3]).toBe(0);
     expect(px(layer, 4, 4)).toEqual([255, 0, 0, 255]);
@@ -167,21 +163,14 @@ describe('foreground mask', () => {
     for (const s of ['sofa back', 'white', 'black', '/d/00_background.png', '/d/00_foreground_mask.png']) expect(p).toContain(s);
   });
 
-  it('stage generates the mask and the composite reflects it; no foreground means no mask step', async () => {
+  it('stage generates the reviewed mask and the composite reflects it; no foreground means no mask step', async () => {
     const comicDir = await setupPngs([withForeground('sofa back'), withForeground(undefined)]);
     const keyed = await keyedCharacter();
     const mask = await halfMask();
-    const codex: Codex = {
-      runNonInteractive: vi.fn(async (_d: string, prompt: string) => {
-        const m = /in (.+_foreground_mask\.png)\./.exec(prompt);
-        if (m) writeFileSync(m[1], mask);
-        else writeFileSync(/in (.+_character\.png)\./.exec(prompt)![1], keyed);
-        return { exitCode: 0, output: '' };
-      }),
-      runInteractive: vi.fn(async () => 0),
-    };
-    await run(comicDir, ['y', 'y'], codex);
-    expect(codex.runNonInteractive).toHaveBeenCalledTimes(3);
+    const { codex, log } = reviewCodex((destination) => (destination.endsWith('.cli-mask.png') ? mask : keyed));
+    // panel 0: mask review, render review, continue; panel 1: render review, continue
+    await run(comicDir, ['y', 'y', 'y', 'y', 'y'], codex);
+    expect(log.generate).toHaveLength(3);
     expect(existsSync(join(comicDir, foregroundMaskFileName(1)))).toBe(false);
     const masked = await pixels(join(comicDir, characterFileName(0)));
     expect(px(masked, 4, 4)).toEqual([10, 20, 30, 255]);

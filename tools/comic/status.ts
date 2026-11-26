@@ -4,6 +4,17 @@ import { writeFileAtomic } from './fsutil';
 
 export const LAST_STAGE = 7;
 
+/** Shared labels live outside the handler registry so editor imports cannot initialize stages recursively. */
+export const STAGE_NAMES: Record<number, string> = {
+  1: 'Scaffolding',
+  2: 'Panel Descriptions',
+  3: 'Panel Review',
+  4: 'Background Generation',
+  5: 'Character Generation',
+  6: 'Speech',
+  7: 'Final touches',
+};
+
 export interface Status {
   /** The stage the comic is up to (1-7), or LAST_STAGE + 1 when finished. */
   stage: number;

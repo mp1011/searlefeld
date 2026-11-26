@@ -1,0 +1,70 @@
+PREPARE IMAGE REQUEST ONLY. Do not generate, edit, or publish any images. Do not invoke image generation.
+
+The image prompt below is already complete and is filled in by code. You may NOT rewrite it. Your only jobs: (1) restate the User Instruction with every reference resolved (for example "match Panel 1" becomes "match the game consoles in the attached Panel 1 image"), (2) list in `unresolved` any reference you cannot settle, instead of guessing, and (3) if the request needs a finished panel image listed under available, add its path to `attach`.
+
+This request draws only roko. When the instruction points at another panel or image, restate it in terms of roko alone (for example "match roko's pose in the attached Panel 1 image"); never ask for max to be drawn or copied.
+
+Attached images (already decided): [{"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\eeb7aae5-8b75-45ef-bf91-9abb137e4d49.source.png","role":"scene (edit target: current approved scene)"},{"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\18e8e4c1-03c9-476a-85a0-151caa4a1e04.previous.png","role":"previous image"},{"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_guide.png","role":"placement guide"},{"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\agent_docs\\comic_notes\\reference_images\\character\\roko\\roko-turnaround-v1.png","role":"identity reference: roko"}]
+
+Available finished panel images (open one only if the request needs it): [{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_background.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_background_and_character.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_background_character_speech.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_character_max_guide.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_character_max_onepass.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_character_roko_guide.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_character_roko_onepass.png"},{"panel":1,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\00_preview_sketch.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_background.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_background_and_character.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_character_max_guide.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_character_max_onepass.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_character_roko_guide.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_character_roko_onepass.png"},{"panel":2,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\01_preview_sketch.png"},{"panel":3,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_background.png"},{"panel":3,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_character_roko_onepass.png"},{"panel":3,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\02_preview_sketch.png"},{"panel":4,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\03_background.png"},{"panel":4,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\03_preview_sketch.png"},{"panel":5,"path":"C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\04_preview_sketch.png"}]
+
+Prompt, for context:
+Create one image for panel 3 of the comic "When You're Ready" that draws only roko. The attached images and the sections below are everything you need. Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.
+
+# Scope
+Draw only roko. Do not draw max: that character is drawn into this panel by a separate request. If the scene image already shows max, leave them exactly as they are; otherwise leave their place empty. This rule outranks everything below: the Panel description, the User Instruction and any attached panel image may show or mention the whole cast, but use them only for roko.
+
+When instructions conflict, follow this order, highest first:
+1. **User Instruction** — the user's request for this image.
+2. **Panel** and **Characters** — what this panel of the comic calls for.
+3. **General Instructions** — the comic's standing rules.
+
+# Panel
+Silent beat on the same couch, matching the preceding two-shot with Roko left and Max right. Roko resumes playing while Max watches him expectantly. No dialogue or speech bubbles.
+
+This describes the whole finished panel; this image adds only roko.
+
+The panel is 50% of the page wide and 34% tall; the image is 1200x816 px.
+
+# Characters
+## roko
+- **Action:** Resumes playing with eyes fixed firmly on the screen.
+- **Mood:** Determined to let the subject drop.
+- **Look:** tallest of the cast, horned, habitual slouch
+- **Identity:** match the attached reference sheet for roko in face, proportions and colours.
+
+## Other characters (scale only)
+These characters are in the panel but are not part of this request. Use them only to judge relative size. Do not draw them unless they are already in the scene image; if they are, leave them exactly as they are.
+- max (sitting): box x=629, y=385, 118x314 px.
+
+# Composition
+roko is sitting. Their whole figure must fit the box x=423, y=378, 130x313 px, so they are 313 px tall in total, with their feet at (488, 691). The attached placement guide shows this box as a translucent silhouette (other characters outlined). Use it only for position and size; do not copy the silhouette or outlines into the image.
+
+## Keep the scene unchanged
+Draw the character into the attached scene image as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, colours, lighting and any characters already present exactly as they are.
+
+# Revision
+The attached previous image is the current version of this panel's roko. Produce a revised version of it: keep everything in it except what the **User Instruction** changes.
+
+# General Instructions
+reference for the game console: agent_docs\comic_notes\reference_images\objects\kraqn_game_console
+- No speech bubbles, captions or other text.
+- Keep every detail of the attached scene that remains inside the frame — small fixtures, outlets, trim, wall decorations, furniture, clutter and lighting — unchanged in appearance, size and placement. Do not move off-camera objects into view.
+- Roko's two main crown horns sweep backward toward the rear of his skull, away from his forehead, eyes and nose; the tips never curl forward over his face. Keep the smaller lateral horns. "Backward" follows his head through every turn, tilt and slouch, not a fixed page direction.
+- Do not draw max (drawn by a separate request).
+- No characters other than those listed under **Characters** (and any already in the scene image).
+
+# User Instruction
+adjust Roko so that his back is aligned with the couch's back
+
+# Output
+- 1200x816 px PNG, the same size as the scene image.
+- Background: the full opaque scene.
+- One image only. Do not generate variants or a second attempt.
+
+Source user instruction:
+adjust Roko so that his back is aligned with the couch's back
+
+Write ONLY this JSON to "C:\\Users\\mwpas\\source\\repos\\mp1011\\searlefeld\\comic_src\\002_paperclips\\0fd45661-7838-42f6-add8-fb88b98de0d6.prepared-request.json", with exactly these keys, then stop:
+
+{"userInstruction":"restated instruction, or empty when there is none","attach":[],"unresolved":[]}

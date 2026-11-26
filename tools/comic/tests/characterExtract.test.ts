@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
@@ -12,6 +12,7 @@ import { overlayComposite } from '../editor/extractCharacter';
 import { extractedImageName, onepassImageName, overlayImageName, readCharacterRecord } from '../editor/characterStore';
 import { panelPixelSize } from '../stages/background';
 import type { Codex } from '../codex';
+import { attachedScene, submitPreparedPrompt, withPreparedPrompt } from './promptReviewAgent';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -41,7 +42,7 @@ function fixture(agent: (dest: string, prompt: string) => Promise<void> = async 
     runNonInteractive: async (_d, prompt) => { await agent(/Store the result as a PNG in (.+)\./.exec(prompt)![1], prompt); return { exitCode: 0, output: '' }; },
     runInteractive: async () => { throw new Error('no'); },
   } as Codex;
-  return { root, dir, size, jobs: new EditorJobs(root, codex) };
+  return { root, dir, size, jobs: new EditorJobs(root, withPreparedPrompt(codex)) };
 }
 type F = ReturnType<typeof fixture>;
 const page = (f: F) => String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body);
@@ -60,7 +61,7 @@ async function seeded(agent?: (dest: string, prompt: string) => Promise<void>, s
 
 it('Extract writes the extracted file and an overlay equal to the source where transparent and the extracted pixels where opaque', async () => {
   const f = await seeded(async dest => { writeFileSync(dest, await half(250)); });
-  expect(page(f)).toContain('Extract Character');
+  expect(page(f)).toContain('Extract Current Character');
   await runJob(f, 'character-extract');
   expect(f.jobs.get('000_test').error ?? '').toBe('');
   expect(existsSync(join(f.dir, extractedImageName(0, 'Ailan')))).toBe(true);
@@ -69,7 +70,7 @@ it('Extract writes the extracted file and an overlay equal to the source where t
   expect(at(overlay, 210)).toEqual([20, 20, 20, 255]);
   expect(readCharacterRecord(f.dir, 0, 1).characters[0].image).toBe('extracted');
   const html = page(f);
-  expect(html).toContain('00_character_ailan_overlay.png'); expect(html).toContain('Extracted version'); expect(html).toContain('Accept Character Image');
+  expect(html).toContain('00_character_ailan_overlay.png'); expect(html).toContain('Extracted version'); expect(html).toContain('Reposition Character'); expect(html).toContain('Accept Character');
 });
 
 it('front layers at or above the character order cover the extracted character', async () => {
@@ -110,6 +111,7 @@ it('an opaque or wrong-sized extraction fails the job and keeps the previous fil
   for (const m of ['opaque', 'small'] as const) {
     mode = m;
     post(f, 'character-extract');
+    await submitPreparedPrompt(f.jobs, '000_test');
     await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).toBe('failed');
     expect(f.jobs.get('000_test').error).toMatch(m === 'opaque' ? /no transparency/ : /dimensions/);
     expect(readFileSync(join(f.dir, onepassImageName(0, 'Ailan'))).equals(before)).toBe(true);
@@ -120,14 +122,14 @@ it('an opaque or wrong-sized extraction fails the job and keeps the previous fil
 it('accepting after extraction approves the overlay, which becomes the next character\'s source', async () => {
   const sources: number[] = [];
   const f = await seeded(async (dest, prompt) => {
-    if (prompt.includes('Using the comic image') && prompt.includes('as the scene')) sources.push((await rgba(readFileSync(/Using the comic image (.+) as the scene/.exec(prompt)![1])))[0]);
+    if (prompt.includes('ATTACH: ')) sources.push((await rgba(readFileSync(attachedScene(prompt))))[0]);
     writeFileSync(dest, await half(250));
   }, ['render', 'render']);
   await runJob(f, 'character-extract');
   expect(post(f, 'character-image-accept').status).toBe(303);
   expect(readCharacterRecord(f.dir, 0, 2).characters[0]).toMatchObject({ stage: 'approved', approvedImage: overlayImageName(0, 'Ailan') });
   await runJob(f, 'character-render', 'panel=1&character=1');
-  expect(sources).toEqual([250]);
+  expect(sources).toEqual([200, 250]); // the extraction's one-pass source, then the overlay as the next character's scene
 });
 
 it('accepting without extracting still approves the one-pass image', async () => {
@@ -145,4 +147,62 @@ it('regenerating the one-pass render removes the extracted and overlay files and
   expect(readCharacterRecord(f.dir, 0, 1).characters[0].image).toBeUndefined();
   const html = page(f);
   expect(html).toContain('00_character_ailan_onepass.png'); expect(html).not.toContain('Extracted version');
+});
+
+const reviewed = async (f: F) => {
+  expect(post(f, 'character-extract').status).toBe(303);
+  await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).toBe('awaiting_prompt_review');
+  return f.jobs.get('000_test').promptReview!;
+};
+const snapshot = (f: F) => Object.fromEntries(readdirSync(f.dir).filter(n => n !== 'editor-job.json').sort().map(n => [n, readFileSync(join(f.dir, n)).toString('base64')]));
+
+it('extraction prepares for review without generating, shows the source as edit target, and cancel changes nothing', async () => {
+  const prompts: string[] = [];
+  const f = await seeded(async (dest, prompt) => { prompts.push(prompt); writeFileSync(dest, await half(250)); });
+  const before = snapshot(f);
+  const r = await reviewed(f);
+  expect(prompts).toEqual([]);
+  expect(r.plan.inputs[0].role).toMatch(/edit target/);
+  expect(r.request.destination).toBe(r.plan.destination);
+  f.jobs.cancelPromptReview('000_test', r.request.revision);
+  expect(prompts).toEqual([]);
+  expect(snapshot(f)).toEqual(before);
+});
+
+it('extraction review shows the template with Extraction and a transparent Output, and no scene-drawing sections', async () => {
+  const f = await seeded(async dest => { writeFileSync(dest, await half(250)); });
+  const { prompt } = (await reviewed(f)).request;
+  for (const part of ['# Extraction', 'Draw only Ailan', '# General Instructions', '# User Instruction\nNone.', 'Background: fully transparent.']) expect(prompt).toContain(part);
+  for (const gone of ['# Panel', '# Characters', '# Composition', 'opaque scene']) expect(prompt).not.toContain(gone);
+});
+
+it('extraction submits the edited prompt exactly once and publishes only afterwards', async () => {
+  const prompts: string[] = [];
+  const f = await seeded(async (dest, prompt) => { prompts.push(prompt); writeFileSync(dest, await half(250)); });
+  const r = await reviewed(f);
+  expect(existsSync(join(f.dir, extractedImageName(0, 'Ailan')))).toBe(false);
+  const form = new URLSearchParams({ revision: r.request.revision, prompt: r.request.prompt + ' EDITED-MARKER', options: '{}', unresolved: '' });
+  for (const i of r.request.inputs) { form.append('path', i.path); form.append('role', i.role); }
+  f.jobs.savePromptReview('000_test', form);
+  const rev = f.jobs.get('000_test').promptReview!.request.revision;
+  f.jobs.submitPromptReview('000_test', rev); f.jobs.submitPromptReview('000_test', rev);
+  await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).not.toBe('running');
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('EDITED-MARKER');
+  expect(existsSync(join(f.dir, extractedImageName(0, 'Ailan')))).toBe(true);
+});
+
+it('a changed one-pass source after preparation is rejected, and a retry after failure needs a new review', async () => {
+  const prompts: string[] = [];
+  const f = await seeded(async (dest, prompt) => { prompts.push(prompt); writeFileSync(dest, await solid(9)); });
+  const r = await reviewed(f);
+  writeFileSync(join(f.dir, onepassImageName(0, 'Ailan')), await solid(150));
+  expect(() => f.jobs.submitPromptReview('000_test', r.request.revision)).toThrow(/changed/);
+  f.jobs.cancelPromptReview('000_test', r.request.revision);
+  const r2 = await reviewed(f);
+  f.jobs.submitPromptReview('000_test', r2.request.revision);
+  await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).toBe('failed');
+  expect(prompts).toHaveLength(1);
+  await reviewed(f);
+  expect(prompts).toHaveLength(1);
 });

@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { createCodex } from './codex';
 import { withGenerationRules } from './generationRules';
 import { dispatch } from './dispatch';
-import { modifyPrompt, runMainMenu } from './mainMenu';
+import { modifyFinishedComic } from './modifyComic';
+import { runMainMenu } from './mainMenu';
 import { createAsk } from './menu';
 import { COMIC_SRC_DIR, SITUATIONS_DIR, scaffoldComic } from './scaffold';
 import { stageHandlers } from './stages';
@@ -44,7 +45,7 @@ async function main(args: string[]): Promise<void> {
       startComic: async (situation) =>
         basename(scaffoldComic(repoRoot, join(repoRoot, SITUATIONS_DIR, situation))),
       modifyComic: async (name) => {
-        await codex.runInteractive(comicPath(name), modifyPrompt(comicPath(name)));
+        await modifyFinishedComic({ comicDir: comicPath(name), codex, ask, log: console.log });
       },
     });
   } finally {

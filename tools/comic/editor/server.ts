@@ -3,11 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { routeActions, routeCropAction } from './actions';
 import { EditorJobs } from './jobs';
 import { createCodex } from '../codex';
+import { withGenerationRules } from '../generationRules';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const port = Number(process.env.COMIC_EDITOR_PORT || 4310);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('COMIC_EDITOR_PORT must be an integer from 1 to 65535');
-const jobs = new EditorJobs(repoRoot, createCodex());
+const jobs = new EditorJobs(repoRoot, withGenerationRules(createCodex(), message => console.warn(message)));
 const server = createServer(async (request, response) => {
   if (request.headers.host !== `127.0.0.1:${port}` && request.headers.host !== `localhost:${port}`) {
     response.writeHead(403); response.end('Use the local editor address'); return;

@@ -10,6 +10,7 @@ import { routeActions } from '../editor/actions';
 import { settle } from './editorAccept';
 import { extractedImageName, onepassImageName, overlayImageName } from '../editor/characterStore';
 import type { Codex } from '../codex';
+import { withPreparedPrompt, submitPreparedPrompt } from './promptReviewAgent';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -37,10 +38,10 @@ async function seeded(agent: (dest: string, prompt: string) => Promise<void>, im
     writeFileSync(join(dir, overlayImageName(0, 'Ailan')), await solid(100));
   }
   const codex = {
-    runNonInteractive: async (_d: string, prompt: string) => { await agent(/Store the result as a PNG in (.+)\./.exec(prompt)![1], prompt); return { exitCode: 0, output: '' }; },
+    runNonInteractive: async (_d, prompt, hooks) => { await agent(hooks!.generates!, prompt); return { exitCode: 0, output: '' }; },
     runInteractive: async () => { throw new Error('no'); },
   } as Codex;
-  return { root, dir, jobs: new EditorJobs(root, codex) };
+  return { root, dir, jobs: new EditorJobs(root, withPreparedPrompt(codex)) };
 }
 type F = Awaited<ReturnType<typeof seeded>>;
 const page = (f: F) => String(routeActions(f.jobs, 'GET', '/comics/000_test?panel=1&stage=5&character=ailan').body);
@@ -50,15 +51,17 @@ it('onepass tweak passes the source and a previous copy plus the tweak text, the
   let seen = '', previousValue = -1;
   const f = await seeded(async (dest, prompt) => {
     seen = prompt;
-    previousValue = (await rgba(readFileSync(/current version[^\n]* is (\S+)\. Redraw/.exec(prompt)![1])))[0];
+    previousValue = (await rgba(readFileSync(JSON.parse(/ATTACH: (.+)/.exec(prompt)![1]).find((i: { role: string }) => i.role === 'previous image').path)))[0];
     writeFileSync(dest, await solid(77));
   });
   expect(tweak(f).status).toBe(303);
+  await submitPreparedPrompt(f.jobs, '000_test');
   await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).not.toBe('running');
   await settle(f.jobs, '000_test');
   expect(f.jobs.get('000_test').error ?? '').toBe('');
-  expect(seen).toContain('as the scene');
-  expect(seen).toContain(JSON.stringify('make the hair red'));
+  expect(seen).toContain('# Revision');
+  expect(seen).toContain('# User Instruction\nmake the hair red');
+  expect(seen).not.toContain(JSON.stringify('make the hair red'));
   expect(previousValue).toBe(200);
   expect((await rgba(readFileSync(join(f.dir, onepassImageName(0, 'Ailan')))))[0]).toBe(77);
   expect(f.jobs.get('000_test').prompts?.some(p => p.text.includes('make the hair red'))).toBe(true);
@@ -68,6 +71,7 @@ it('extracted tweak passes only the previous extracted copy, replaces it and reb
   let seen = '';
   const f = await seeded(async (dest, prompt) => { seen = prompt; writeFileSync(dest, await half(250)); }, 'extracted');
   tweak(f);
+  await submitPreparedPrompt(f.jobs, '000_test');
   await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).not.toBe('running');
   await settle(f.jobs, '000_test');
   expect(f.jobs.get('000_test').error ?? '').toBe('');
@@ -83,15 +87,17 @@ it('an opaque extracted tweak fails and keeps the earlier files', async () => {
   const f = await seeded(async dest => { writeFileSync(dest, await solid(9)); }, 'extracted');
   const ex = readFileSync(join(f.dir, extractedImageName(0, 'Ailan'))), ov = readFileSync(join(f.dir, overlayImageName(0, 'Ailan')));
   tweak(f);
-  await expect.poll(() => f.jobs.get('000_test').state, { timeout: 15000 }).toBe('failed');
-  expect(f.jobs.get('000_test').error).toMatch(/no transparency/);
+  await submitPreparedPrompt(f.jobs, '000_test');
+  await expect.poll(() => f.jobs.get('000_test').generated, { timeout: 15000 }).toBeTruthy();
+  await expect(f.jobs.settleGenerated('000_test', 'accept')).rejects.toThrow(/no transparency/); // checked when accepted; the review stays open
+  expect(f.jobs.get('000_test').state).toBe('awaiting_prompt_review');
   expect(readFileSync(join(f.dir, extractedImageName(0, 'Ailan'))).equals(ex)).toBe(true);
   expect(readFileSync(join(f.dir, overlayImageName(0, 'Ailan'))).equals(ov)).toBe(true);
 });
 
-it('the Render page shows the Tweak form only when an image exists', async () => {
+it('the context checkbox is enabled only when an image exists', async () => {
   const f = await seeded(async () => undefined);
-  expect(page(f)).toContain('character-tweak');
+  expect(page(f)).toMatch(/name="context" value="1"> Use Existing/);
   rmSync(join(f.dir, onepassImageName(0, 'Ailan')));
-  expect(page(f)).not.toContain('character-tweak');
+  expect(page(f)).toMatch(/name="context" value="1" disabled>/);
 });

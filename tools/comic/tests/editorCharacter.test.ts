@@ -1,4 +1,5 @@
 import { settle } from './editorAccept';
+import { withPreparedPrompt } from './promptReviewAgent';
 import { afterEach, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,10 +23,10 @@ it.each([true, false])('publishes and approves a UI scene (cast=%s) preserving d
   const bg = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'red' } }).png().toBuffer();
   writeFileSync(join(dir, '00_background.png'), bg); writeFileSync(join(dir, 'comic_full.png'), 'keep');
   let calls = 0;
-  const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, prompt) => {
+  const jobs = new EditorJobs(root, withPreparedPrompt({ runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, prompt) => {
     calls++; writeFileSync(/Store the result as a PNG in (.+)\.$/.exec(prompt)![1], bg);
     return { exitCode: 0, output: '' };
-  } });
+  } } as never));
   const form = new URLSearchParams({ panel: '1', stage: '5', revision: revision(text) }).toString();
   expect(routeActions(jobs, 'POST', '/comics/000_test/character', form).status).toBe(303);
   await settle(jobs, '000_test');
@@ -51,15 +52,18 @@ it('fails safely, retries, and does not duplicate a running job', async () => {
   writeFileSync(join(dir, '00_background_and_character.png'), bg);
   let calls = 0, release!: () => void;
   const gate = new Promise<void>(r => { release = r; });
-  const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, prompt) => {
+  const jobs = new EditorJobs(root, withPreparedPrompt({ runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, prompt) => {
     calls++;
     if (calls === 1) { await gate; return { exitCode: 1, output: 'offline' }; }
     writeFileSync(/Store the result as a PNG in (.+)\.$/.exec(prompt)![1], bg);
     return { exitCode: 0, output: '' };
-  } });
+  } } as never));
   const form = new URLSearchParams({ panel: '1', stage: '5', revision: revision(text) }).toString();
   for (let i = 0; i < 2; i++) expect(routeActions(jobs, 'POST', '/comics/000_test/character', form).status).toBe(303);
-  expect(calls).toBe(1);
+  await expect.poll(() => jobs.get('000_test').state).toBe('awaiting_prompt_review');
+  expect(calls).toBe(0);
+  jobs.submitPromptReview('000_test', jobs.get('000_test').promptReview!.request.revision);
+  await expect.poll(() => calls).toBe(1);
   expect(routeActions(jobs, 'GET', '/jobs/000_test').body).toContain('data-job-progress');
   release(); await expect.poll(() => jobs.get('000_test').state).toBe('failed');
   expect(readFileSync(join(dir, '00_background_and_character.png'))).toEqual(bg);

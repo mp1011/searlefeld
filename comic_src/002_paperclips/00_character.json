@@ -3,12 +3,16 @@
     {
       "layerOrder": 2,
       "prompt": "",
-      "stage": "render"
+      "stage": "approved",
+      "approvedImage": "00_character_roko_onepass.png",
+      "approvedAt": 1795272764874
     },
     {
-      "layerOrder": 0,
+      "layerOrder": 2,
       "prompt": "",
-      "stage": "render"
+      "stage": "approved",
+      "approvedImage": "00_character_max_onepass.png",
+      "approvedAt": 1795305358943
     }
   ]
 }

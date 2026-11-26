@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -43,4 +43,99 @@ it('marks only viewer images as zoomable: never the sidebar panel thumbnails', a
 it('does not mark the region drawing image as zoomable', async () => {
   const html = render(await fixture(), 'panel=1&stage=4&region=1');
   expect(zoomable(images(html).find(t => t.includes('data-region-image'))!)).toBe(false);
+});
+
+/** Same fixture, but panel 1 has a character so the per-character page renders. */
+async function characterFixture() {
+  const root = await fixture();
+  const file = join(root, 'comic_src/000_test/panels.json');
+  const panels = JSON.parse(readFileSync(file, 'utf8'));
+  panels.panels[0].characters = [{ character: 'Roko', action: 'stands', mood: 'calm', dialogue: '' }];
+  writeFileSync(file, JSON.stringify(panels));
+  copyFileSync(join(root, 'comic_src/000_test/00_background.png'), join(root, 'comic_src/000_test/00_character_roko_onepass.png'));
+  return root;
+}
+const regionPositions = (html: string) => ['image', 'prompt', 'controls'].map(r => html.indexOf(`data-region="${r}"`));
+
+it.each([['panel=1&stage=5', false], ['panel=1&stage=5&character=roko', true]])('stage 5 (%s) renders the docked workspace regions in order', async (query, withCharacter) => {
+  const html = render(withCharacter ? await characterFixture() : await fixture(), query);
+  expect(html).toContain('class="stage-view character-workspace"');
+  const [image, prompt, controls] = regionPositions(html);
+  expect(image).toBeGreaterThan(0);
+  expect(prompt).toBeGreaterThan(image);
+  expect(controls).toBeGreaterThan(prompt);
+  const art = html.indexOf('data-zoom', image);
+  expect(art).toBeGreaterThan(image);
+  expect(art).toBeLessThan(prompt);
+  expect(zoomable(images(html.slice(image, prompt))[0])).toBe(true);
+  const approve = html.indexOf(withCharacter ? 'Approve Panel Character' : 'Accept Panel');
+  expect(approve).toBeGreaterThan(controls);
+});
+
+it('stage 4 does not use the character workspace', async () => {
+  expect(render(await fixture(), 'panel=1&stage=4')).not.toContain('class="stage-view character-workspace"');
+});
+
+it('stage 6 does not use the character workspace', async () => {
+  const root = await fixture();
+  writeFileSync(join(root, 'comic_src/000_test/status.json'), JSON.stringify({ stage: 6, completed: [3, 4, 5], accepted: { '3': [0, 1], '4': [0, 1], '5': [0, 1] } }));
+  const html = render(root, 'panel=1&stage=6');
+  expect(html).toContain('Approve Panel 1 speech');
+  expect(html).not.toContain('class="stage-view character-workspace"');
+});
+
+const imageRegion = (html: string) => html.slice(html.indexOf('data-region="image"'), html.indexOf('data-region="prompt"'));
+it('stage 5 image region follows the Current Character selection', async () => {
+  const root = await characterFixture();
+  const all = render(root, 'panel=1&stage=5');
+  expect(imageRegion(all)).toContain('00_background_and_character.png');
+  expect(all).toContain('<option value="" selected>All</option>');
+  expect(all).not.toContain('>Edit ');
+  const roko = render(root, 'panel=1&stage=5&character=roko');
+  expect(imageRegion(roko)).toContain('00_character_roko_onepass.png');
+  expect(roko).toContain('<option value="roko" selected>Roko</option>');
+  const unknown = render(root, 'panel=1&stage=5&character=nobody');
+  expect(imageRegion(unknown)).toContain('00_background_and_character.png');
+  expect(unknown).toContain('<option value="" selected>All</option>');
+});
+
+/** Image view switcher (subtask 03). */
+const measureRecord = { updated: 'now', characters: [{ name: 'Roko', pose: 'standing', anchor: { x: 30, y: 60 }, box: { x: 20, y: 10, w: 20, h: 50 }, heightPx: 50 }] };
+async function measuredFixture(withGuide: boolean) {
+  const root = await characterFixture();
+  const dir = join(root, 'comic_src/000_test');
+  writeFileSync(join(dir, '00_measure.json'), JSON.stringify(measureRecord));
+  const REF = join(root, 'agent_docs/comic_notes/reference_images/character');
+  mkdirSync(join(REF, 'roko'), { recursive: true });
+  writeFileSync(join(REF, 'character_sizes.json'), JSON.stringify({ characters: { Roko: { standingCm: 190, sittingCm: 140 } } }));
+  for (const pose of ['standing', 'sitting']) copyFileSync(join(dir, '00_background.png'), join(REF, `roko/roko-measure-${pose}.png`));
+  if (withGuide) copyFileSync(join(dir, '00_background.png'), join(dir, '00_character_roko_guide.png'));
+  return root;
+}
+const active = (html: string) => (imageRegion(html).match(/<a [^>]*aria-current="true"[^>]*>(\w+)</) ?? [])[1];
+it('view=background shows the background asset', async () => {
+  const html = render(await characterFixture(), 'panel=1&stage=5&character=roko&view=background');
+  expect(imageRegion(html)).toContain('00_background.png'); expect(imageRegion(html)).not.toContain('onepass');
+  expect(active(html)).toBe('Background');
+});
+it('view=measure shows the guide and keeps the Placed at note', async () => {
+  const html = render(await measuredFixture(true), 'panel=1&stage=5&character=roko&view=measure');
+  expect(imageRegion(html)).toContain('00_character_roko_guide.png'); expect(imageRegion(html)).toContain('Placed at 50 px tall');
+  expect(active(html)).toBe('Measurement');
+  expect(html).toContain('name="view" value="measure"');
+});
+it('view=measure without a guide disables Measurement and falls back to Current', async () => {
+  const html = render(await measuredFixture(false), 'panel=1&stage=5&character=roko&view=measure');
+  expect(imageRegion(html)).toContain('00_character_roko_onepass.png');
+  expect(imageRegion(html)).toMatch(/<span class="disabled"[^>]*>Measurement</);
+  expect(active(html)).toBe('Current');
+});
+it('the default view is Current', async () => {
+  const html = render(await characterFixture(), 'panel=1&stage=5&character=roko');
+  expect(imageRegion(html)).toContain('onepass'); expect(active(html)).toBe('Current');
+  expect(zoomable(images(imageRegion(html))[0])).toBe(true);
+});
+it('with full=1 the comparison left image matches the shown view', async () => {
+  const html = render(await measuredFixture(true), 'panel=1&stage=5&character=roko&view=measure&full=1');
+  expect(/<img id="full-panel"[^>]*>/.exec(html)![0]).toContain('00_character_roko_guide.png');
 });

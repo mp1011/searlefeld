@@ -1,6 +1,8 @@
 import type { Codex } from '../codex';
 import type { Ask } from '../menu';
 import type { Status } from '../status';
+import { STAGE_NAMES } from '../status';
+export { STAGE_NAMES } from '../status';
 import { backgroundStage } from './backgroundStage';
 import { characterStage } from './character';
 import { panelReviewStage } from './panel_review';
@@ -18,16 +20,6 @@ export interface StageContext {
 
 /** Runs one stage's menu/work and returns the status to continue with. */
 export type StageHandler = (ctx: StageContext) => Promise<Status>;
-
-export const STAGE_NAMES: Record<number, string> = {
-  1: 'Scaffolding',
-  2: 'Panel Descriptions',
-  3: 'Panel Review',
-  4: 'Background Generation',
-  5: 'Character Generation',
-  6: 'Speech',
-  7: 'Final touches',
-};
 
 export const notImplemented = (stage: number): StageHandler => async (ctx) => {
   ctx.log(`Stage ${stage} (${STAGE_NAMES[stage]}) is not implemented yet.`);

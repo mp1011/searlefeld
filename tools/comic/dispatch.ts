@@ -4,8 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPanels } from './panels';
 import { offerRevisit } from './revisit';
-import { LAST_STAGE, readStatus, writeStatus } from './status';
-import { STAGE_NAMES, type StageContext, type StageHandler } from './stages';
+import { LAST_STAGE, STAGE_NAMES, readStatus, writeStatus } from './status';
+import type { StageContext, StageHandler } from './stages';
 
 export interface DispatchDeps {
   handlers: Record<number, StageHandler>;

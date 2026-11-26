@@ -8,6 +8,7 @@ import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
 import { routeEditor } from '../editor/app';
+import { reviewCodex } from './sketchReviewCodex';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -26,17 +27,19 @@ async function fixture() {
   writeFileSync(join(dir, '00_background.png'), await solid('red'));
   writeFileSync(join(dir, '00_background_and_character.png'), await solid('red'));
   const bg = readFileSync(join(dir, '00_background.png'));
-  const calls: string[] = [];
-  const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
-    calls.push(prompt);
-    const dest = /Store the result as a PNG in (.+)\.$/m.exec(prompt)![1];
-    writeFileSync(dest, await solid('green'));
-    return { exitCode: 0, output: '' };
-  } };
-  const jobs = new EditorJobs(root, codex);
+  const { codex, prepared, generated } = reviewCodex(() => solid('green'));
+  const jobs = new EditorJobs(root, codex as never);
   const body = (stage: number, scope: string) => new URLSearchParams({ panel: '1', stage: String(stage), scope, revision: revision(text) }).toString();
-  const settle = async () => { for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5)); };
-  return { root, dir, jobs, calls, body, settle, status, bg };
+  const idle = async () => { for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5)); };
+  /** Waits for preparation, then submits the review unchanged through the real route. */
+  const settle = async () => {
+    await idle();
+    if (jobs.get('000_test').state === 'awaiting_prompt_review') {
+      routeActions(jobs, 'POST', '/jobs/000_test/prompt/submit', new URLSearchParams({ revision: jobs.get('000_test').promptReview!.request.revision }).toString());
+      await idle();
+    }
+  };
+  return { root, dir, jobs, get calls() { return generated.map(g => g.prompt); }, prepared, generated, body, settle, idle, status, bg };
 }
 
 it('offers both sketch actions at the character and speech stages, but not Background', async () => {
@@ -83,4 +86,50 @@ it('an all-stages sketch at the Character stage becomes the character image', as
   await f.settle();
   expect(existsSync(join(f.dir, '00_background_and_character.png'))).toBe(true);
   expect(existsSync(join(f.dir, '00_sketch.png'))).toBe(false);
+});
+
+it('prepares each sketch for review without generating, then submits exactly the edited prompt and inputs', async () => {
+  const f = await fixture();
+  for (const [stage, scope] of [[5, 'stage'], [5, 'all'], [6, 'stage'], [6, 'all']] as const) {
+    f.generated.length = 0;
+    expect(routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(stage, scope)).status).toBe(303);
+    await f.idle();
+    const job = f.jobs.get('000_test');
+    expect(job.state).toBe('awaiting_prompt_review');
+    expect(f.generated).toHaveLength(0);
+    const review = job.promptReview!;
+    expect(review.request.prompt).toContain('A cosy loft');
+    const edited = `${review.request.prompt}\nKeep it very loose.`;
+    const form = new URLSearchParams({ revision: review.request.revision, prompt: edited, options: '{}', unresolved: '' });
+    for (const i of review.request.inputs) { form.append('path', i.path); form.append('role', i.role); }
+    routeActions(f.jobs, 'POST', '/jobs/000_test/prompt/submit', form.toString()); // Saves the edit; not a generation.
+    expect(f.generated).toHaveLength(0);
+    const saved = f.jobs.get('000_test').promptReview!;
+    routeActions(f.jobs, 'POST', '/jobs/000_test/prompt/submit', new URLSearchParams({ revision: saved.request.revision }).toString());
+    await f.idle();
+    expect(f.generated).toHaveLength(1);
+    expect(f.generated[0].prompt).toBe(edited);
+    expect(f.generated[0].destination).not.toBe(saved.request.destination);
+    expect(f.jobs.get('000_test').state).toBe('succeeded');
+  }
+});
+
+it('cancelling a sketch review leaves the stage image unchanged and generates nothing', async () => {
+  const f = await fixture();
+  routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(5, 'stage'));
+  await f.idle();
+  const revisionId = f.jobs.get('000_test').promptReview!.request.revision;
+  expect(routeActions(f.jobs, 'POST', '/jobs/000_test/prompt/cancel', new URLSearchParams({ revision: revisionId }).toString()).status).toBe(303);
+  expect(f.generated).toHaveLength(0);
+  expect(readFileSync(join(f.dir, '00_background_and_character.png')).equals(f.bg)).toBe(true);
+  expect(f.jobs.get('000_test').state).toBe('succeeded');
+});
+
+it('a restart keeps a sketch review pending without generating', async () => {
+  const f = await fixture();
+  routeActions(f.jobs, 'POST', '/comics/000_test/sketch', f.body(6, 'all'));
+  await f.idle();
+  const again = new EditorJobs(f.root, f.jobs.codex);
+  expect(again.get('000_test').state).toBe('awaiting_prompt_review');
+  expect(f.generated).toHaveLength(0);
 });

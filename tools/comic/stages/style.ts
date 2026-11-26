@@ -12,11 +12,11 @@ export function stylePrompt(panel: Panel): string | undefined {
     + 'Apply the sketch style to the entire image, background and characters alike: no colour fills, textures or shading anywhere.';
 }
 
-/** Redraws an existing image in the sketch style in place (layout untouched); undefined unless sketch. */
-export function restylePrompt(panel: Panel, imagePath: string): string | undefined {
+/** Corrective redraw instructions: the source image is left untouched and the sketch is written to `destination`; undefined unless sketch. */
+export function restylePrompt(panel: Panel, imagePath: string, destination: string): string | undefined {
   const style = stylePrompt(panel);
   if (!style) return undefined;
-  return `Redraw the image ${imagePath} as a sketch, keeping every size, position and angle exactly as they are. ${style} Save the result over the same path.`;
+  return `Redraw the image ${imagePath} as a sketch, keeping every size, position and angle exactly as they are, without modifying ${imagePath}. ${style} Store the result as a PNG in ${destination}.`;
 }
 
 /** Codex prompt asking for a verdict on whether the image really is a sketch. */
@@ -28,21 +28,16 @@ export function verifyPrompt(imagePath: string): string {
 }
 
 /**
- * Makes sure a sketch panel's image really is a sketch: asks Codex to judge it, redraws once on a
- * fail, and judges again. Returns an error message if it still fails; undefined when fine or not sketch.
+ * Text-only style verdict: asks Codex to judge whether a sketch panel's image really is a sketch. It never
+ * redraws; a corrective redraw is a separate request the user reviews. Returns an error message on a
+ * fail; undefined when fine or not sketch.
  */
 export async function enforceStyle(ctx: StageContext, panel: Panel, imagePath: string): Promise<string | undefined> {
   if (panel.style !== 'sketch') return undefined;
   // Codex may echo the prompt (which names both verdicts), so only the final line counts.
-  const passes = async () => {
-    const lines = (await ctx.codex.runNonInteractive(ctx.comicDir, verifyPrompt(imagePath))).output.trim().split(/\r?\n/);
-    return /^STYLE:\s*PASS$/i.test(lines[lines.length - 1].trim());
-  };
-  if (await passes()) return undefined;
-  ctx.log('Image is not in sketch style; redrawing it.');
-  await ctx.codex.runNonInteractive(ctx.comicDir, restylePrompt(panel, imagePath)!);
-  if (await passes()) return undefined;
-  return `${imagePath} is still not in sketch style after a redraw`;
+  const lines = (await ctx.codex.runNonInteractive(ctx.comicDir, verifyPrompt(imagePath))).output.trim().split(/\r?\n/);
+  if (/^STYLE:\s*PASS$/i.test(lines[lines.length - 1].trim())) return undefined;
+  return `${imagePath} is not in sketch style`;
 }
 
 /** Asks sketch or inked for a panel with no style yet, saving the answer to panels.json. */

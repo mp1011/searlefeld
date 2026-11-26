@@ -89,13 +89,13 @@ const write = (t: Target, entry: CharacterEntry): void => {
   writeFileAtomic(join(t.dir, characterJsonName(t.panelIndex)), JSON.stringify(t.record, null, 2) + '\n');
 };
 
-/** Validates and saves one character's layer order; the character's stage and images are untouched. Throws PanelError (400/404) and writes nothing on invalid input. */
+/** Validates and saves one character's layer order; the character's stage and images are untouched. Throws PanelError (422/404) and writes nothing on invalid input. */
 export function saveLayerOrder(root: string, comic: string, form: URLSearchParams): void {
   const t = locate(root, comic, form);
   const orderText = (form.get('layerOrder') ?? '').trim();
   const layerOrder = /^\d+$/.test(orderText) ? Number(orderText) : NaN;
   const orders = validLayerOrders(root, t.dir, t.panelIndex);
-  if (!orders.includes(layerOrder)) throw new PanelError(`Layer order must be one of: ${orders.join(', ')}.`, 400);
+  if (!orders.includes(layerOrder)) throw new PanelError(`Layer order must be one of: ${orders.join(', ')}.`, 422);
   write(t, { ...t.record.characters[t.charIndex], layerOrder });
 }
 
@@ -106,6 +106,13 @@ export const onepassImageName = (panel: number, character: string): string => `$
 export const extractedImageName = (panel: number, character: string): string => `${String(panel).padStart(2, '0')}_character_${characterSlug(character)}_extracted.png`;
 /** The extracted image composited over the source image (with front layers on top). */
 export const overlayImageName = (panel: number, character: string): string => `${String(panel).padStart(2, '0')}_character_${characterSlug(character)}_overlay.png`;
+
+/** The extracted overlay if it is current and present, otherwise the one-pass image. */
+export function renderImageName(dir: string, panel: number, character: string, image?: CharacterImageKind): string {
+  const overlay = overlayImageName(panel, character);
+  return image === 'extracted' && existsSync(join(dir, overlay)) ? overlay : onepassImageName(panel, character);
+}
+
 /** Removes every Render-phase image of a character (one-pass, extracted and overlay). */
 const removeRenderImages = (dir: string, panel: number, character: string): void => {
   for (const name of [onepassImageName(panel, character), extractedImageName(panel, character), overlayImageName(panel, character)]) rmSync(join(dir, name), { force: true });
@@ -125,25 +132,24 @@ const drawnAfter = (base: CharacterEntry, other: CharacterEntry, laterIndex: boo
   base.approvedAt !== undefined && other.approvedAt !== undefined ? other.approvedAt > base.approvedAt : other.stage !== 'approved' || laterIndex;
 
 /**
- * Sends a character back to Render: its images are removed. Later characters were drawn on top of it, so an approved one
- * drops back to Render and its image is removed too. Panel acceptance of the Character stage and later stages is revoked.
+ * Sends a character back to Render: its own images are kept so it can be tweaked. Later characters were drawn on top of it,
+ * so an approved one drops back to Render and its image is removed. Panel acceptance of the Character stage and later stages is revoked.
  */
 function sendBack(t: Target): void {
   const current = t.record.characters[t.charIndex];
-  removeRenderImages(t.dir, t.panelIndex, t.panel.characters[t.charIndex].character);
   t.record.characters.forEach((c, k) => {
     if (k === t.charIndex || !drawnAfter(current, c, k > t.charIndex)) return;
     const { approvedImage: _dropped, approvedAt: _at, image: _image, transform: _transform, ...rest } = c;
     t.record.characters[k] = { ...rest, stage: 'render' };
     removeRenderImages(t.dir, t.panelIndex, t.panel.characters[k].character);
   });
-  const { approvedImage: _dropped, approvedAt: _at, image: _image, transform: _transform, ...rest } = current;
+  const { approvedImage: _dropped, approvedAt: _at, ...rest } = current;
   write(t, { ...rest, stage: 'render' });
   const status = readStatus(t.dir);
   if (status.accepted?.['5']?.includes(t.panelIndex)) writeStatus(t.dir, { ...status, ...revisitPanel(status, 5, t.panelIndex) });
 }
 
-/** Returns a character from the Accepted phase to Render; its images are discarded. */
+/** Returns a character from the Accepted phase to Render; its own images are kept for tweaking. */
 export function returnToRender(root: string, comic: string, form: URLSearchParams): number {
   const t = locate(root, comic, form);
   sendBack(t);
@@ -156,8 +162,7 @@ export function acceptCharacterImage(root: string, comic: string, form: URLSearc
   const entry = t.record.characters[t.charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is not in the Render phase.', 409);
   const name = t.panel.characters[t.charIndex].character;
-  const overlay = overlayImageName(t.panelIndex, name);
-  const image = entry.image === 'extracted' && existsSync(join(t.dir, overlay)) ? overlay : onepassImageName(t.panelIndex, name);
+  const image = renderImageName(t.dir, t.panelIndex, name, entry.image);
   if (!existsSync(join(t.dir, image))) throw new PanelError('Render the character before accepting it.', 400);
   write(t, { ...entry, stage: 'approved', approvedImage: image, approvedAt: Date.now() });
   return t.panelIndex + 1;

@@ -9,6 +9,7 @@ import { routeActions } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
 import { routeEditor } from '../editor/app';
 
+import { withPreparedPrompt, submitPreparedPrompt } from './promptReviewAgent';
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
 const solid = (colour: string, size = 800) => sharp({ create: { width: size, height: size, channels: 3, background: colour } }).png().toBuffer();
@@ -27,13 +28,14 @@ async function fixture(withImage: boolean, outputSize = 800) {
   const calls: string[] = [];
   const codex = { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_: string, prompt: string) => {
     calls.push(prompt);
-    writeFileSync(/Save the adjusted image as a PNG with exactly the same pixel dimensions to: (.+)$/m.exec(prompt)![1], await solid('blue', outputSize));
+    writeFileSync(/Store the result as a PNG in (.+)\.$/m.exec(prompt)![1], await solid('blue', outputSize));
     return { exitCode: 0, output: '' };
   } };
-  const jobs = new EditorJobs(root, codex);
+  const jobs = new EditorJobs(root, withPreparedPrompt(codex as never));
   const body = (request: string) => new URLSearchParams({ panel: '1', revision: revision(text), generator: 'character', request }).toString();
   const settle = async () => { for (let i = 0; i < 400 && (jobs.get('000_test').tweaking || jobs.get('000_test').state === 'running'); i++) await new Promise(r => setTimeout(r, 5)); };
-  return { root, dir, jobs, calls, body, settle };
+  const submit = async () => { await expect.poll(() => jobs.get('000_test').state).toBe('awaiting_prompt_review'); jobs.submitPromptReview('000_test', jobs.get('000_test').promptReview!.request.revision); await settle(); };
+  return { root, dir, jobs, calls, body, settle, submit };
 }
 
 it('offers no Tweak Image control on the Character stage, with or without an image', async () => {
@@ -57,23 +59,24 @@ it('rejects a tweak when there is no image', async () => {
 });
 
 it('saves the tweaked image immediately and keeps the previous one', async () => {
-  const { dir, jobs, body, calls, settle } = await fixture(true);
+  const { dir, jobs, body, calls, settle, submit } = await fixture(true);
   const response = routeActions(jobs, 'POST', '/comics/000_test/tweak', body('make the lamp warmer'));
   expect(response.status).toBe(303);
-  await settle();
-  expect(calls[0]).toContain(join(dir, '00_background_and_character.png'));
-  expect(calls[0]).toContain(JSON.stringify('make the lamp warmer'));
-  expect(calls[0]).toContain('exactly the same pixel dimensions');
+  await settle(); await submit();
+  expect(JSON.parse(/ATTACH: (.+)/.exec(calls[0])![1])[0].role).toBe('previous image');
+  expect(calls[0]).toContain('# Revision');
+  expect(calls[0]).toContain('# User Instruction\nmake the lamp warmer');
+  expect(calls[0]).not.toContain(JSON.stringify('make the lamp warmer'));
   expect(jobs.get('000_test').state).toBe('succeeded');
   expect(await pixel(join(dir, '00_background_and_character.png'))).toEqual([0, 0, 255]);
   expect(await pixel(join(dir, '00_background_and_character_previous.png'))).toEqual([255, 0, 0]);
 });
 
 it('reports a size mismatch and leaves files unchanged', async () => {
-  const { dir, jobs, body, settle } = await fixture(true, 400);
+  const { dir, jobs, body, settle, submit } = await fixture(true, 400);
   routeActions(jobs, 'POST', '/comics/000_test/tweak', body('warmer'));
-  await settle();
-  expect(jobs.get('000_test')).toMatchObject({ state: 'failed' });
+  await settle(); await submit();
+  expect(jobs.get('000_test')).toMatchObject({ state: 'awaiting_review' });
   expect(jobs.get('000_test').error).toContain('400x400');
   expect(await pixel(join(dir, '00_background_and_character.png'))).toEqual([255, 0, 0]);
   expect(existsSync(join(dir, '00_background_and_character_previous.png'))).toBe(false);
