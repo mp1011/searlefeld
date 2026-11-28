@@ -44,7 +44,7 @@ agent_docs/comic_notes/reference_images/
 | `name` | Human-readable layer name (the JSON is the source of truth; the slug is only the filename). |
 | `order` | Integer >= 1. Higher means nearer the viewer (drawn later). 0 is the background. Ties are allowed. |
 | `region` | The rectangle the user selected, in **source-image pixels**, top-left origin. The layer is fully transparent outside it. |
-| `prompt` | The user's instruction to the image generator (e.g. what to keep). |
+| `prompt` | The user's description of what to keep. An empty string records a literal rectangle extraction. |
 | `created` | ISO-8601 UTC timestamp of the extraction. |
 
 ### Pixel format
@@ -63,10 +63,8 @@ Do not hand-edit these files. Use the splitter page (or `updateLayer` / `deleteL
 
 1. The user picks a source (dropdown of every image under `location/`), drags a rectangle (or types it in source pixels), and enters a name, an order (>= 1) and a prompt. `parseSplitRequest` in `layerSplitterView.ts` validates the form.
 2. `POST /layer-splitter` starts a job (`LayerJobs` in `layerJobs.ts`; in memory, one running at a time). A progress page with live agent output and Terminate follows the same pattern as other editor jobs.
-2a. **Template prompt:** a non-blank extraction renders the shared template (`renderImagePrompt`, operation `layer`, fields from `layerRequestFields` in `layerExtract.ts`): Extraction (layer label, region, and failed checks on a correction), General Instructions, User Instruction and a fully transparent Output; no scene sections. Preparation (`templatePreparationPrompt`) may only restate the user instruction; the review page has one prompt textarea. Character extraction (`prepareExtraction`) uses the same operation family (`extract`).
-3. **Blank prompt:** if the prompt is empty/whitespace, `extractLiteralLayer` skips preparation, review, the agent and checks entirely and saves the source's pixels inside the rectangle (transparent elsewhere, same size) as the layer.
-   Otherwise `LayerJobs` (`layerJobs.ts`) first has the agent *prepare* (never generate) the request, which the user reviews and submits explicitly (see below); the generation run then asks the image generator (Codex) to write a same-size transparent PNG into a scratch file under `tmp/layer-splitter/` (gitignored). The prompt passes the user's text as a JSON string so it is treated as data, not instructions.
-4. `checkLayer` (`layerChecks.ts`) validates the result mechanically:
+3. With a blank prompt, `extractLiteralLayer` copies the entire rectangle into a same-size transparent PNG without an agent. With a description, `LayerJobs` sends one extraction request directly to Codex. The prompt supplies the source path, dimensions, rectangle and scratch destination. The agent inspects the source, traces a mask and copies the selected pixels at their original coordinates. The prompt includes the user's text as a JSON string with the sole purpose of identifying what to keep.
+4. `layerFailures` requires a readable PNG with an alpha channel and runs the pixel checks in `layerChecks.ts`.
 
    | Check | Passes when |
    |---|---|
@@ -75,8 +73,8 @@ Do not hand-edit these files. Use the splitter page (or `updateLayer` / `deleteL
    | `transparent-outside` | Every pixel outside `region` has alpha 0 (`OUTSIDE_ALPHA_MAX`). |
    | `matches-source` | At least 98% (`MATCH_FRACTION`) of visible pixels stay within 8 per channel (`CHANNEL_TOLERANCE`) of the source after alpha-weighting, i.e. the layer superimposed on the source is nearly pixel-identical. |
 
-5. On failure there is no automatic retry: a corrective request (naming the failed checks) is prepared and held for a new review and explicit submission. Cancelling or terminating saves **nothing**.
-6. On success the name is re-checked for uniqueness, then the PNG (via a `.tmp` rename) and the JSON (`writeFileAtomic`) are written to the layer folder.
+5. When a check fails, the job shows the failures and offers **Generate correction**. That action runs the same extraction with the previous check details in the prompt. Each attempt uses its own scratch folder under `tmp/layer-splitter/`. The job removes that folder after the attempt and keeps the Codex logs.
+6. Before publishing, the job checks for termination, changes to the source image, and a name collision. A successful job writes the validated PNG and its JSON metadata to the layer folder.
 
 ## Managing layers
 
@@ -93,7 +91,7 @@ The splitter page lists the selected source's layers with outlines drawn over th
 | `layerStore.ts` | `listLayers`, `updateLayer`, `deleteLayer`. |
 | `layerListView.ts` | Layer list, outlines and delete confirmation. |
 
-Tests: `tools/comic/tests/layerExtract.test.ts`, `layerStore.test.ts`, `editorLayerSplitter.test.ts`.
+Tests include `tools/comic/tests/layerReview.test.ts`, `layerExtract.test.ts`, `layerStore.test.ts`, and `editorLayerSplitter.test.ts`.
 
 ## Manual background crop (Background stage)
 - Stage 4 shows a location-reference `<select>` plus an aspect-locked drag rectangle (`editor/backgroundCrop.ts`, pure maths in `editor/cropMath.ts`, shared with the browser via `ASPECT_MATH` source text and the `data-aspect` attribute on `.region-editor`).

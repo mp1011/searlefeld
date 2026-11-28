@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "written": {
+    "full_background.png": [
+      "6ba021aebaceb2ddf6ccc4dea14176b8388c1bb859f865ad6a80591777cc730e"
+    ],
+    "full_background.json": [
+      "0e245270cd04b1e81b707fe4868c0984a6bc02eec175cd91e98ed892240edb9c"
+    ],
+    "character_measurements.png": [
+      "ee94e80316bc99ebe599e9de714e3e88bd666442fde2f58f3509f4c2f54ae984"
+    ],
+    "all_characters.png": [
+      "66a61edae233c3be4078ed36c371620661327441a47ab8cb5fa3bd56df64a17b"
+    ],
+    "full_comic.png": [
+      "4f5e0baf99d491fe7207ec29a7a920758e0204316990e82d2c99969a6cba8d24"
+    ]
+  }
+}

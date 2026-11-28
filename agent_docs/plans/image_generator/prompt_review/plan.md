@@ -2,9 +2,9 @@
 status: Done
 plan_order:
   - plans/image_generator/prompt_review/01_resolved_character_review.md
-  - plans/image_generator/prompt_review/02_character_revisions_and_extraction.md
-  - plans/image_generator/prompt_review/03_editor_image_operations.md
-  - plans/image_generator/prompt_review/04_cli_and_boundary_completion.md
+  - plans/image_generator/prompt_review/02_character_revisions_and_extraction/plan.md
+  - plans/image_generator/prompt_review/03_editor_image_operations/plan.md
+  - plans/image_generator/prompt_review/04_cli_and_boundary_completion/plan.md
 ---
 
 # GOAL
@@ -47,9 +47,9 @@ This plan records the agreed scope only. Implementation is separate work.
 Execute in this order. The parent's Ready for Review status records the completed planning breakdown; implementation and observable boundary checks remain tracked in the child plans.
 
 1. [Resolved character render review and shared generation boundary](01_resolved_character_review.md).
-2. [Character revisions and extraction](02_character_revisions_and_extraction.md).
-3. [Remaining editor image operations](03_editor_image_operations.md).
-4. [CLI, interactive workflows, and boundary completion](04_cli_and_boundary_completion.md).
+2. [Character revisions and extraction](02_character_revisions_and_extraction/plan.md).
+3. [Remaining editor image operations](03_editor_image_operations/plan.md).
+4. [CLI, interactive workflows, and boundary completion](04_cli_and_boundary_completion/plan.md).
 
 Every subtask includes its own observable behavior tests. Subtask 3 may require further breakdown after enumerating active operations. Review the agent's fully prepared prompt and inputs, then bind the generation run to the submitted revision. Record preparation and generation separately; tests must verify application sequencing and the submitted payload without claiming visibility into internal image-tool calls.
 
@@ -64,7 +64,7 @@ Execution order after review of the plans:
 3. Implement 03a, then 03b, then 03c, then 03d under the editor operations parent, updating its operation inventory with runtime evidence.
 4. Implement 04a, then 04b, then 04c under the CLI/boundary parent. Establish 04c's execution contract during 04a; finish enforcement and the cross-entry-point audit only after the editor integrations.
 
-The next unimplemented leaf is [02a: character tweaks](02a_character_tweaks.md). The Ready for Review statuses on this parent and on 02, 03 and 04 describe completed breakdowns, not completed image-generation gating. Implementation and observable boundary checks remain outstanding in the leaf plans.
+The next unimplemented leaf is [02a: character tweaks](02_character_revisions_and_extraction/02a_character_tweaks.md). The Ready for Review statuses on this parent and on 02, 03 and 04 describe completed breakdowns, not completed image-generation gating. Implementation and observable boundary checks remain outstanding in the leaf plans.
 
 Workflow tracking for this invocation: scope review complete; existing child-plan and dependency review complete; planning handoff recorded. TaskCreate/TaskUpdate tools are unavailable. No application code, artwork, or plan status was changed, and no implementation tests were run during this planning-only invocation. The lifecycle test results recorded in 01 belong to that earlier implementation, not this run.
 

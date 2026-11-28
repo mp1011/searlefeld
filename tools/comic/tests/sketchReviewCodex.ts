@@ -25,7 +25,7 @@ export function reviewCodex(image: () => Promise<Buffer>, state: { fail?: boolea
       writeFileSync(output, JSON.stringify({ ...template, prompt: prompt.split('Source instructions to resolve:\n')[1].split('\n\nWrite ONLY')[0], inputs }));
       return { exitCode: 0, output: '' };
     }
-    if (!prompt.startsWith('GENERATE REVIEWED IMAGE.')) throw new Error(`Unreviewed agent call: ${prompt.slice(0, 80)}`);
+    if (!/^GENERATE (?:(?:REVIEWED|BASIC) )?IMAGE\./.test(prompt)) throw new Error(`Unexpected agent call: ${prompt.slice(0, 80)}`);
     const parsed = JSON.parse(prompt.slice(prompt.indexOf('{\n'))) as RecordedRequest & { attach?: RecordedRequest['inputs'] };
     // Template requests list their images under `attach`; record them as `inputs` so both shapes compare alike.
     const request: RecordedRequest = { prompt: parsed.prompt, inputs: parsed.attach ?? parsed.inputs, options: parsed.options, destination: parsed.destination };

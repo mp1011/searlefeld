@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/image_generator/prompt_review/prompt_review_ui/01_docked_character_workspace.md
   - plans/image_generator/prompt_review/prompt_review_ui/02_current_character_selector.md

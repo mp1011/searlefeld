@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/image_generator/prompt_review/prompt_review_ui/plan.md
 ---
 

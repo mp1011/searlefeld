@@ -10,7 +10,8 @@ import { panelPixelSize, backgroundFileName } from '../stages/background';
 import { confined } from './app';
 import { readBackgroundRecord } from './backgroundCrop';
 import { readScale, measureLink } from './floorScale';
-import { PanelError } from './panelEditor';
+import { renderCharacterMeasurements } from './characterMeasurements';
+import { CHARACTER_MEASUREMENT_VIEW, PanelError } from './panelEditor';
 import { escape, page } from './views';
 import type { EditorJobs } from './jobs';
 import type { EditorResponse } from './app';
@@ -76,6 +77,7 @@ export async function commitMeasure(root: string, comic: string, form: URLSearch
     out.push({ name: m.name, pose: pose as Pose, anchor, box: { x: box.x, y: box.y, w: box.width, h: box.height }, heightPx: box.height });
   }
   writeMeasure(c.dir, c.index, { updated: new Date().toISOString(), characters: out });
+  await renderCharacterMeasurements(root, c.dir);
   return number;
 }
 
@@ -90,14 +92,14 @@ const urlOf = (root: string, size: CharacterSize, pose: Pose): string => {
   return `/assets/references/${silhouetteRef(size, pose).split('/').map(encodeURIComponent).join('/')}?v=${Math.floor(statSync(file).mtimeMs)}`;
 };
 
-/** The Measure page. */
-export function measureView(root: string, comic: string, panelNumber: number): string {
+/** The measurement controls are shared by the comic stage and the standalone editor. */
+export function measureView(root: string, comic: string, panelNumber: number, embedded = false): string {
   const c = context(root, comic, panelNumber);
   const back = `/comics/${encodeURIComponent(comic)}?panel=${panelNumber}&amp;stage=5`;
   const { measurable, skipped } = splitMeasurable(root, c.characters);
   const saved = savedMeasure(root, c.dir, c.index, c.characters);
-  const head = `<nav><a href="${back}">← Back to Character stage</a></nav><h1>Measure Panel ${panelNumber}</h1>`
-    + (skipped.length ? `<p role="status">Not measured (no size or silhouette): ${skipped.map(escape).join(', ')}.</p>` : '');
+  const title = embedded ? `<h2>Measure Characters · Panel ${panelNumber}</h2>` : `<nav><a href="${back}">← Back to Character stage</a></nav><h1>Measure Panel ${panelNumber}</h1>`;
+  const head = title + (skipped.length ? `<p role="status">Not measured (no size or silhouette): ${skipped.map(escape).join(', ')}.</p>` : '');
   if (!c.record) return `${head}<p role="alert">This panel has no saved background crop yet. Finish the Background stage first.</p>`;
   const link = `<a href="${measureLink(c.record.source)}">Background Measurement</a>`;
   if (!c.scale) return `${head}<p role="alert">The source image <code>${escape(c.record.source)}</code> has no scale file. Open its ${link} page and save a floor first.</p><button disabled>Commit positions</button>`;
@@ -108,9 +110,11 @@ export function measureView(root: string, comic: string, panelNumber: number): s
     name: m.name, cm: Object.fromEntries(POSES.map(p => [p, heightCm(m.size, p)])), url: Object.fromEntries(POSES.map(p => [p, urlOf(root, m.size, p)])), pose: start[i].pose, anchor: start[i].anchor })) };
   const bg = `/assets/comics/${encodeURIComponent(comic)}/${backgroundFileName(c.index)}?v=${Math.floor(statSync(join(c.dir, backgroundFileName(c.index))).mtimeMs)}`;
   const fields = measurable.map((m, i) => `<label>${escape(m.name)}<select name="pose${i}" data-ms-pose="${i}">${POSES.map(p => `<option value="${p}"${p === start[i].pose ? ' selected' : ''}>${p}</option>`).join('')}</select></label><input type="hidden" name="x${i}" data-ms-x="${i}" value="${start[i].anchor.x}"><input type="hidden" name="y${i}" data-ms-y="${i}" value="${start[i].anchor.y}">`).join('');
+  const returnStage = embedded ? `<input type="hidden" name="stage" value="${CHARACTER_MEASUREMENT_VIEW}">` : '';
+  const cancel = embedded ? '' : ` <a role="button" href="${back}">Cancel</a>`;
   return `<script src="/assets/measure.js" defer></script>${head}<p>${saved ? `Measured ${escape(saved.updated)}.` : 'Not measured.'} Drag each silhouette to where the character stands.</p>${warn}`
     + `<div data-measure data-config="${escape(JSON.stringify(config))}"><div style="position:relative;display:inline-block;max-width:100%;touch-action:none"><img data-ms-image src="${escape(bg)}" alt="Panel background" style="display:block;max-width:100%;max-height:calc(100vh - 260px);width:auto"><svg data-ms-svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;left:0;top:0;width:100%;height:100%"></svg></div>`
-    + `<form method="post" action="/comics/${encodeURIComponent(comic)}/measure"><input type="hidden" name="panel" value="${panelNumber}">${fields}<button>Commit positions</button> <a role="button" href="${back}">Cancel</a></form></div>`;
+    + `<form method="post" action="/comics/${encodeURIComponent(comic)}/measure"><input type="hidden" name="panel" value="${panelNumber}">${returnStage}${fields}<button>Commit positions</button>${cancel}</form></div>`;
 }
 
 /** Browser behaviour (the CSP forbids inline scripts). Uses the same maths source text as the server. */
@@ -162,8 +166,10 @@ export async function routeMeasureAction(jobs: EditorJobs, method: string, rawPa
   try {
     if (method === 'GET') return html(200, 'Measure', measureView(jobs.root, name, Number(new URL(rawPath, 'http://local').searchParams.get('panel'))));
     if (method !== 'POST') return undefined;
-    const panel = await commitMeasure(jobs.root, name, new URLSearchParams(body));
-    return { status: 303, type: 'text/plain', body: '', location: `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=5` };
+    const form = new URLSearchParams(body);
+    const panel = await commitMeasure(jobs.root, name, form);
+    const stage = form.get('stage') === String(CHARACTER_MEASUREMENT_VIEW) ? CHARACTER_MEASUREMENT_VIEW : 5;
+    return { status: 303, type: 'text/plain', body: '', location: `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=${stage}` };
   } catch (error) {
     const status = error instanceof PanelError ? error.status : 409;
     return html(status, 'Cannot measure', `<p role="alert">${escape((error as Error).message)}</p><p>Nothing was saved.</p>`);

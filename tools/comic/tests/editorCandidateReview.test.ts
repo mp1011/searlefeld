@@ -7,10 +7,10 @@ import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
+import { writeCharacterRecord } from '../editor/characterScene';
 
 /**
- * Region edits, seam fixes and speech candidate tweaks go through real action routes with a recording launcher:
- * preparation never generates, and only an explicit submission starts one generation run with exactly the reviewed values.
+ * Panel Detail edits pause for review. Speech tweaks generate directly from the editor action.
  */
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -51,7 +51,7 @@ async function fixture() {
       writeFileSync(output, JSON.stringify({ ...template, prompt: prompt.split('Source instructions to resolve:\n')[1].split('\n\nWrite ONLY')[0], inputs }));
       return { exitCode: 0, output: '' };
     }
-    expect(prompt.startsWith('GENERATE REVIEWED IMAGE.')).toBe(true);
+    expect(prompt).toMatch(/^GENERATE (REVIEWED )?IMAGE\./);
     const parsed = JSON.parse(prompt.slice(prompt.indexOf('{\n'))), request = { prompt: parsed.prompt, inputs: parsed.attach ?? parsed.inputs, options: parsed.options, destination: parsed.destination };
     generated.push(request);
     if (state.fail) return { exitCode: 1, output: 'boom' };
@@ -200,21 +200,32 @@ it('a failed generation keeps the candidate unchanged and a retry creates a fres
   expect(f.generated).toHaveLength(1); // the retry waits for its own explicit submission
 });
 
-it('prepares a speech tweak with a keyed guide and keys the generated layer back to alpha', async () => {
+it('generates a speech tweak directly and keys the generated layer back to alpha', async () => {
   const f = await fixture();
+  writeCharacterRecord(f.dir, 0);
+  f.state.colour = '#ff00ff';
   expect(routeActions(f.jobs, 'POST', `/comics/${ID}/tweak`, f.body({ generator: 'speech', request: 'bigger bubbles' })).status).toBe(303);
   await f.idle();
-  expect(f.jobs.get(ID).state).toBe('awaiting_prompt_review');
-  expect(f.review().flow).toBe('speech');
-  expect(f.generated).toHaveLength(0);
-  const guide = f.review().request.inputs[0];
+  expect(f.generated).toHaveLength(1);
+  expect(f.jobs.get(ID).error).toBeUndefined();
+  expect(f.jobs.get(ID).state).toBe('succeeded');
+  expect(f.generated[0].prompt).toContain('bigger bubbles');
+  const guide = f.generated[0].inputs[0];
   expect(guide.role).toContain('#FF00FF');
-  expect(await at(guide.path, 10, 10)).toEqual([255, 0, 255]);
-  expect(String(routeActions(f.jobs, 'GET', `/jobs/${ID}`).body)).toContain('400x400 px');
-  f.state.colour = 'lime';
-  routeActions(f.jobs, 'POST', `/jobs/${ID}/prompt/submit`, new URLSearchParams({ revision: f.review().request.revision }).toString());
+  expect(existsSync(guide.path)).toBe(false);
+  const { data } = await sharp(join(f.dir, '00_speech.png')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect(data[3]).toBe(0);
+});
+
+it('returns to the speech candidate after a failed generation', async () => {
+  const f = await fixture();
+  const published = join(f.dir, '00_background_character_speech.png');
+  const original = readFileSync(published);
+  f.state.fail = true;
+  expect(routeActions(f.jobs, 'POST', `/comics/${ID}/tweak`, f.body({ generator: 'speech', request: 'bigger bubbles' })).status).toBe(303);
   await f.idle();
   expect(f.generated).toHaveLength(1);
-  expect(f.generated[0].prompt).toContain('bigger bubbles');
-  expect(existsSync(guide.path)).toBe(false);
+  expect(f.jobs.get(ID)).toMatchObject({ state: 'awaiting_review', error: expect.stringContaining('Tweak failed') });
+  expect(f.jobs.get(ID).promptReview).toBeUndefined();
+  expect(readFileSync(published)).toEqual(original);
 });

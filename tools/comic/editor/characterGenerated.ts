@@ -7,13 +7,16 @@ import { panelPixelSize } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { writeFileAtomic } from '../fsutil';
 import { previousFileName } from '../staged';
+import { ALL_CHARACTERS_ARTIFACT } from '../navigation';
 import { confined } from './app';
 import { mismatchImageName } from './characterOnepass';
 import { PanelError } from './panelEditor';
 import type { Job } from './jobs';
+import { compositeFullComic, fullComicSize, prepareSharedArtwork, saveFullComicPanel } from './fullComicCharacter';
+import { discardExtraction, onepassImageName, readCharacterRecord, writeCharacterEntry } from './characterStore';
 
 /** A generated one-pass/tweak image held (unpublished) beside the comic until the user accepts or discards it. */
-export interface GeneratedImage { character?: number; image: string; actual: { width: number; height: number }; expected: { width: number; height: number } }
+export interface GeneratedImage { character?: number; image: string; actual: { width: number; height: number }; expected: { width: number; height: number }; fullComic?: boolean }
 
 /** Whether the job's reviewed generation is held for Accept/Discard instead of publishing straight away. */
 export const holdsGenerated = (job: Pick<Job, 'onepass' | 'tweakImage' | 'extract'>): boolean => !job.extract && !!(job.onepass || job.tweakImage);
@@ -29,9 +32,34 @@ export async function holdGenerated(root: string, job: Job, destination: string,
   if (!panel || (character !== undefined && !panel.characters[character])) throw new PanelError('Choose a valid panel and character.', 400);
   const meta = await sharp(readFileSync(destination)).metadata();
   const image = character === undefined ? `${characterFileName(i).slice(0, -4)}_generated.png` : mismatchImageName(i, panel.characters[character].character);
+  const edit = job.promptReview?.plan.fullComic;
+  const actual = { width: meta.width ?? 0, height: meta.height ?? 0 };
+  const expected = edit ? fullComicSize : panelPixelSize(panel);
+  const held = { character, image, actual, expected, fullComic: !!edit };
+  const composited = edit && !generatedMismatch(held) ? await compositeFullComic(edit, destination) : undefined;
   assertCurrent();
-  renameSync(destination, join(dir, image));
-  return { character, image, actual: { width: meta.width ?? 0, height: meta.height ?? 0 }, expected: panelPixelSize(panel) };
+  if (composited) {
+    writeFileAtomic(join(dir, image), composited);
+    rmSync(destination);
+  } else renameSync(destination, join(dir, image));
+  return held;
+}
+
+export async function publishGeneratedFullComic(dir: string, job: Job, choice: 'accept' | 'resize', assertCurrent: () => void): Promise<void> {
+  const generated = job.generated!, i = job.panel! - 1, character = generated.character!;
+  if (choice !== 'accept' || generatedMismatch(generated)) throw new PanelError('The generated image must match the full comic dimensions. Discard it or generate again.', 409);
+  const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
+  const name = panel?.characters[character]?.character;
+  if (!name || readCharacterRecord(dir, i, panel.characters.length).characters[character].stage !== 'render') {
+    throw new PanelError('The character left the Render phase. Retry the render.', 409);
+  }
+  const shared = await prepareSharedArtwork(dir, job.promptReview!.plan.fullComic!, join(dir, generated.image));
+  await saveFullComicPanel(join(dir, generated.image), job.promptReview!.plan.fullComic!.rect, panel, join(dir, onepassImageName(i, name)), assertCurrent);
+  writeFileAtomic(join(dir, ALL_CHARACTERS_ARTIFACT), shared);
+  discardExtraction(dir, i, panel.characters.length, character, name);
+  const count = panel.characters.length;
+  const entry = readCharacterRecord(dir, i, count).characters[character];
+  writeCharacterEntry(dir, i, count, character, { ...entry, fullComicAcceptedAt: Date.now() });
 }
 
 export async function publishGeneratedScene(dir: string, panel: number, generated: GeneratedImage, choice: 'accept' | 'resize', assertCurrent: () => void): Promise<void> {
@@ -56,15 +84,17 @@ export function generatedImagesView(comic: string, previous: string | undefined,
   return `<div class="image-toggle" role="group" aria-label="Previous or new image"><button type="button" data-show-image="previous-image">Previous image</button><button type="button" data-show-image="generated-image" aria-pressed="true">New image</button></div>`
     + `<div id="previous-image" data-image-toggle-target>${previous ? `<img src="${previous}" alt="Previous image" data-zoom>` : '<p class="placeholder">No previous image.</p>'}</div>`
     + `<div id="generated-image" data-image-toggle-target><img src="${url}" alt="Generated image" data-zoom></div>`
-    + (generatedMismatch(g) ? `<p role="alert">Generated at ${g.actual.width}x${g.actual.height}; the panel needs ${g.expected.width}x${g.expected.height}.</p>` : '');
+    + (generatedMismatch(g) ? `<p role="alert">Generated at ${g.actual.width}x${g.actual.height}; the ${g.fullComic ? 'full comic' : 'panel'} needs ${g.expected.width}x${g.expected.height}.</p>` : '');
 }
 
 /** Docked-bar controls for a held generated image; each posts to its own small form so they can sit beside the review form's buttons. */
 export function generatedControls(job: Pick<Job, 'id'>, g: GeneratedImage): string {
   const base = `/jobs/${encodeURIComponent(job.id)}/generated`;
-  const forms = ['discard', 'accept', ...(generatedMismatch(g) ? ['resize'] : [])].map(a => `<form id="generated-${a}" method="post" action="${base}/${a}"></form>`).join('');
-  return `<button form="generated-discard">Discard image</button><button form="generated-accept">Accept image</button>`
-    + (generatedMismatch(g) ? `<button form="generated-resize">Resize and Accept Image</button>` : '') + forms;
+  const mismatch = generatedMismatch(g);
+  const accept = !g.fullComic || !mismatch, resize = !g.fullComic && mismatch;
+  const forms = ['discard', ...(accept ? ['accept'] : []), ...(resize ? ['resize'] : [])].map(a => `<form id="generated-${a}" method="post" action="${base}/${a}"></form>`).join('');
+  return `<button form="generated-discard">Discard image</button>` + (accept ? '<button form="generated-accept">Accept image</button>' : '')
+    + (resize ? `<button form="generated-resize">Resize and Accept Image</button>` : '') + forms;
 }
 
 /** The basic result uses the same comparison and settlement controls as a reviewed render. */

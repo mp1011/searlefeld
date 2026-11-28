@@ -2,7 +2,7 @@ import { dialogueLines } from '../stages/speech';
 import { loadFont, reconcileBubbles } from '../stages/bubbles';
 import type { Comic } from './app';
 import { escape } from './views';
-import { initialSelection, type Selection } from './panelEditor';
+import { CHARACTER_MEASUREMENT_VIEW, editorStageForNavigation, initialSelection, type Selection } from './panelEditor';
 import { imageActions } from './imageActions';
 import { join } from 'node:path';
 import { COMIC_SRC_DIR } from '../scaffold';
@@ -13,41 +13,74 @@ import { characterPromptPanel } from './characterPromptPanel';
 import { characterStageView, characterPlacement, characterShownImage, characterImageArt, characterLayerControl, canAcceptCharacters, characterMenuInfo } from './characterStageView';
 import { backgroundMainView } from './backgroundMain';
 import { characterMainView, characterActionsMenu, characterSelectorView, findCharacterIndex, imageSwitcherView, resolveImageView, characterSlug } from './characterMain';
-import { measureHref, savedMeasure } from './characterMeasure';
+import { measureHref, measureView, savedMeasure } from './characterMeasure';
 import { comparisonView, fullComparisonView } from './comparison';
+import { NAV_STAGES, canAdvance, currentStage } from '../navigation';
 
 const phases = ['Panel Review', 'Background Generation', 'Character Generation', 'Speech'];
 const hidden = (name: string, value: string | number) => `<input type="hidden" name="${name}" value="${escape(String(value))}">`;
 const field = (name: string, label: string, value: string | number, type = 'text') => `<label>${label}<input name="${name}" type="${type}" value="${escape(String(value))}"${type === 'number' ? ' step="any" required' : ''}></label>`;
 const area = (name: string, label: string, value: string) => `<label>${label}<textarea name="${name}">${escape(value)}</textarea></label>`;
-/** A running/reviewable panel job shown in place of the panel's phase content, keeping the Compare pane. */
+/** A job displayed inside the selected editor tab. */
 export interface JobOverride { panel: number; stage: number; html: string; image?: string }
 export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverride): string {
   const panels = comic.panels!; const status = comic.status!;
   const count = panels.panels.length;
+  const comicDir = comic.root ? join(comic.root, COMIC_SRC_DIR, comic.name) : undefined;
+  const navStage = comicDir ? currentStage(comicDir) : 1;
   const fallback = initialSelection(status, count);
+  const navigationView = editorStageForNavigation(navStage);
+  const editorStage = status.navigation || navigationView === CHARACTER_MEASUREMENT_VIEW ? navigationView : fallback.stage;
+  const measuring = editorStage === CHARACTER_MEASUREMENT_VIEW;
   const requested = { panel: Number(query.get('panel')), stage: Number(query.get('stage')) };
-  const highest = Math.min(6, Math.max(3, status.stage, fallback.stage));
-  const selected: Selection = job ? { panel: job.panel, stage: job.stage } : query.has('stage') && Number.isInteger(requested.stage) && requested.stage >= 3 && requested.stage <= highest && Number.isInteger(requested.panel) && requested.panel >= 1 && requested.panel <= count
-    ? requested : query.get('stage') === '7' ? { stage: 7, panel: 0 } : fallback;
+  const panelNumber = Number.isInteger(requested.panel) && requested.panel >= 1 && requested.panel <= count
+    ? requested.panel : fallback.panel || 1;
+  const panelStageLimit = measuring ? 5 : editorStage === 7 ? 4 : editorStage;
+  const highest = Math.min(6, Math.max(3, status.stage, fallback.stage, panelStageLimit));
+  const requestedPanelStage = Number.isInteger(requested.stage) && requested.stage >= 3 && requested.stage <= highest;
+  const requestedMeasurement = measuring && requested.stage === CHARACTER_MEASUREMENT_VIEW;
+  const viewStage = requested.stage === 7 || requestedMeasurement || requestedPanelStage ? requested.stage : editorStage;
+  const selected: Selection = job ? { panel: job.panel, stage: job.stage } : { panel: panelNumber, stage: viewStage };
   const base = `/comics/${encodeURIComponent(comic.name)}`;
   const url = (panel: number, stage: number) => `${base}?panel=${panel}&amp;stage=${stage}`;
-  const sidebar = `<aside class="panels" aria-label="Panels">${panels.panels.map((_, i) => `<a href="${url(i + 1, selected.stage === 7 ? 3 : selected.stage)}"${selected.panel === i + 1 ? ' aria-current="page"' : ''}>Panel ${i + 1}${comic.panelImages[i] ? `<img src="${escape(comic.panelImages[i]!)}" alt="Panel ${i + 1} preview">` : ''}${status.accepted?.['3']?.includes(i) ? '<small> Review accepted</small>' : ''}</a>`).join('')}<a href="${url(0, 7)}"${selected.stage === 7 ? ' aria-current="page"' : ''}>Full Comic</a></aside>`;
-  const bar = `<nav class="phases" aria-label="Phase">${phases.map((label, i) => i + 3 <= highest ? `<a href="${url(selected.panel || 1, i + 3)}"${selected.stage === i + 3 ? ' aria-current="step"' : ''}>${label}</a>` : `<span>${label}</span>`).join('')}</nav>`;
+  const panelStage = selected.stage === 7 && navStage !== 3 ? (editorStage === 7 ? 3 : editorStage) : selected.stage;
+  const highlightPanel = selected.stage !== 7 || navStage === 3 && requested.panel === panelNumber;
+  const sidebar = `<aside class="panels" aria-label="Panels">${panels.panels.map((_, i) => `<a href="${url(i + 1, panelStage)}"${highlightPanel && selected.panel === i + 1 ? ' aria-current="page"' : ''}>Panel ${i + 1}${comic.panelImages[i] ? `<img src="${escape(comic.panelImages[i]!)}" alt="Panel ${i + 1} preview">` : ''}${status.accepted?.['3']?.includes(i) ? '<small> Review accepted</small>' : ''}</a>`).join('')}<a href="${url(0, 7)}"${!highlightPanel ? ' aria-current="page"' : ''}>Full Comic</a></aside>`;
+  const navButton = (to: string | number, label: string, disabled = false, title = label) =>
+    `<form method="post" action="${base}/navigate" class="stage-nav">${hidden('to', to)}${hidden('panel', selected.panel || panelNumber)}<button title="${title}"${disabled ? ' disabled' : ''}>${label}</button></form>`;
+  const progress = comicDir ? `<nav class="comic-stages" aria-label="Comic stages"><ol role="list">${NAV_STAGES.map((label, i) => {
+    const stage = i + 1;
+    const state = stage < navStage ? 'completed' : stage === navStage ? 'active' : 'upcoming';
+    const name = `${stage}. ${label}`;
+    return `<li data-state="${state}"${state === 'active' ? ' aria-current="step"' : ''}>${state === 'completed' ? navButton(stage, name, false, `Return to ${label}`) : name}</li>`;
+  }).join('')}</ol>${navStage < NAV_STAGES.length ? navButton('next', `Next: ${NAV_STAGES[navStage]}`, !canAdvance(comicDir).ok) : ''}</nav>` : '';
   let content: string;
   if (selected.stage === 7) {
     const ready = panels.panels.every((_, i) => status.accepted?.['6']?.includes(i));
-    content = `<section><h2>Full Comic</h2>${comic.fullImage ? `<img src="${escape(comic.fullImage)}" alt="Full Comic" data-zoom>` : '<p>No assembled comic yet. Complete the panel stages first.</p>'}${status.completed.includes(7) ? '<p>Comic assembly complete.</p>' : ''}<h3>Layout preview</h3>${comic.previewImage ? `<img src="${escape(comic.previewImage)}" alt="Preview sketch of the full comic" data-zoom>` : ''}<form method="post" action="${base}/preview-sketch"><button>Generate Preview Sketch</button></form><p>Sketches every panel (all stages) and stitches them to preview the layout. Approvals and finished images are untouched.</p>${ready || comic.fullImage ? `<form method="post" action="${base}/stitch"><button>${comic.fullImage ? 'Rebuild comic' : 'Assemble comic'}</button></form><p>Rebuild after revisiting and approving panel changes.</p>` : '<p>Complete and approve Speech for every panel to assemble the comic.</p>'}</section>`;
+    content = `<section><h2>Full Comic</h2>
+      ${comic.fullImage ? `<img src="${escape(comic.fullImage)}" alt="Full Comic" data-zoom>` : '<p>No assembled comic yet. Complete the panel stages first.</p>'}
+      ${status.completed.includes(7) ? '<p>Comic assembly complete.</p>' : ''}
+      <h3>Full background</h3>
+      ${job?.html ?? `<form method="post" action="${base}/full-background"><button>Generate Full Background</button></form>`}
+      ${comic.fullBackgroundImage ? `<img src="${escape(comic.fullBackgroundImage)}" alt="Full comic background" data-zoom>` : ''}
+      <h3>Layout preview</h3>
+      ${comic.previewImage ? `<img src="${escape(comic.previewImage)}" alt="Preview sketch of the full comic" data-zoom>` : ''}
+      <form method="post" action="${base}/preview-sketch"><button>Generate Preview Sketch</button></form><p>Generates a rough sketch of the entire comic.</p>
+      ${ready || comic.fullImage ? `<form method="post" action="${base}/stitch"><button>${comic.fullImage ? 'Rebuild comic' : 'Assemble comic'}</button></form><p>Rebuild after revisiting and approving panel changes.</p>` : '<p>Complete and approve Speech for every panel to assemble the comic.</p>'}
+    </section>`;
+  }
+  else if (selected.stage === CHARACTER_MEASUREMENT_VIEW && comic.root) {
+    content = `<section>${measureView(comic.root, comic.name, selected.panel, true)}</section>`;
   }
   else {
     const panel = panels.panels[selected.panel - 1];
     const token = hidden('revision', comic.revision || '') + hidden('panel', selected.panel);
-    const form = `<form method="post" action="${base}/save">${token}${field('title', 'Comic title', panels.title)}${area('generation_rules', 'Generation rules (extremely important; added to every image prompt and checked after generation)', panels.generation_rules || '')}<fieldset><legend>Dimensions and layout</legend><div class="numbers">${(['width', 'height', 'row', 'column'] as const).map(key => field(key, key === 'width' || key === 'height' ? `${key} (%)` : `${key} (0-based)`, panel[key], 'number')).join('')}</div></fieldset><fieldset><legend>Background</legend><label>Mode<select name="mode"><option value="generate"${panel.background.mode !== 'reference' ? ' selected' : ''}>Generate</option><option value="reference"${panel.background.mode === 'reference' ? ' selected' : ''}>Reference</option></select></label>${field('reference', 'Reference path', panel.background.reference || '')}${area('description', 'Background description', panel.background.description)}${area('foreground', 'Foreground objects', panel.background.foreground || '')}</fieldset>${hidden('characterCount', panel.characters.length)}${panel.characters.map((character, i) => `<fieldset><legend>Character ${i + 1}</legend>${field(`character.${i}.character`, 'Identity', character.character)}${area(`character.${i}.action`, 'Action and staging', character.action)}${field(`character.${i}.mood`, 'Mood', character.mood)}${area(`character.${i}.dialogue`, 'Dialogue', character.dialogue)}<button name="characterOp" value="remove:${i}">Save and remove this character</button></fieldset>`).join('')}<button name="characterOp" value="add">Save and add character</button><button>Save panel</button></form><form method="post" action="${base}/approve">${token}${hidden('stage', 3)}<p>Save changes before approving. Earlier edits keep later artwork and approvals.</p><button>Approve Panel ${selected.panel} description</button></form>`;
+    const form = `<form method="post" action="${base}/save">${token}${field('title', 'Comic title', panels.title)}${area('generation_rules', 'Generation rules (extremely important; added to every image prompt and checked after generation)', panels.generation_rules || '')}<fieldset><legend>Dimensions and layout</legend><div class="numbers">${(['width', 'height', 'row', 'column'] as const).map(key => field(key, key === 'width' || key === 'height' ? `${key} (%)` : `${key} (0-based)`, panel[key], 'number')).join('')}</div></fieldset><fieldset><legend>Background</legend>${area('description', 'Background description', panel.background.description)}${area('foreground', 'Foreground objects', panel.background.foreground || '')}</fieldset>${hidden('characterCount', panel.characters.length)}${panel.characters.map((character, i) => `<fieldset><legend>Character ${i + 1}</legend>${field(`character.${i}.character`, 'Identity', character.character)}${area(`character.${i}.action`, 'Action and staging', character.action)}${field(`character.${i}.mood`, 'Mood', character.mood)}${area(`character.${i}.dialogue`, 'Dialogue', character.dialogue)}<button name="characterOp" value="remove:${i}">Remove this Character</button></fieldset>`).join('')}<button name="characterOp" value="add">Add Character</button><button>Save panel</button></form><form method="post" action="${base}/approve">${token}${hidden('stage', 3)}<p>Save changes before approving. Earlier edits keep later artwork and approvals.</p><button>Approve Panel ${selected.panel} description</button></form>`;
     const description = `<div class="description"><p>${escape(panel.background.description)}</p>${panel.characters.map(c => `<p><strong>${escape(c.character)}</strong> ${escape(c.action)} [${escape(c.mood)}]<br>${escape(c.dialogue)}</p>`).join('')}</div>`;
     const image = job?.image ?? comic.stageImages?.[selected.stage]?.[selected.panel - 1];
     const menu = (generator: string) => imageActions({ base, token, generator, hasImage: !!image, stage: selected.stage, regionHref: `${base}?panel=${selected.panel}&amp;stage=${selected.stage}&amp;region=1`, references: comic.references, chosen: comic.chosenReferences?.[selected.stage]?.[selected.panel - 1] });
     // Approval sits directly under the artwork; the longer action menu follows it.
-    const backgroundMain = backgroundMainView({ root: comic.root, base, token, hiddenStage: hidden('stage', 4), panel: selected.panel, image, record: comic.backgroundRecords?.[selected.panel - 1], reference: panel.background.reference, descriptionAccepted: !!status.accepted?.['3']?.includes(selected.panel - 1), approved: !!status.accepted?.['4']?.includes(selected.panel - 1) });
+    const backgroundMain = backgroundMainView({ base, token, hiddenStage: hidden('stage', 4), panel: selected.panel, image, descriptionAccepted: !!status.accepted?.['3']?.includes(selected.panel - 1), approved: !!status.accepted?.['4']?.includes(selected.panel - 1) });
     const editing = selected.stage === 4 && query.get('edit') === 'crop' || query.get('crop') === '1';
     const editingLayers = selected.stage === 4 && !job && query.get('edit') === 'layers';
     const menuBase = { base, token, hiddenStage: hidden('stage', 5), panel: selected.panel, image, characters: panel.characters, backgroundApproved: !!status.accepted?.['4']?.includes(selected.panel - 1), approved: !!status.accepted?.['5']?.includes(selected.panel - 1),
@@ -102,7 +135,7 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const compareOptions = [...(comic.comparisons?.[selected.panel - 1] || [{ id: 'background', label: 'Panel background' }]), ...chosenOption, ...previousOption, ...(selected.stage >= 4 ? siblings : []), ...(comic.library || [])];
     content = `<div class="split"><section><h2>Panel ${selected.panel} · ${phases[selected.stage - 3]}</h2>${job ? job.html : selected.stage === 3 ? description + form : stageView}</section>${comparisonView(compareOptions, base, selected.panel, selected.stage, query)}</div>${query.get('full') === '1' ? fullComparisonView(compareOptions, base, selected.panel, selected.stage, query, shownImage) : ''}`;
   }
-  return `<div class="editor">${sidebar}<div>${bar}${content}<p class="hint">Refresh or reopen to load changes saved on disk.</p></div></div>`;
+  return `<div class="editor">${sidebar}<div>${progress}${content}<p class="hint">Refresh or reopen to load changes saved on disk.</p></div></div>`;
 }
 
 

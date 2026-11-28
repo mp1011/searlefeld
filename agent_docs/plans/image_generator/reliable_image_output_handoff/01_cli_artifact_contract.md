@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/image_generator/reliable_image_output_handoff.md
 ---
 

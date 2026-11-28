@@ -34,5 +34,9 @@
   "editorSelection": {
     "stage": 7,
     "panel": 0
+  },
+  "navigation": {
+    "stage": 6,
+    "epoch": 0
   }
 }

@@ -1,0 +1,13 @@
+{
+  "source": "apartment/workbench.png",
+  "name": "couch",
+  "order": 2,
+  "region": {
+    "x": 546,
+    "y": 438,
+    "width": 901,
+    "height": 334
+  },
+  "prompt": "couch and table",
+  "created": "2026-11-28T13:54:26.419Z"
+}

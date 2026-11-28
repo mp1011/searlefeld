@@ -13,6 +13,12 @@ import { readStatus, writeStatus, type Status } from '../status';
 import { confined } from './app';
 
 export interface Selection { stage: number; panel: number }
+export const CHARACTER_MEASUREMENT_VIEW = 8;
+
+/** Maps comic-wide stages to the editor views used by panel tools and job links. */
+export function editorStageForNavigation(stage: number): number {
+  return [3, 4, 7, CHARACTER_MEASUREMENT_VIEW, 5, 6][stage - 1];
+}
 export function initialSelection(status: Status, count: number): Selection {
   const saved = status.editorSelection;
   if (saved && saved.stage >= 3 && saved.stage <= 7 && (saved.stage === 7 ? saved.panel === 0 : saved.panel >= 1 && saved.panel <= count)) return saved;
@@ -70,7 +76,11 @@ export function savePanel(root: string, name: string, form: URLSearchParams): vo
   if (rules) panels.generation_rules = rules; else if (rules !== undefined) delete panels.generation_rules;
   const target = panels.panels[panel - 1];
   for (const key of ['width', 'height', 'row', 'column'] as const) target[key] = number(form, key);
-  Object.assign(target.background, { mode: required(form, 'mode'), reference: required(form, 'reference'), description: required(form, 'description'), foreground: required(form, 'foreground') });
+  Object.assign(target.background, { description: required(form, 'description'), foreground: required(form, 'foreground') });
+  for (const key of ['mode', 'reference'] as const) {
+    const value = form.get(key);
+    if (value !== null) Object.assign(target.background, { [key]: value });
+  }
   const count = number(form, 'characterCount');
   if (!Number.isInteger(count) || count < 0 || count > 100) throw new PanelError('Invalid character count');
   target.characters = Array.from({ length: count }, (_, i) => {

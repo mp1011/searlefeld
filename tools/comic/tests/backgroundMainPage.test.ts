@@ -25,11 +25,13 @@ async function fixture(withImage: boolean) {
 const page = (root: string, query = '') => String(routeEditor(root, `/comics/000_test?panel=1&stage=4${query}`).body);
 const stageView = (html: string) => html.slice(html.indexOf('<div class="stage-view">'), html.indexOf('</section>'));
 
-it('shows one image, the reference selector and the three buttons in order', async () => {
-  const html = stageView(page(await fixture(true)));
+it('shows one image and three ordered buttons on the main page, with the reference selector only in Edit Crop', async () => {
+  const root = await fixture(true);
+  const html = stageView(page(root));
   const art = html.slice(0, html.indexOf('class="stage-controls"'));
   expect(art.match(/<img\b/g)).toHaveLength(1);
-  expect(art).toContain('<select');
+  expect(html).not.toMatch(/<select\b[^>]*\bname="source"/);
+  expect(page(root, '&edit=crop')).toMatch(/<select\b[^>]*\bname="source"[^>]*\bdata-region-source/);
   expect(html).not.toContain('data-region-rect');
   expect(html).not.toContain('data-blur-slider');
   expect(html).not.toContain('Flattened preview');

@@ -9,6 +9,7 @@ import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { characterDescription, characterReference } from '../stages/character_references';
 import { stylePrompt } from '../stages/style';
 import { readGenerationRules } from '../generationRules';
+import { CHARACTER_MEASUREMENTS_FILE } from './characterMeasurements';
 import { savedMeasure } from './characterMeasure';
 import { renderImagePrompt, type ImageRequestFields, type RequestBox } from './imageRequest';
 import { confined } from './app';
@@ -20,6 +21,10 @@ import { measuredEntry, preparePlacement, requireMeasured, guideImageName } from
 import { discardExtraction, onepassImageName, readCharacterRecord } from './characterStore';
 import { contextDigests, type PromptInput } from './promptReview';
 import { availablePanelImages } from './panelRequest';
+import { FULL_BACKGROUND_FILE } from '../stages/stitch';
+import { fullComicSize, prepareFullComic, type FullComicEdit } from './fullComicCharacter';
+import { characterFileName } from '../stages/character';
+import { readStatus } from '../status';
 
 export { onepassImageName };
 
@@ -75,16 +80,31 @@ export function onepassPrompt(
   ].filter(Boolean).join('\n');
 }
 
-/** The source image: the most recently approved character image of the panel (any character but this one), else the panel background. */
-export function sourceImagePath(dir: string, panelIndex: number, count: number, charIndex: number): string {
+/** The most recently approved character scene, or the latest accepted candidate when building full-comic context. */
+export function sourceImagePath(dir: string, panelIndex: number, count: number, charIndex?: number, fullComicCast?: Panel['characters']): string {
   const { characters } = readCharacterRecord(dir, panelIndex, count);
   let best: { image: string; at: number; k: number } | undefined;
   characters.forEach((other, k) => {
-    if (k === charIndex || other.stage !== 'approved' || !other.approvedImage || !existsSync(join(dir, other.approvedImage))) return;
-    const at = other.approvedAt ?? 0;
-    if (!best || at > best.at || (at === best.at && k > best.k)) best = { image: other.approvedImage, at, k };
+    if (k === charIndex) return;
+    const candidate = fullComicCast && other.fullComicAcceptedAt !== undefined ? onepassImageName(panelIndex, fullComicCast[k].character) : undefined;
+    const image = other.approvedImage ?? candidate;
+    if (!image || !confined(dir, image)) return;
+    const at = (image === candidate ? other.fullComicAcceptedAt : other.approvedAt) ?? 0;
+    if (!best || at > best.at || (at === best.at && k > best.k)) best = { image, at, k };
   });
   return best ? join(dir, best.image) : join(dir, backgroundFileName(panelIndex));
+}
+
+function fullComicPanelSources(dir: string, panels: Panel[], target: number, character: number): string[] {
+  const accepted = readStatus(dir).accepted?.['5'] ?? [];
+  return panels.map((panel, index) => {
+    const source = sourceImagePath(dir, index, panel.characters.length, index === target ? character : undefined, panel.characters);
+    if (index !== target && source === join(dir, backgroundFileName(index)) && accepted.includes(index)) {
+      const scene = characterFileName(index);
+      if (confined(dir, scene)) return join(dir, scene);
+    }
+    return source;
+  });
 }
 
 /**
@@ -99,21 +119,23 @@ export interface OnepassPlan {
   /** Template-based requests: the typed fields `prompt` was rendered from, and the finished panel images that may be opened on demand. */
   request?: ImageRequestFields;
   available?: Pick<PromptInput, 'path' | 'role'>[];
+  fullComic?: FullComicEdit;
 }
 
 /** Retained preparation inputs belong to the pending review until generation or cancellation. */
-export async function prepareOnepass(root: string, comic: string, panelNumber: number, charIndex: number, tweak = '', revising?: { current: string }): Promise<OnepassPlan> {
+export async function prepareOnepass(root: string, comic: string, panelNumber: number, charIndex: number, tweak = '', revising?: { current: string }, basic = false): Promise<OnepassPlan> {
   root = resolve(root);
   const dir = confined(join(root, COMIC_SRC_DIR), comic);
   if (!dir) throw new PanelError('Comic not found.', 404);
   const i = panelNumber - 1;
-  const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
+  const { panels, title } = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
+  const panel = panels[i];
   if (!panel || !panel.characters[charIndex]) throw new PanelError('Choose a valid panel and character.', 400);
   const count = panel.characters.length;
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is already approved. Send it back to Render first.', 409);
   if (!existsSync(join(dir, backgroundFileName(i)))) throw new PanelError('Generate a background first.', 409);
-  if (!revising) requireMeasured(root, dir, comic, panelNumber, panel.characters, panel.characters[charIndex].character);
+  if (!revising && !basic) requireMeasured(root, dir, comic, panelNumber, panel.characters, panel.characters[charIndex].character);
   const record = readBackgroundRecord(dir, i);
   const front = record ? listLayers(root, record.source).filter(l => entry.layerOrder > 0 && l.order > entry.layerOrder)
     .map(l => ({ name: l.name, order: l.order, path: join(sourceLayerDir(root, record.source), `${l.slug}.png`) })) : [];
@@ -123,30 +145,42 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
   try {
     const source = sourceImagePath(dir, i, count, charIndex);
     if (revising) writeFileAtomic(previousCopy, readFileSync(revising.current));
-    const context = contextDigests(dir, [...(revising ? [revising.current.slice(dir.length + 1)] : []), 'panels.json', 'status.json', `${String(i).padStart(2, '0')}_character.json`, `${String(i).padStart(2, '0')}_measure.json`, 'stage-references.json', source.slice(dir.length + 1)]);
-    writeFileAtomic(sourceCopy, readFileSync(source));
-    const placement = await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, panelPixelSize(panel), join(dir, backgroundFileName(i)));
+    const watched = [...(revising ? [revising.current.slice(dir.length + 1)] : []), 'panels.json', 'status.json', `${String(i).padStart(2, '0')}_character.json`, `${String(i).padStart(2, '0')}_measure.json`, 'stage-references.json', source.slice(dir.length + 1)];
+    const full = existsSync(join(dir, FULL_BACKGROUND_FILE)) ? await prepareFullComic(dir, panels, i, sourceCopy,
+      fullComicPanelSources(dir, panels, i, charIndex), watched) : undefined;
+    const context = full?.context ?? contextDigests(dir, [...watched, FULL_BACKGROUND_FILE]);
+    if (!full) writeFileAtomic(sourceCopy, readFileSync(source));
+    if (full && existsSync(join(dir, CHARACTER_MEASUREMENTS_FILE))) inputs.push({ path: join(dir, CHARACTER_MEASUREMENTS_FILE), role: 'character measurements (whole strip: background with character size guides)' });
+    if (full) inputs.push({ path: join(dir, FULL_BACKGROUND_FILE), role: 'full background (clean strip)' });
+    const size = panelPixelSize(panel);
+    const placement = await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, size, join(dir, backgroundFileName(i)));
     if (placement) inputs.push({ path: join(dir, guideImageName(i, panel.characters[charIndex].character)), role: 'placement guide' });
     const character = panel.characters[charIndex], name = character.character;
     const ref = characterReference(name);
     if (ref) inputs.push({ path: confined(references, ref.sheet) ?? resolve(references, ref.sheet), role: `identity reference: ${name}` });
-    const size = panelPixelSize(panel), measure = savedMeasure(root, dir, i, panel.characters);
+    const measure = savedMeasure(root, dir, i, panel.characters);
     const mine = placement ? measuredEntry(measure, name) : undefined;
-    const boxOf = (c: NonNullable<typeof mine>): RequestBox => ({ name: c.name, posture: c.pose, x: c.box.x, y: c.box.y, width: c.box.w, height: c.box.h });
+    const rect = full?.edit.rect;
+    const scaleX = rect ? rect.width / size.width : 1, scaleY = rect ? rect.height / size.height : 1;
+    const x = (value: number) => (rect?.left ?? 0) + value * scaleX;
+    const y = (value: number) => (rect?.top ?? 0) + value * scaleY;
+    const boxOf = (c: NonNullable<typeof mine>): RequestBox => ({ name: c.name, posture: c.pose, x: x(c.box.x), y: y(c.box.y), width: c.box.w * scaleX, height: c.box.h * scaleY });
+    const imageSize = full ? fullComicSize : size;
     const request: ImageRequestFields = {
-      operation: revising ? 'tweak' : 'render', subject: name, panelNumber, comicTitle: loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).title,
-      panelDescription: panel.background.description, panelWidth: panel.width, panelHeight: panel.height, imageWidth: size.width, imageHeight: size.height,
+      operation: revising ? 'tweak' : 'render', subject: name, panelNumber, comicTitle: title,
+      panelDescription: panel.background.description, panelWidth: panel.width, panelHeight: panel.height, imageWidth: imageSize.width, imageHeight: imageSize.height,
+      panelBounds: rect,
       characters: [{ name, action: character.action, mood: character.mood, look: ref?.look }],
       excludedCharacters: panel.characters.filter((c, k) => k !== charIndex && c.character.trim() && c.character !== name).map(c => c.character),
       otherCharacters: mine ? (measure?.characters ?? []).filter(c => c !== mine).map(boxOf) : [],
-      placement: mine ? { ...boxOf(mine), height: mine.heightPx, feetX: mine.anchor.x, feetY: mine.anchor.y } : undefined,
+      placement: mine ? { ...boxOf(mine), height: mine.heightPx * scaleY, feetX: x(mine.anchor.x), feetY: y(mine.anchor.y) } : undefined,
       frontLayers: front.map(l => ({ label: l.name, order: l.order })),
       comicRules: [readGenerationRules(dir), stylePrompt(panel)].filter(Boolean).join('\n'),
       // A revision carries only the user's change; the standing character direction is already in the previous image.
-      userInstruction: revising ? tweak.trim() : [entry.prompt.trim(), tweak.trim()].filter(Boolean).join('\n'),
+      userInstruction: revising || basic ? tweak.trim() : [entry.prompt.trim(), tweak.trim()].filter(Boolean).join('\n'),
     };
     const available = availablePanelImages(dir, inputs);
-    return { prompt: renderImagePrompt(request), destination: temp, temporaryInputs: revising ? [sourceCopy, previousCopy] : [sourceCopy], inputs, context, request, available };
+    return { prompt: renderImagePrompt(request), destination: temp, temporaryInputs: revising ? [sourceCopy, previousCopy] : [sourceCopy], inputs, context, request, available, fullComic: full?.edit };
   } catch (error) { rmSync(sourceCopy, { force: true }); rmSync(previousCopy, { force: true }); throw error; }
 }
 

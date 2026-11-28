@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { inputDigests, type StagedTemp } from '../staged';
 import { validScene } from '../uiCharacter';
 import { fileDigest, writeFileAtomic } from '../fsutil';
+import { ALL_CHARACTERS_ARTIFACT, FULL_COMIC_ARTIFACT } from '../navigation';
+import { renderFullComic } from './fullComic';
 
 export const SPEECH_STAGE = 6;
 
@@ -82,14 +84,18 @@ export async function stagePanelSpeech(ctx: StageContext, index: number): Promis
   if (!panel || panel.style === 'sketch') throw new Error('UI speech generation requires a non-sketch panel.');
   const source = join(ctx.comicDir, characterFileName(index));
   const digest = fileDigest(source);
-  const inputs = inputDigests(ctx.comicDir, ['panels.json', characterFileName(index)]);
+  const shared = existsSync(join(ctx.comicDir, ALL_CHARACTERS_ARTIFACT));
+  const inputs = inputDigests(ctx.comicDir, ['panels.json', characterFileName(index), ...(shared ? [ALL_CHARACTERS_ARTIFACT] : [])]);
   const layer = join(ctx.comicDir, `${randomUUID()}.speech.png`);
   const out = join(ctx.comicDir, `${randomUUID()}.speech-composite.png`);
+  const strip = join(ctx.comicDir, `${randomUUID()}.full-comic.png`);
   try {
     await drawSpeech(panel, source, layer, out);
+    // The lettered strip is rebuilt from every panel's saved balloons over the untouched all_characters.png.
+    if (shared) writeFileSync(strip, await renderFullComic(ctx.comicDir));
     if (readFileSync(panelsPath, 'utf8') !== text || fileDigest(source) !== digest || !validScene(ctx.comicDir, index)) throw new Error('Speech inputs changed during generation. Retry.');
-    return { files: [{ name: speechLayerFileName(index), temp: layer }, { name: speechFileName(index), temp: out }], inputs };
-  } catch (error) { rmSync(layer, { force: true }); rmSync(out, { force: true }); throw error; }
+    return { files: [{ name: speechLayerFileName(index), temp: layer }, { name: speechFileName(index), temp: out }, ...(shared ? [{ name: FULL_COMIC_ARTIFACT, temp: strip }] : [])], inputs };
+  } catch (error) { rmSync(layer, { force: true }); rmSync(out, { force: true }); rmSync(strip, { force: true }); throw error; }
 }
 
 export const speechStage: StageHandler = async (ctx: StageContext) => {

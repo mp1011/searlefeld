@@ -25,7 +25,7 @@ describe('scaffoldComic', () => {
     const second = scaffoldComic(root, src);
     expect(readdirSync(join(root, 'comic_src'))).toEqual(['000_nvidia', '001_nvidia']);
     expect(second.endsWith('001_nvidia')).toBe(true);
-    expect(json(join(first, 'status.json'))).toEqual({ stage: 2, completed: [1] });
+    expect(json(join(first, 'status.json'))).toEqual({ stage: 2, completed: [1], navigation: { stage: 1, epoch: 0 } });
     const panels = json(join(first, 'panels.json'));
     expect(panels.source).toBe('agent_docs/comic_notes/situations/nvidia.md');
     expect(panels.panels).toHaveLength(4);

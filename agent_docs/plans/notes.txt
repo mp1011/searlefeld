@@ -1,6 +1,2 @@
----
-status: Not Started
----
-
-- console graphic: agent_docs\comic_notes\reference_images\objects\kraqn_game_console
-- check image prompt
+- protection against deleting images 
+- ability to go back to earlier phase without deleting current progress

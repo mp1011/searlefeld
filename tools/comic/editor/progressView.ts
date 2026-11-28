@@ -100,7 +100,7 @@ function sizeMismatchView(job: Job): string {
 /** True for jobs that act on one panel and so are shown inside the comic editor. */
 export const isPanelJob = (job: Job): boolean => job.kind === 'background' || job.kind === 'character' || job.kind === 'speech' || job.kind === 'sketch';
 
-/** Content of the editor's main section for an unsettled panel job (no page chrome). */
+/** Content for an unsettled job embedded in the editor. */
 export function jobPanelSection(job: Job, recovery?: SaveRecovery): string {
   if (job.state === 'awaiting_review') return job.basic && job.generated ? basicGeneratedView(job) : candidateView(job, true);
   const id = encodeURIComponent(job.id);
@@ -108,7 +108,7 @@ export function jobPanelSection(job: Job, recovery?: SaveRecovery): string {
   const status = job.state === 'running'
     ? spinnerBlock(job, job.onepass && !job.submittedPrompt ? 'Preparing the image prompt for review.' : 'Generation is running.')
     : recovery ? saveRecoveryView(job, recovery)
-    : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind}</button></form><form method="post" action="/jobs/${id}/dismiss"><button>Dismiss</button></form>`;
+    : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind === 'full-background' ? 'full background' : job.kind}</button></form><form method="post" action="/jobs/${id}/dismiss"><button>Dismiss</button></form>`;
   return `${STYLE}${status}${job.state === 'failed' ? failureOutputView(job) : ''}${modeLine(job)}${promptsView(job)}`;
 }
 

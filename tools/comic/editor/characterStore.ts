@@ -16,7 +16,21 @@ export type CharacterRenderStage = 'render' | 'approved';
 export type CharacterImageKind = 'onepass' | 'extracted';
 /** Where the extracted image sits over the source: scaled by `scale` about the image's top-left corner, then moved by (`dx`, `dy`) pixels. */
 export interface CharacterTransform { dx: number; dy: number; scale: number }
-export interface CharacterEntry { layerOrder: number; prompt: string; stage: CharacterRenderStage; /** File name of the approved image; present only while `approved`. */ approvedImage?: string; /** Epoch ms of approval; orders approvals so the latest one is the basis for the next render. */ approvedAt?: number; /** Which Render-phase image is current; `extracted` once the character was lifted out and composited. Absent means `onepass`. */ image?: CharacterImageKind; /** Reposition of the extracted image; absent means untransformed. */ transform?: CharacterTransform }
+export interface CharacterEntry {
+  layerOrder: number;
+  prompt: string;
+  stage: CharacterRenderStage;
+  /** File name of the approved image; present only while `approved`. */
+  approvedImage?: string;
+  /** Epoch ms of approval; orders approvals so the latest one is the basis for the next render. */
+  approvedAt?: number;
+  /** Acceptance of the generated full-comic image, before optional character-stage approval. */
+  fullComicAcceptedAt?: number;
+  /** Which Render-phase image is current; `extracted` once the character was lifted out and composited. Absent means `onepass`. */
+  image?: CharacterImageKind;
+  /** Reposition of the extracted image; absent means untransformed. */
+  transform?: CharacterTransform;
+}
 export interface CharacterRecord { characters: CharacterEntry[] }
 
 const STAGES: CharacterRenderStage[] = ['render', 'approved'];
@@ -58,6 +72,7 @@ export function readCharacterRecord(comicDir: string, panelIndex: number, count:
       stage: STAGES.includes(s.stage as CharacterRenderStage) ? s.stage as CharacterRenderStage : LEGACY_STAGES[s.stage as string] ?? 'render',
       ...(s.stage === 'approved' && typeof s.approvedImage === 'string' ? { approvedImage: s.approvedImage } : {}),
       ...(s.stage === 'approved' && typeof s.approvedAt === 'number' ? { approvedAt: s.approvedAt } : {}),
+      ...(typeof s.fullComicAcceptedAt === 'number' ? { fullComicAcceptedAt: s.fullComicAcceptedAt } : {}),
       ...(s.image === 'extracted' ? { image: 'extracted' as const } : {}),
       ...(s.image === 'extracted' && isTransform(s.transform) ? { transform: { dx: s.transform.dx, dy: s.transform.dy, scale: s.transform.scale } } : {}),
     };
@@ -139,11 +154,11 @@ function sendBack(t: Target): void {
   const current = t.record.characters[t.charIndex];
   t.record.characters.forEach((c, k) => {
     if (k === t.charIndex || !drawnAfter(current, c, k > t.charIndex)) return;
-    const { approvedImage: _dropped, approvedAt: _at, image: _image, transform: _transform, ...rest } = c;
+    const { approvedImage: _dropped, approvedAt: _at, fullComicAcceptedAt: _full, image: _image, transform: _transform, ...rest } = c;
     t.record.characters[k] = { ...rest, stage: 'render' };
     removeRenderImages(t.dir, t.panelIndex, t.panel.characters[k].character);
   });
-  const { approvedImage: _dropped, approvedAt: _at, ...rest } = current;
+  const { approvedImage: _dropped, approvedAt: _at, fullComicAcceptedAt: _full, ...rest } = current;
   write(t, { ...rest, stage: 'render' });
   const status = readStatus(t.dir);
   if (status.accepted?.['5']?.includes(t.panelIndex)) writeStatus(t.dir, { ...status, ...revisitPanel(status, 5, t.panelIndex) });

@@ -31,8 +31,6 @@ function setup() {
     const form = new URLSearchParams({ panel: '1', revision: revision(text), stage: '5', scope: 'stage' }).toString();
     routeActions(jobs, 'POST', '/comics/000_test/sketch', form);
     for (let i = 0; i < 200 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
-    routeActions(jobs, 'POST', '/jobs/000_test/prompt/submit', new URLSearchParams({ revision: jobs.get('000_test').promptReview!.request.revision }).toString());
-    for (let i = 0; i < 200 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5));
   };
   return { root, dir, jobs, generate };
 }

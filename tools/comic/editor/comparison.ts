@@ -69,6 +69,16 @@ function selectOptions(options: Comparison[], choice: (o: Comparison) => string)
   return options.filter(o => !o.group).map(choice).join('')
     + [...groups].map(([name, items]) => `<optgroup label="${escape(name)}">${items.map(choice).join('')}</optgroup>`).join('');
 }
+/** Repository-relative path of the image behind an asset URL (references or comic_src), for copying into prompts. */
+export function repoPathForUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const [pathname] = url.split('?');
+  const decode = (parts: string[]) => parts.map(decodeURIComponent).join('/');
+  const ref = /^\/assets\/references\/(.+)$/.exec(pathname);
+  if (ref) return `agent_docs/comic_notes/reference_images/${decode(ref[1].split('/'))}`;
+  const comic = /^\/assets\/comics\/(.+)$/.exec(pathname);
+  return comic ? `comic_src/${decode(comic[1].split('/'))}` : undefined;
+}
 const selectOption = (options: Comparison[], query: URLSearchParams) => options.find(option => option.id === query.get('compare')) || options[0];
 const fallbackMessage = (option: Comparison) => option.message || 'No reference images available. Update the panel reference or cast in Panel Review, then refresh.';
 
@@ -86,7 +96,7 @@ export function comparisonView(options: Comparison[], base: string, panel: numbe
   };
   const choice = (option: Comparison) => `<option value="${escape(option.id)}"${option === selected ? ' selected' : ''} data-url="${escape(option.url || '')}" data-message="${escape(fallbackMessage(option))}">${escape(option.label)}</option>`;
   const status = selected.url ? 'Loading comparison image…' : fallbackMessage(selected);
-  return `<section aria-label="Comparison"><h2>Compare</h2><form method="get" action="${base}"><input type="hidden" name="panel" value="${panel}"><input type="hidden" name="stage" value="${stage}">${keptParams(query).map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`).join('')}<input type="hidden" name="full" value="1"><label>Comparison image<select name="compare">${selectOptions(options, choice)}</select></label><button>Show comparison</button></form><nav aria-label="Comparison navigation">${link(-1, 'Previous reference')} · ${link(1, 'Next reference')}</nav><h3 id="comparison-title">${escape(selected.label)}</h3><p role="status" id="comparison-status">${escape(status)}</p><img id="comparison-image" data-zoom${selected.url ? ` src="${escape(selected.url)}"` : ' hidden'} alt="${escape(selected.label)}"></section>`;
+  return `<section aria-label="Comparison"><h2>Compare</h2><form method="get" action="${base}"><input type="hidden" name="panel" value="${panel}"><input type="hidden" name="stage" value="${stage}">${keptParams(query).map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`).join('')}<input type="hidden" name="full" value="1"><label>Comparison image<select name="compare">${selectOptions(options, choice)}</select></label><button>Show comparison</button></form><nav aria-label="Comparison navigation">${link(-1, 'Previous reference')} · ${link(1, 'Next reference')}</nav><h3 id="comparison-title">${escape(selected.label)}</h3>${repoPathForUrl(selected.url) ? `<p class="image-path"><code id="comparison-path">${escape(repoPathForUrl(selected.url)!)}</code></p>` : ''}<p role="status" id="comparison-status">${escape(status)}</p><img id="comparison-image" data-zoom${selected.url ? ` src="${escape(selected.url)}"` : ' hidden'} alt="${escape(selected.label)}"></section>`;
 }
 
 /** Full-screen modal: panel image left, comparison right; Back / Side by Side / Flip. Behavior lives in COMPARISON_SCRIPT (CSP forbids inline scripts). */

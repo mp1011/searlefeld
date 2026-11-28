@@ -1,0 +1,15 @@
+{
+  "source": "apartment/couch.png",
+  "region": {
+    "x": 142,
+    "y": 83,
+    "width": 1394,
+    "height": 767
+  },
+  "blur": {
+    "_base": 0,
+    "far-background": 3,
+    "couch": 0,
+    "table": 0
+  }
+}

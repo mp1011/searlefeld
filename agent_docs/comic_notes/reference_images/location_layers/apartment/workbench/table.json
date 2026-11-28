@@ -1,7 +1,7 @@
 {
   "source": "apartment/workbench.png",
   "name": "table",
-  "order": 1,
+  "order": 3,
   "region": {
     "x": 584,
     "y": 528,

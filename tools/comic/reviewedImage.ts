@@ -175,7 +175,7 @@ export async function recoverReviewedImage(workDir: string, request: PreparedPro
   }
 }
 
-type GenerationMode = 'reviewed' | 'basic';
+type GenerationMode = 'reviewed' | 'basic' | 'direct';
 
 export function generationPrompt(request: PreparedPrompt, destination = request.destination, mode: GenerationMode = 'reviewed'): string {
   if (mode === 'reviewed' && request.available) return [
@@ -183,6 +183,11 @@ export function generationPrompt(request: PreparedPrompt, destination = request.
     'The "available" images are finished panels. Open one only if you need it to follow the prompt. If you need an image that is not in "attach", stop and report which one so the request can be reviewed again; do not add it yourself.',
     imageHandoffInstructions(true),
     JSON.stringify({ prompt: request.prompt, attach: request.inputs.map(({ path, role }) => ({ path, role })), available: request.available.map(({ path, role }) => ({ path, role })), options: request.options, destination }, null, 2),
+  ].join('\n\n');
+  if (mode === 'direct') return [
+    'GENERATE IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, exactly the ordered image inputs, and the supplied options. If these values cannot be used, stop and report the problem.',
+    imageHandoffInstructions(true),
+    JSON.stringify({ prompt: request.prompt, inputs: request.inputs.map(({ path, role }) => ({ path, role })), options: request.options, destination }, null, 2),
   ].join('\n\n');
   return [
     mode === 'basic'

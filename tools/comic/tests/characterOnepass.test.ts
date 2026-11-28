@@ -6,12 +6,14 @@ import sharp from 'sharp';
 import { characterReference } from '../stages/character_references';
 import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
-import { routeActions } from '../editor/actions';
+import { routeActions, routeCropAction } from '../editor/actions';
 import { settle } from './editorAccept';
 import { onepassImageName, onepassPrompt } from '../editor/characterOnepass';
 import { readCharacterRecord } from '../editor/characterStore';
 import { readStatus } from '../status';
 import { panelPixelSize } from '../stages/background';
+import { stitchComic, layoutPanels, FULL_BACKGROUND_FILE } from '../stages/stitch';
+import { loadPanels } from '../panels';
 import type { Codex } from '../codex';
 import { withPreparedPrompt, submitPreparedPrompt, attachedScene } from './promptReviewAgent';
 
@@ -48,6 +50,85 @@ const run = async (f: ReturnType<typeof fixture>, body = 'panel=1&character=0') 
   expect(f.jobs.get('000_test').error ?? '').toBe('');
   await settle(f.jobs, '000_test');
 };
+
+it('publishes only the selected panel rectangle into the shared all_characters strip', async () => {
+  const sources: Buffer[] = [];
+  const prompts: string[] = [];
+  let colour = 90;
+  const f = fixture('render', async (dest, _size, request) => {
+    prompts.push(request);
+    sources.push(readFileSync(attachedScene(request)));
+    writeFileSync(dest, await fill(2400, 2400, colour)); // recolors the whole canvas
+  }, ['render']);
+  const panels = loadPanels(readFileSync(join(f.dir, 'panels.json'), 'utf8'));
+  const a = { ...panels.panels[0], width: 40, height: 45, column: 0 };
+  panels.panels = [a, { ...a, width: 60, height: 55, column: 1 }];
+  writeFileSync(join(f.dir, 'panels.json'), JSON.stringify(panels));
+  writeFileSync(join(f.dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '4': [0, 1] } }));
+  writeFileSync(join(f.dir, '01_character.json'), readFileSync(join(f.dir, '00_character.json')));
+  for (const [i, p] of panels.panels.entries()) { const s = panelPixelSize(p); writeFileSync(join(f.dir, `0${i}_background.png`), await fill(s.width, s.height, 21)); }
+  const background = await stitchComic(f.dir, { names: i => `0${i}_background.png`, output: FULL_BACKGROUND_FILE });
+  const clean = readFileSync(background);
+  const measurements = await fill(2400, 2400, 33);
+  writeFileSync(join(f.dir, 'character_measurements.png'), measurements);
+  const shared = join(f.dir, 'all_characters.png');
+  const post = (action: string) => routeCropAction(f.jobs, 'POST', `/jobs/000_test/generated/${action}`);
+  const render = async (panel: number) => {
+    expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-render', `panel=${panel}&character=0`).status).toBe(303);
+    await submitPreparedPrompt(f.jobs, '000_test');
+    await expect.poll(() => f.jobs.get('000_test').generated, { timeout: 15000 }).toBeTruthy();
+  };
+  const raw = (bytes: Buffer) => sharp(bytes).ensureAlpha().raw().toBuffer();
+  const rects = layoutPanels(panels.panels, 2400, 2400);
+  const inside = async (bytes: Buffer, rect: { left: number; top: number; width: number; height: number }) => (await raw(await sharp(bytes).extract(rect).png().toBuffer()))[0];
+  const outsideEqual = async (now: Buffer, before: Buffer, rect: { left: number; top: number; width: number; height: number }) => {
+    const [n, b] = [await raw(now), await raw(before)];
+    for (let y = 0; y < 2400; y++) {
+      const row = (x0: number, x1: number) => [n.subarray((y * 2400 + x0) * 4, (y * 2400 + x1) * 4), b.subarray((y * 2400 + x0) * 4, (y * 2400 + x1) * 4)];
+      const spans = y >= rect.top && y < rect.top + rect.height ? [[0, rect.left], [rect.left + rect.width, 2400]] : [[0, 2400]];
+      for (const [x0, x1] of spans) { const [p, q] = row(x0, x1); if (!p.equals(q)) return false; }
+    }
+    return true;
+  };
+
+  // First edit starts from the clean full background and receives the measurement image.
+  colour = 90; await render(1);
+  expect(sources[0].equals(clean)).toBe(true);
+  expect(prompts[0]).toContain('character_measurements.png');
+  expect(existsSync(shared)).toBe(false);
+  expect((await post('discard'))?.status).toBe(303);
+  expect(existsSync(shared)).toBe(false);
+  await render(1);
+  expect((await post('accept'))?.status).toBe(303);
+  const afterFirst = readFileSync(shared);
+  expect(await inside(afterFirst, rects[0])).toBe(90);
+  expect(await outsideEqual(afterFirst, clean, rects[0])).toBe(true);
+
+  // Second edit (another panel) starts from the shared strip and leaves panel 1 and gutters alone.
+  colour = 150; await render(2);
+  expect(sources[2].equals(afterFirst)).toBe(true);
+  // A stale delayed result: another writer changes this panel's rectangle after the request.
+  const sneaky = await sharp(afterFirst).composite([{ input: await fill(rects[1].width, rects[1].height, 5), left: rects[1].left, top: rects[1].top }]).png().toBuffer();
+  writeFileSync(shared, sneaky);
+  expect((await post('accept'))?.status).toBe(409);
+  expect(readFileSync(shared).equals(sneaky)).toBe(true);
+  writeFileSync(shared, afterFirst);
+  expect((await post('accept'))?.status).toBe(303);
+  const afterSecond = readFileSync(shared);
+  expect(await inside(afterSecond, rects[1])).toBe(150);
+  expect(await inside(afterSecond, rects[0])).toBe(90);
+  expect(await outsideEqual(afterSecond, afterFirst, rects[1])).toBe(true);
+
+  // Retry panel 1: latest strip is the source, panel 2 survives.
+  colour = 200; await render(1);
+  expect(sources[3].equals(afterSecond)).toBe(true);
+  expect((await post('accept'))?.status).toBe(303);
+  const afterRetry = readFileSync(shared);
+  expect(await inside(afterRetry, rects[0])).toBe(200);
+  expect(await inside(afterRetry, rects[1])).toBe(150);
+  expect(await outsideEqual(afterRetry, afterSecond, rects[0])).toBe(true);
+  expect(readFileSync(background).equals(clean)).toBe(true);
+}, 60000);
 
 it('Render writes the one-pass image; the page shows it with Regenerate and Accept and no Positional or Full Render controls', async () => {
   const f = fixture('render', async (dest, s) => { writeFileSync(dest, await fill(s.width, s.height, 250)); });

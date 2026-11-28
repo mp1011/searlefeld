@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { checkLayer, failedChecks } from '../editor/layerChecks';
-import { extractLiteralLayer, layerPaths } from '../editor/layerExtract';
+import { extractLiteralLayer, layerFailures, layerPaths } from '../editor/layerExtract';
 import { LOCATION_DIR, type SplitRequest } from '../editor/layerSplitterView';
 
 const roots: string[] = [];
@@ -46,6 +46,14 @@ const failures = async (source: string, root: string, data: Buffer, width = W, h
 it('passes a correct layer', async () => {
   const { root, source } = await fixture();
   expect(await failures(source, root, goodLayer())).toEqual([]);
+});
+
+it('rejects a decodable WebP layer even when its transparency and pixels are correct', async () => {
+  const { source } = await fixture();
+  const candidate = await sharp(await png(goodLayer())).webp({ lossless: true }).toBuffer();
+  expect(await layerFailures(source, candidate, BOX)).toEqual([
+    { name: 'format', passed: false, detail: 'The result must be a PNG with an alpha channel.' },
+  ]);
 });
 
 it('fails a wrong-size layer on size alone', async () => {

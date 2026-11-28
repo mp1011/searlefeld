@@ -8,11 +8,10 @@ import { isEditOperation, renderEditPrompt } from './editPrompts';
 
 /**
  * `render`: first render; `tweak`: revision of an existing image, which is attached as the "previous image";
- * `extract`: cut one character out of a rendered panel; `layer`: cut one background layer out of a location image.
- * The last two render only the Extraction section (no scene-drawing sections) and a transparent Output.
+ * `extract`: cut one character out of a rendered panel with a transparent Output.
  * `region`, `seams`, `sketch`, `preview`, `silhouette` and `mask` render their own section (see editPrompts.ts).
  */
-export type ImageOperation = 'render' | 'tweak' | 'extract' | 'layer' | 'region' | 'seams' | 'sketch' | 'preview' | 'silhouette' | 'mask';
+export type ImageOperation = 'render' | 'tweak' | 'extract' | 'region' | 'seams' | 'sketch' | 'preview' | 'silhouette' | 'mask';
 
 export interface RequestCharacter { name: string; action: string; mood: string; look?: string; dialogue?: string }
 export interface RequestBox { name: string; posture: string; x: number; y: number; width: number; height: number }
@@ -28,6 +27,8 @@ export interface ImageRequestFields {
   panelHeight: number;
   imageWidth: number;
   imageHeight: number;
+  /** The editable panel's rectangle in the full comic canvas. */
+  panelBounds?: { left: number; top: number; width: number; height: number };
   characters: RequestCharacter[];
   otherCharacters: RequestBox[];
   /** render/tweak: the panel's characters that this request must not draw (they are drawn by their own requests). */
@@ -37,12 +38,10 @@ export interface ImageRequestFields {
   /** The comic's generation rules and any style rule, as free text. */
   comicRules: string;
   userInstruction: string;
-  /** What a `tweak` revises, e.g. a character's name or "scene"; what an extraction cuts out (character name or layer label). */
+  /** What a `tweak` revises, e.g. a character's name or "scene"; the character name for `extract`. */
   subject?: string;
-  /** `layer` only: the selected rectangle of the source image, in its pixels. */
+  /** The selected rectangle of the source image, in its pixels, for regional edits. */
   region?: { x: number; y: number; width: number; height: number };
-  /** `layer` only: what the previous generated result failed on, so a corrective request says what to fix. */
-  failedChecks?: string[];
   /** sketch/preview: what the sketch covers. */
   scope?: 'background' | 'character' | 'all';
   /** sketch/preview: the background's reference image name, if any. */
@@ -67,8 +66,10 @@ const excluded = (f: ImageRequestFields) => (f.operation === 'render' || f.opera
 /** Outranks every other section: the panel text, the user instruction and attached panel images all describe the whole panel. */
 function scopeSection(f: ImageRequestFields): string[] {
   const left = excluded(f);
-  if (!left.length) return [];
-  return [`# Scope\nDraw only ${drawn(f)}. Do not draw ${list(left)}: ${left.length > 1 ? 'they are' : 'that character is'} drawn into this panel by a separate request. If the scene image already shows ${list(left)}, leave them exactly as they are; otherwise leave their place empty. This rule outranks everything below: the Panel description, the User Instruction and any attached panel image may show or mention the whole cast, but use them only for ${drawn(f)}.`];
+  const bounds = f.panelBounds;
+  const limits = bounds ? `Edit only panel ${f.panelNumber} inside the rectangle x=${bounds.left}, y=${bounds.top}, width=${bounds.width}, height=${bounds.height}. These coordinates start at the top-left pixel of the full comic canvas. Return the full canvas and keep every pixel outside the rectangle unchanged, including the gutters and other panels. This limit overrides all other instructions.` : '';
+  const cast = left.length ? `Draw only ${drawn(f)}. Do not draw ${list(left)}: ${left.length > 1 ? 'they are' : 'that character is'} drawn into this panel by a separate request. If the scene image already shows ${list(left)}, leave them exactly as they are; otherwise leave their place empty. This rule outranks everything below: the Panel description, the User Instruction and any attached panel image may show or mention the whole cast, but use them only for ${drawn(f)}.` : '';
+  return limits || cast ? [`# Scope\n${[limits, cast].filter(Boolean).join('\n\n')}`] : [];
 }
 
 /** Numbered priority layers; every section the prompt renders belongs to exactly one of them (Output is technical and always applies). */
@@ -76,7 +77,7 @@ function precedenceSection(f: ImageRequestFields): string {
   const tweak = f.operation === 'tweak';
   const hasComposition = !!f.placement || f.frontLayers.length > 0 || f.operation === 'render' || tweak || (!!f.subject && f.subject !== 'scene');
   const layers = [
-    ...(excluded(f).length ? ['**Scope** — which characters may be drawn, and leaving existing characters as they are.'] : []),
+    ...(f.panelBounds || excluded(f).length ? ['**Scope** — where the image may be edited, which characters may be drawn, and leaving existing characters as they are.'] : []),
     tweak ? '**User Instruction** and **Revision** — the requested change to the previous image. The previous image is only the starting point: its details are kept only where they do not conflict with this layer or the layers above it, and the requested change may adjust connected body parts as needed for a natural result.' : "**User Instruction** — the user's request for this image.",
     ...(hasComposition ? ['**Composition** — the current scene (its camera angle, perspective and environment), placement and scale. The scene decides perspective unless the User Instruction explicitly asks otherwise; earlier panels or the previous image never override it.'] : []),
     '**Panel** and **Characters** — what this panel of the comic calls for.',
@@ -88,9 +89,9 @@ function precedenceSection(f: ImageRequestFields): string {
 /** What each attached image is for, and what it must not be used for. */
 function attachmentRoles(f: ImageRequestFields): string {
   return ['# Attached Images',
-    '- Scene: supplies the current camera angle, perspective and environment.',
+    f.panelBounds ? '- Scene: the full comic canvas. Use the selected panel for camera angle, perspective and environment and the other panels for continuity.' : '- Scene: supplies the current camera angle, perspective and environment.',
     ...(f.operation === 'tweak' ? ['- Previous image: supplies the starting character; it does not fix the pose or camera angle.'] : []),
-    ...(f.placement ? ['- Placement guide: supplies position and scale only, not appearance.'] : []),
+    ...(f.placement ? [`- Placement guide: supplies position and scale only, not appearance.${f.panelBounds ? ' It shows a close-up of the selected panel. Use the Composition coordinates for placement on the full canvas.' : ''}`] : []),
     "- Identity references: supply the character's design (face, proportions, colours), not pose.",
     '- Earlier panels, when attached: supply continuity (props, design, setting), not camera angle or body orientation, unless the User Instruction explicitly asks to match a pose.',
   ].join('\n');
@@ -112,28 +113,14 @@ function generalRules(f: ImageRequestFields): string[] {
 
 const box = (b: RequestBox) => `x=${rounded(b.x)}, y=${rounded(b.y)}, ${rounded(b.width)}x${rounded(b.height)} px`;
 
-/** Extraction text for `extract` (a character, from a rendered panel) and `layer` (an object, from a location image). */
-function extractionSection(f: ImageRequestFields): string {
-  const subject = f.subject?.trim() || 'the subject';
-  if (f.operation === 'extract') return `# Extraction\nDraw only ${subject} from the attached source image, unchanged in pose, size, position and colour, on a fully transparent background. Keep their cast or contact shadows and any environmental deformations they cause (such as a cushion compressing under their weight); these may be partially transparent so they blend over the original scene. Remove everything else. Edges must be clean, with no halo or leftover background colour.`;
-  const r = f.region;
-  return ['# Extraction',
-    `Extract one object, ${subject}, from the attached source image as a transparent layer. Keep its pixels unchanged from the source and erase (make fully transparent) everything around it.`,
-    ...(r ? [`The selected region is the rectangle with its top-left corner at x=${rounded(r.x)}, y=${rounded(r.y)}, ${rounded(r.width)} pixels wide and ${rounded(r.height)} pixels high. Every pixel outside it must be fully transparent.`] : []),
-    ...(f.failedChecks?.length ? ['YOUR PREVIOUS ATTEMPT WAS REJECTED by automatic checks. Redo the extraction from the source image and fix these problems:', ...f.failedChecks.map(c => `- ${c}`)] : []),
-  ].join('\n\n');
-}
-
 /** Extraction prompts carry no scene-drawing sections: only the extraction, the general rules, the instruction and a transparent output. */
 function renderExtractionPrompt(f: ImageRequestFields): string {
-  const intro = f.operation === 'extract'
-    ? `Create one image from panel ${f.panelNumber} of the comic "${f.comicTitle}". The attached image and the sections below are everything you need.`
-    : 'Create one image from an existing background image. The attached image and the sections below are everything you need.';
+  const subject = f.subject?.trim() || 'the subject';
   const rules = ['- No speech bubbles, captions or other text.', ...(f.comicRules.trim() ? [f.comicRules.trim()] : [])];
   return [
-    `${intro} Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.`,
+    `Create one image from panel ${f.panelNumber} of the comic "${f.comicTitle}". The attached image and the sections below are everything you need. Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.`,
     'When instructions conflict, the **User Instruction** outranks the **General Instructions**.',
-    extractionSection(f),
+    `# Extraction\nDraw only ${subject} from the attached source image, unchanged in pose, size, position and colour, on a fully transparent background. Keep their cast or contact shadows and any environmental deformations they cause (such as a cushion compressing under their weight); these may be partially transparent so they blend over the original scene. Remove everything else. Edges must be clean, with no halo or leftover background colour.`,
     `# General Instructions\n${rules.join('\n')}`,
     `# User Instruction\n${f.userInstruction.trim() || 'None. Follow the sections above.'}`,
     `# Output\n- ${f.imageWidth}x${f.imageHeight} px PNG with an alpha channel, the same size as the source image.\n- Background: fully transparent.\n- One image only. Do not generate variants or a second attempt.`,
@@ -143,13 +130,13 @@ function renderExtractionPrompt(f: ImageRequestFields): string {
 /** The full prompt text; sections that do not apply to the operation are left out. */
 export function renderImagePrompt(f: ImageRequestFields): string {
   if (isEditOperation(f.operation)) return renderEditPrompt(f);
-  if (f.operation === 'extract' || f.operation === 'layer') return renderExtractionPrompt(f);
+  if (f.operation === 'extract') return renderExtractionPrompt(f);
   const only = excluded(f).length ? ` that draws only ${drawn(f)}` : '';
   const out: string[] = [
     `Create one image for ${f.panelNumber > 0 ? `panel ${f.panelNumber} of` : 'the finished, stitched strip of'} the comic "${f.comicTitle}"${only}. The attached images and the sections below are everything you need. Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.`,
     ...scopeSection(f),
     precedenceSection(f),
-    `# Panel\n${f.panelDescription.trim() || 'No description.'}${only ? `\n\nThis describes the whole finished panel; this image adds only ${drawn(f)}.` : ''}\n\nThe panel is ${f.panelWidth}% of the page wide and ${f.panelHeight}% tall; the image is ${f.imageWidth}x${f.imageHeight} px.`,
+    `# Panel\n${f.panelDescription.trim() || 'No description.'}${only ? `\n\nThis describes the whole finished panel; this image adds only ${drawn(f)}.` : ''}\n\nThe panel is ${f.panelWidth}% of the page wide and ${f.panelHeight}% tall; the ${f.panelBounds ? 'full comic canvas' : 'image'} is ${f.imageWidth}x${f.imageHeight} px.`,
     ...(f.characters.length ? [`# Characters\n${f.characters.map(c => [`## ${c.name}`, `- **Action:** ${c.action.trim() || 'none'}`, `- **Mood:** ${c.mood.trim() || 'neutral'}`, ...(c.look ? [`- **Look:** ${c.look}`] : []), `- **Identity:** match the attached reference sheet for ${c.name} in face, proportions and colours.`].join('\n')).join('\n\n')}`] : []),
   ];
   if (f.otherCharacters.length) out.push(`## Other characters (scale only)\nThese characters are in the panel but are not part of this request. Use them only to judge relative size. Do not draw them unless they are already in the scene image; if they are, leave them exactly as they are.\n${f.otherCharacters.map(o => `- ${o.name} (${o.posture}): box ${box(o)}.`).join('\n')}`);
@@ -158,7 +145,7 @@ export function renderImagePrompt(f: ImageRequestFields): string {
   if (f.frontLayers.length) composition.push(`## In front of the character\nThese parts of the scene sit in front of the character and must partly hide them where they overlap. Each is attached as a transparent layer of the same scene:\n${f.frontLayers.map(l => `- ${l.label} (layer ${l.order})`).join('\n')}`);
   if (f.operation === 'render' || (f.subject && f.subject !== 'scene')) composition.push('## Keep the scene unchanged\nDraw the character into the attached scene image as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, colours, lighting and any characters already present exactly as they are.');
   if (composition.length) out.push(`# Composition\n${composition.join('\n\n')}`);
-  if (f.operation === 'tweak') out.push(`# Revision\nThe attached previous image is the current version of this panel's ${f.subject || 'image'}. Produce a revised version of it: keep what it shows except what the **User Instruction** changes, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
+  if (f.operation === 'tweak') out.push(`# Revision\nThe attached previous image is the current version of this panel's ${f.subject || 'image'}. ${f.panelBounds ? 'Use it to revise the selected panel in the full comic canvas. Keep' : 'Produce a revised version of it: keep'} what it shows except what the **User Instruction** changes, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
   if (f.operation === 'render' || f.operation === 'tweak') out.push(attachmentRoles(f));
   out.push(`# General Instructions\n${generalRules(f).join('\n')}`);
   out.push(`# User Instruction\n${f.userInstruction.trim() || 'None. Follow the sections above.'}`);

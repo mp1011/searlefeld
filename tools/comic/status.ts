@@ -23,6 +23,8 @@ export interface Status {
   accepted?: Record<string, number[]>;
   /** Browser resume position, independent of approvals retained during a revisit. */
   editorSelection?: { stage: number; panel: number };
+  /** Comic-wide stage (1-6, see navigation.ts) and the rollback counter that invalidates in-flight jobs. */
+  navigation?: { stage: number; epoch: number };
 }
 
 export function statusPath(comicDir: string): string {
@@ -44,6 +46,7 @@ export function readStatus(comicDir: string): Status {
   const status: Status = { stage: s.stage as number, completed: s.completed as number[] };
   if (s.accepted) status.accepted = s.accepted;
   if (s.editorSelection && Number.isInteger(s.editorSelection.stage) && Number.isInteger(s.editorSelection.panel)) status.editorSelection = s.editorSelection;
+  if (s.navigation && Number.isInteger(s.navigation.stage) && Number.isInteger(s.navigation.epoch)) status.navigation = s.navigation;
   return status;
 }
 

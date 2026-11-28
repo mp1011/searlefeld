@@ -3,23 +3,37 @@ import type { PanelCharacter } from '../panels';
 export interface CharacterReference {
   /** Path relative to agent_docs/comic_notes/reference_images/. */
   sheet: string;
+  /** Separate facial-expression sheet, when the identity sheet does not already provide it. */
+  expressions?: string;
   /** One-line look summary, used alongside the sheet. */
   look: string;
 }
 
 /** Add a row to give a character a reference sheet; names are matched case-insensitively. */
 export const CHARACTER_REFERENCES: Record<string, CharacterReference> = {
-  roko: { sheet: 'character/roko/roko-turnaround-v1.png', look: 'tallest of the cast, horned, habitual slouch' },
-  max: { sheet: 'character/max/max-turnaround-v1.png', look: 'mid-height, paperclip accessories' },
-  ailan: { sheet: 'character/ailan/ailan-human-turnaround-v1.png', look: 'shortest of the cast, human presentation with robotic details' },
+  roko: {
+    sheet: 'character/roko/roko-turnaround-v1.png', expressions: 'character/roko/roko-expressions-v1.png',
+    look: 'tallest of the cast, horned with a dragon-like silhouette and mechanical face, habitual slouch',
+  },
+  max: {
+    sheet: 'character/max/max-turnaround-v1.png', expressions: 'character/max/max-expressions-v1.png',
+    look: 'mid-height feminine robot with paperclip earrings and a paperclip necklace',
+  },
+  ailan: {
+    sheet: 'character/ailan/ailan-human-turnaround-v1.png', expressions: 'character/ailan/ailan-expressions-v1.png',
+    look: 'shortest of the cast, human presentation with robotic details',
+  },
   'chinese room': {
     sheet: 'character/chinese_room/chinese-room-dot-matrix-expressions-v2.png',
     look: 'appears only as the wall monitor showing a dot-matrix face; no free-standing body',
   },
 };
 
+export const CAST_HEIGHT_REFERENCE = 'character/cast-height-reference-front-v2.png';
+
 export function characterReference(name: string): CharacterReference | undefined {
-  return CHARACTER_REFERENCES[name.trim().toLowerCase()];
+  const key = name.trim().toLowerCase();
+  return Object.hasOwn(CHARACTER_REFERENCES, key) ? CHARACTER_REFERENCES[key] : undefined;
 }
 
 /** One prompt line for a character; dialogue is deliberately never included. */

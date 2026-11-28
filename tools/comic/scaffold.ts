@@ -41,6 +41,6 @@ export function scaffoldComic(repoRoot: string, sourcePath: string): string {
   mkdirSync(comicDir, { recursive: true });
   const template = panelsTemplate(toPosix(relative(repoRoot, source)));
   writeFileAtomic(join(comicDir, 'panels.json'), JSON.stringify(template, null, 2) + '\n');
-  writeStatus(comicDir, { stage: 2, completed: [1] });
+  writeStatus(comicDir, { stage: 2, completed: [1], navigation: { stage: 1, epoch: 0 } });
   return comicDir;
 }

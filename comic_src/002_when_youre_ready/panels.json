@@ -1,0 +1,136 @@
+{
+  "source": "agent_docs/comic_notes/situations/when_youre_ready.md",
+  "title": "When You're Ready",
+  "panels": [
+    {
+      "characters": [
+        {
+          "action": "Casually playing his game",
+          "character": "roko",
+          "dialogue": "",
+          "mood": "Relaxed"
+        },
+        {
+          "action": "Casually playing her game",
+          "character": "max",
+          "dialogue": "",
+          "mood": "Relaxed"
+        }
+      ],
+      "height": 33,
+      "width": 100,
+      "column": 0,
+      "background": {
+        "foreground": "The front edge of the couch overlaps the seated characters.",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Wide establishing shot of the apartment couch; Roko and Max sit side by side playing their game.",
+        "mode": "reference"
+      },
+      "row": 0
+    },
+    {
+      "characters": [
+        {
+          "mood": "Curious",
+          "character": "roko",
+          "action": "Turns to Max while holding his game controller.",
+          "dialogue": "Have you ever thought about turning me into paperclips?"
+        },
+        {
+          "mood": "Delighted",
+          "character": "max",
+          "action": "Turns eagerly toward Roko, holding her controller.",
+          "dialogue": "Oh yes, you'll make the CUTEST paperclips!"
+        }
+      ],
+      "height": 33,
+      "width": 60,
+      "column": 0,
+      "background": {
+        "foreground": "The front edge of the couch overlaps the seated characters.",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Same apartment couch, closer on the pair as they play.",
+        "mode": "generate"
+      },
+      "row": 1
+    },
+    {
+      "characters": [
+        {
+          "action": "Faces the unseen game screen, holding the controller.",
+          "character": "roko",
+          "dialogue": "",
+          "mood": "Pensive"
+        },
+        {
+          "action": "Faces the screen, holding the controller, with a growing look of anticipation.",
+          "character": "max",
+          "dialogue": "",
+          "mood": "Expectant"
+        }
+      ],
+      "height": 33,
+      "width": 40,
+      "column": 1,
+      "background": {
+        "foreground": "The front edge of the couch overlaps the seated characters.",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Same couch; a silent beat as the game continues off panel.",
+        "mode": "generate"
+      },
+      "row": 1
+    },
+    {
+      "characters": [
+        {
+          "mood": "Excited",
+          "character": "max",
+          "action": "Leans excitedly toward Roko, controller still in hand.",
+          "dialogue": "Oh my god are you ready to get turned into paperclips?"
+        },
+        {
+          "mood": "Matter-of-fact",
+          "character": "roko",
+          "action": "Keeps playing and glances at Max.",
+          "dialogue": "No Max I have things to do"
+        }
+      ],
+      "height": 34,
+      "width": 50,
+      "column": 0,
+      "background": {
+        "foreground": "The front edge of the couch overlaps the seated characters.",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Same couch; Max turns abruptly toward Roko.",
+        "mode": "generate"
+      },
+      "row": 2
+    },
+    {
+      "characters": [
+        {
+          "mood": "Cheerful and supportive",
+          "character": "max",
+          "action": "Smiles reassuringly at Roko, accepting the delay.",
+          "dialogue": "That's okay! Just tell me when you're ready."
+        },
+        {
+          "mood": "Relaxed",
+          "character": "roko",
+          "action": "Looks toward Max, controller in hand.",
+          "dialogue": ""
+        }
+      ],
+      "height": 34,
+      "width": 50,
+      "column": 1,
+      "background": {
+        "foreground": "The front edge of the couch overlaps the seated characters.",
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "Same couch; both remain seated with their controllers."
+      },
+      "row": 2
+    }
+  ],
+  "generation_rules": "Reference for the handheld video game: `agent_docs\\comic_notes\\reference_images\\objects\\kraqn_game_console`"
+}

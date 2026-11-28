@@ -1,0 +1,13 @@
+{
+  "source": "apartment/workbench.png",
+  "name": "far background",
+  "order": 1,
+  "region": {
+    "x": 0,
+    "y": 0,
+    "width": 1535,
+    "height": 631
+  },
+  "prompt": "",
+  "created": "2026-11-28T13:57:05.445Z"
+}

@@ -114,11 +114,18 @@ it('submits the actual rendered forms, edits references/layout/dialogue, and add
   const refs = join(f.root, 'agent_docs/comic_notes/reference_images'); mkdirSync(refs, { recursive: true });
   writeFileSync(join(refs, 'room.png'), 'fixture');
   const action = '/comics/000_test/save';
-  const form = () => renderedForm(String(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=3').body), action);
-  const edit = form(); edit.set('title', 'A & B'); edit.set('reference', 'room.png'); edit.set('mode', 'reference'); edit.set('character.0.dialogue', '<Hi> & "Bye"'); edit.set('column', '2');
+  const html = () => String(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=3').body);
+  const form = () => renderedForm(html(), action);
+  const seed = f.form(); seed.set('reference', 'room.png'); seed.set('mode', 'reference');
+  savePanel(f.root, '000_test', seed);
+  expect(form().has('mode')).toBe(false);
+  expect(form().has('reference')).toBe(false);
+  expect(html()).toContain('>Remove this Character</button>');
+  expect(html()).toContain('>Add Character</button>');
+  const edit = form(); edit.set('title', 'A & B'); edit.set('character.0.dialogue', '<Hi> & "Bye"'); edit.set('column', '2');
   expect(routeActions(jobs, 'POST', action, edit.toString()).status).toBe(303);
   expect(form().get('character.0.dialogue')).toBe('<Hi> & "Bye"');
-  expect(form().get('column')).toBe('2'); expect(form().get('reference')).toBe('room.png');
+  expect(form().get('column')).toBe('2');
   expect(form().get('title')).toBe('A & B');
   const add = form(); add.set('characterOp', 'add');
   expect(routeActions(jobs, 'POST', action, add.toString()).status).toBe(303);
@@ -129,7 +136,7 @@ it('submits the actual rendered forms, edits references/layout/dialogue, and add
   expect(JSON.parse(f.text()).panels[0].characters[0].extra).toBe('identity');
   const missing = form(); missing.set('reference', 'missing.png');
   expect(routeActions(jobs, 'POST', action, missing.toString()).status).toBe(422);
-  expect(form().get('reference')).toBe('room.png');
+  expect(JSON.parse(f.text()).panels[0].background).toMatchObject({ mode: 'reference', reference: 'room.png' });
 });
 it('walks review in order after reload, leaves GET selection independent of persisted state', () => {
   const f = fixture(); const jobs = new EditorJobs(f.root, {} as never);

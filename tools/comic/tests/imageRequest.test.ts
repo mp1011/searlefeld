@@ -37,14 +37,11 @@ it('the generation run attaches the attach list, opens available images only on 
   expect(JSON.parse(text.slice(text.indexOf('{\n')))).toEqual({ prompt: 'P', attach: [{ path: '/s.png', role: 'scene' }], available: [{ path: '/p.png', role: 'panel 1' }], options: {}, destination: '/d.png' });
 });
 
-it('extraction renders only the extraction, general rules, instruction and a transparent output', () => {
-  for (const operation of ['extract', 'layer'] as const) {
-    const text = renderImagePrompt(fields({ operation, subject: 'Roko', region: { x: 10, y: 5, width: 20, height: 20 }, userInstruction: 'keep the lamp' }));
-    for (const part of ['# Extraction', 'Roko', 'fully transparent', '# General Instructions', '# User Instruction\nkeep the lamp', '# Output', 'alpha channel', 'Background: fully transparent.']) expect(text).toContain(part);
-    for (const gone of ['# Panel', '# Characters', '# Composition', '# Revision', 'Other characters', 'Keep the scene unchanged', 'crown horns', 'opaque scene']) expect(text).not.toContain(gone);
-    expect(text).not.toMatch(/[A-Za-z]:\|\.png|03_image_gen/);
-  }
-  expect(renderImagePrompt(fields({ operation: 'layer', region: { x: 10, y: 5, width: 20, height: 20 }, failedChecks: ['size: wrong'] }))).toMatch(/x=10, y=5, 20 pixels wide and 20 pixels high[\s\S]*PREVIOUS ATTEMPT[\s\S]*- size: wrong/);
+it('character extraction asks the image-generation tool to draw the subject on a transparent background', () => {
+  const text = renderImagePrompt(fields({ operation: 'extract', subject: 'Roko', userInstruction: 'keep the contact shadow' }));
+  for (const part of ['Use your image-generation tool to draw the image', '# Extraction\nDraw only Roko', 'fully transparent', '# General Instructions', '# User Instruction\nkeep the contact shadow', '# Output', 'alpha channel', 'Background: fully transparent.']) expect(text).toContain(part);
+  for (const gone of ['# Panel', '# Characters', '# Composition', '# Revision', 'Other characters', 'Keep the scene unchanged', 'crown horns', 'opaque scene']) expect(text).not.toContain(gone);
+  expect(text).not.toMatch(/[A-Za-z]:\\|\.png|03_image_gen/);
 });
 
 it('region, seam, sketch, preview and silhouette each render their own section and no scene-drawing ones', () => {

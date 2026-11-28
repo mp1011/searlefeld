@@ -1,4 +1,4 @@
-import { routeEditor, renderComicWithJob, type EditorResponse } from './app';
+import { confined, routeEditor, renderComicWithJob, type EditorResponse } from './app';
 import { page, escape } from './views';
 import type { EditorJobs, Job } from './jobs';
 import { isCandidateFlow } from './candidateReview';
@@ -12,7 +12,8 @@ import { estimateJobView } from './floorEstimate';
 import { characterSizesView, characterSizeJobView, SIZES_BASE } from './characterSizes';
 import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
-import { approvePanel, PanelError, savePanel } from './panelEditor';
+import { approvePanel, editorStageForNavigation, PanelError, savePanel } from './panelEditor';
+import { advanceStage, returnToStage } from '../navigation';
 import { applyCrop, previewCrop } from './backgroundCrop';
 import { applyLayers, previewLayers } from './backgroundLayers';
 import { acceptCharacterImage, acceptCharacters, returnToRender, saveLayerOrder } from './characterStore';
@@ -38,7 +39,8 @@ function characterLocation(root: string, comic: string, panel: number, character
   } catch { return base; }
 }
 const editorLocation = (job: Job, root?: string): string =>
-  job.kind === 'character' && root !== undefined && (job.onepass || job.extract || job.tweakImage) && job.panel
+  job.kind === 'stitch' || job.kind === 'full-background' ? `/comics/${encodeURIComponent(job.comic)}?panel=0&stage=7`
+    : job.kind === 'character' && root !== undefined && (job.onepass || job.extract || job.tweakImage) && job.panel
     ? characterLocation(root, job.comic, job.panel, (job.onepass ?? job.extract ?? job.tweakImage)!.character)
     : `/comics/${encodeURIComponent(job.comic)}${job.kind !== 'panels' ? `?panel=${job.panel}&stage=${jobStage(job)}` : ''}`;
 
@@ -157,8 +159,8 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     if (method === 'POST' && path === `${SIZES_BASE}/generate`) {
       try {
         const form = new URLSearchParams(body);
-        jobs.sizes.start(form.get('character') ?? '', form.get('pose') ?? '');
-        return redirect(SIZES_BASE);
+        const job = jobs.sizes.start(form.get('character') ?? '', form.get('pose') ?? '');
+        return redirect(`${SIZES_BASE}/jobs/${encodeURIComponent(job.id)}`);
       } catch (error) {
         if (!(error instanceof PanelError)) throw error;
         return html(error.status, 'Character Sizes', characterSizesView(jobs.root, jobs.sizes.running(), `<p role="alert">${escape(error.message)}</p>`));
@@ -171,16 +173,8 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       if (method === 'POST' && sizeAgent[2] === 'terminate') { jobs.sizes.terminate(id); return redirect(SIZES_BASE); }
       if (method === 'GET' && sizeAgent[2] === 'progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.sizes.progress(id)) };
     }
-    const sizePrompt = /^\/character-sizes\/jobs\/([^/]+)\/prompt\/(save|submit|cancel)$/.exec(path);
-    if (method === 'POST' && sizePrompt) {
-      const id = decodeURIComponent(sizePrompt[1]), form = new URLSearchParams(body), revision = form.get('revision') ?? '';
-      if (sizePrompt[2] === 'save') jobs.sizes.save(id, form);
-      else if (sizePrompt[2] === 'submit') jobs.sizes.submit(id, revision, form);
-      else jobs.sizes.cancel(id, revision);
-      return redirect(`${SIZES_BASE}/jobs/${encodeURIComponent(id)}`);
-    }
     const sizeJob = /^\/character-sizes\/jobs\/([^/]+)$/.exec(path);
-    if (method === 'GET' && sizeJob) return html(200, 'Character Sizes', characterSizeJobView(jobs.sizes.get(decodeURIComponent(sizeJob[1])), jobs.root));
+    if (method === 'GET' && sizeJob) return html(200, 'Character Sizes', characterSizeJobView(jobs.sizes.get(decodeURIComponent(sizeJob[1]))));
     const layerEdit = /^\/layer-splitter\/layers\/(update|delete)$/.exec(path);
     if (method === 'POST' && layerEdit) {
       const form = new URLSearchParams(body);
@@ -206,20 +200,19 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       if (method === 'POST' && layerAgent[2] === 'terminate') { jobs.layers.terminate(id); return redirect('/layer-splitter'); }
       if (method === 'GET' && layerAgent[2] === 'progress') return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(jobs.layers.progress(id)) };
     }
-    const layerPrompt = /^\/layer-splitter\/jobs\/([^/]+)\/prompt\/(save|submit|cancel)$/.exec(path);
-    if (method === 'POST' && layerPrompt) {
-      const id = decodeURIComponent(layerPrompt[1]), form = new URLSearchParams(body), revision = form.get('revision') ?? '';
-      if (layerPrompt[2] === 'save') jobs.layers.save(id, form);
-      else if (layerPrompt[2] === 'submit') jobs.layers.submit(id, revision, form);
-      else jobs.layers.cancel(id, revision);
-      return redirect(`/layer-splitter/jobs/${encodeURIComponent(id)}`);
+    const layerRetry = /^\/layer-splitter\/jobs\/([^/]+)\/retry$/.exec(path);
+    if (method === 'POST' && layerRetry) {
+      const job = jobs.layers.retry(decodeURIComponent(layerRetry[1]));
+      return redirect(`/layer-splitter/jobs/${encodeURIComponent(job.id)}`);
     }
     const layerJob = /^\/layer-splitter\/jobs\/([^/]+)$/.exec(path);
-    if (method === 'GET' && layerJob) return html(200, 'Background Layer Splitter', layerJobView(jobs.layers.get(decodeURIComponent(layerJob[1])), jobs.root));
+    if (method === 'GET' && layerJob) return html(200, 'Background Layer Splitter', layerJobView(jobs.layers.get(decodeURIComponent(layerJob[1]))));
     const stitch = /^\/comics\/([^/]+)\/stitch$/.exec(path);
     if (method === 'POST' && stitch) return redirect(`/jobs/${encodeURIComponent(jobs.stitch(decodeURIComponent(stitch[1])).id)}`);
     const preview = /^\/comics\/([^/]+)\/preview-sketch$/.exec(path);
     if (method === 'POST' && preview) return redirect(`/jobs/${encodeURIComponent(jobs.previewSketch(decodeURIComponent(preview[1])).id)}`);
+    const fullBackground = /^\/comics\/([^/]+)\/full-background$/.exec(path);
+    if (method === 'POST' && fullBackground) return redirect(`/jobs/${encodeURIComponent(jobs.fullBackground(decodeURIComponent(fullBackground[1])).id)}`);
     const charGenerate = /^\/comics\/([^/]+)\/character-generate$/.exec(path);
     if (method === 'POST' && charGenerate) {
       // Unified prompt panel: delegate to the existing render / tweak / scene routes.
@@ -241,7 +234,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       const form = new URLSearchParams(body);
       const pending = jobs.list().find(job => job.comic === decodeURIComponent(charRender[1]) && job.onepass && ['running', 'awaiting_prompt_review'].includes(job.state));
       if (pending && pending.panel === Number(form.get('panel')) && pending.onepass!.character === Number(form.get('character'))) return redirect(`/jobs/${encodeURIComponent(pending.id)}`);
-      if (jobs.list().some(job => job.state === 'running' || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review')) throw new PanelError('Wait for the current generation or review to finish.', 409);
+      if (jobs.list().some(job => job.kind !== 'full-background' && (job.state === 'running' || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
       if (form.has('layerOrder')) saveLayerOrder(jobs.root, decodeURIComponent(charRender[1]), form);
       return redirect(`/jobs/${encodeURIComponent(jobs.onepass(decodeURIComponent(charRender[1]), Number(form.get('panel')), Number(form.get('character')), form.get('tweak') ?? '').id)}`);
     }
@@ -272,6 +265,19 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       const panel = step(jobs.root, name, form);
       return redirect(['character-accept', 'character-panel-image-accept'].includes(charStep[2]) ? `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=5` : characterLocation(jobs.root, name, panel, Number(form.get('character'))));
     }
+    const navigate = /^\/comics\/([^/]+)\/navigate$/.exec(path);
+    if (method === 'POST' && navigate) {
+      const name = decodeURIComponent(navigate[1]);
+      if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
+      const form = new URLSearchParams(body);
+      const dir = confined(join(jobs.root, COMIC_SRC_DIR), name);
+      if (!dir || !confined(dir, 'status.json')) throw new PanelError('Comic not found.', 404);
+      let stage: number;
+      try { stage = form.get('to') === 'next' ? advanceStage(dir) : returnToStage(dir, Number(form.get('to'))); }
+      catch (error) { throw new PanelError((error as Error).message, 409); }
+      const panel = Number(form.get('panel'));
+      return redirect(`/comics/${encodeURIComponent(name)}?panel=${Number.isSafeInteger(panel) && panel > 0 ? panel : 1}&stage=${editorStageForNavigation(stage)}`);
+    }
     const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);
@@ -280,7 +286,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       if (edit[2] === 'background' || ((edit[2] === 'tweak' || edit[2] === 'region') && form.get('generator') === 'background')) throw new PanelError(manual, 400);
       if ((edit[2] === 'reference' || edit[2] === 'sketch') && form.get('stage') === '4') throw new PanelError(manual, 400);
       if (edit[2] === 'reference') {
-        if (jobs.list().some(job => job.state === 'running' || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review')) throw new PanelError('Wait for the current generation or review to finish.', 409);
+        if (jobs.list().some(job => job.kind !== 'full-background' && (job.state === 'running' || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
         const next = chooseReference(jobs.root, name, form);
         const reference = (form.get('reference') ?? '').trim().replaceAll('\\', '/');
         if (reference) {
@@ -365,19 +371,24 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     const comic = /^\/comics\/([^/]+)$/.exec(path);
     const search = rawPath.includes('?') ? rawPath.slice(rawPath.indexOf('?')) : '';
     const query = new URLSearchParams(search);
-    // A panel job only captures its own panel/stage (or a bare comic link), so the user can browse elsewhere and return later.
-    const elsewhere = (job: Job) => isPanelJob(job) && (query.has('panel') || query.has('stage')) && (Number(query.get('panel')) !== job.panel || Number(query.get('stage')) !== jobStage(job));
-    const pending = comic && jobs.list().find(job => job.comic === decodeURIComponent(comic[1]) && job.state !== 'succeeded' && !elsewhere(job));
+    // Jobs shown in the editor only capture their own tab or a bare comic link.
+    const elsewhere = (job: Job) => {
+      if (job.kind === 'full-background') return query.has('stage') && query.get('stage') !== '7';
+      return isPanelJob(job) && (query.has('panel') || query.has('stage')) && (Number(query.get('panel')) !== job.panel || Number(query.get('stage')) !== jobStage(job));
+    };
+    const pendingJobs = comic ? jobs.list().filter(job => job.comic === decodeURIComponent(comic[1]) && job.state !== 'succeeded' && !elsewhere(job)) : [];
+    const pending = (query.get('stage') === '7' ? pendingJobs.find(job => job.kind === 'full-background') : undefined) ?? pendingJobs[0];
     if (pending) return redirect(`/jobs/${encodeURIComponent(pending.id)}${isPanelJob(pending) ? search : ''}`);
     if (path === '/new') return html(200, 'Start New Comic', `<nav><a href="/">← All comics</a></nav><h1>Start New Comic</h1>${jobs.list().filter(job => job.state !== 'succeeded').map(job => `<p><a href="/jobs/${encodeURIComponent(job.id)}">${escape(job.comic)} — ${job.state === 'running' ? 'Generation pending' : 'Generation failed: resume or retry'}</a></p>`).join('')}<p>Choose an unused situation to generate its initial panel descriptions.</p>${jobs.situations().map(source => `<form method="post" action="/jobs"><input type="hidden" name="source" value="${escape(source)}"><button type="submit">${escape(source)}</button></form>`).join('') || '<p>No unused situations available.</p>'}`);
     if (match && !match[2]) {
       const job = jobs.get(decodeURIComponent(match[1]));
-      if (job.kind === 'stitch' && job.state === 'succeeded') return redirect(`/comics/${encodeURIComponent(job.comic)}?panel=0&stage=7`);
       if (job.state === 'succeeded') return redirect(editorLocation(job, jobs.root));
       const stage = jobStage(job);
       const review = job.state === 'awaiting_prompt_review' && job.promptReview ? promptReviewView(job.promptReview.request, job.comic, jobs.root, join(jobs.root, COMIC_SRC_DIR, job.comic), job.promptReview.message, stage === 5 && isPanelJob(job) && job.panel && !isCandidateFlow(job.promptReview.flow) ? { layout: 'docked', image: candidateUrl(job), jobId: job.id, ...(job.generated ? { generated: job.generated } : {}) } : {}) : undefined;
       const recovery = jobs.saveRecovery(job);
-      const embedded = isPanelJob(job) && job.panel ? renderComicWithJob(jobs.root, job.comic, new URLSearchParams(search), { panel: job.panel, stage, html: review ?? jobPanelSection(job, recovery), image: candidateUrl(job) }) : undefined;
+      const override = job.kind === 'full-background' ? { panel: 0, stage: 7, html: jobPanelSection(job) }
+        : isPanelJob(job) && job.panel ? { panel: job.panel, stage, html: review ?? jobPanelSection(job, recovery), image: candidateUrl(job) } : undefined;
+      const embedded = override && renderComicWithJob(jobs.root, job.comic, query, override);
       if (embedded) return { status: 200, type: 'text/html; charset=utf-8', body: embedded };
       return { ...html(200, 'Generation progress', review ?? progressView(job, recovery)) };
     }

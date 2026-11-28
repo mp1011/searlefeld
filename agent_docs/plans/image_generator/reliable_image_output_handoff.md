@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/image_generator/reliable_image_output_handoff/01_cli_artifact_contract.md
   - plans/image_generator/reliable_image_output_handoff/02_validated_staging.md

@@ -1,0 +1,13 @@
+{
+  "source": "apartment/workbench.png",
+  "region": {
+    "x": 574,
+    "y": 246,
+    "width": 735,
+    "height": 607
+  },
+  "blur": {
+    "_base": 0,
+    "table": 0
+  }
+}

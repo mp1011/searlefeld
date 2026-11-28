@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileDigest } from './fsutil';
+import { EPOCH_INPUT, navigationEpoch } from './navigation';
 
 /** Output of a stage's produce step: validated files not yet published, plus the inputs they were made from. */
 export interface Staged {
@@ -12,7 +13,7 @@ export interface Staged {
 export interface StagedTemp { files: { name: string; temp: string }[]; inputs: Staged['inputs'] }
 
 export const inputDigests = (comicDir: string, names: string[]): Staged['inputs'] =>
-  names.map(name => ({ name, digest: fileDigest(join(comicDir, name)) }));
+  [...names.map(name => ({ name, digest: fileDigest(join(comicDir, name)) })), { name: EPOCH_INPUT, digest: String(navigationEpoch(comicDir)) }];
 
 /** Candidate folder for a held result. */
 export const candidateDir = (comicDir: string, kind: string, panel: number): string => join(comicDir, '.candidates', `${kind}-${panel}`);
@@ -27,6 +28,10 @@ export function holdStaged(held: string, staged: StagedTemp): Staged {
 /** Throws unless every recorded input is unchanged. */
 export function assertInputsUnchanged(comicDir: string, inputs: Staged['inputs']): void {
   for (const input of inputs) {
+    if (input.name === EPOCH_INPUT) {
+      if (input.digest !== String(navigationEpoch(comicDir))) throw new Error('The comic returned to an earlier stage since generation started. Generate again.');
+      continue;
+    }
     const path = join(comicDir, input.name);
     if (!existsSync(path) || fileDigest(path) !== input.digest) throw new Error(`${input.name} changed since generation. Reject this image and generate again.`);
   }

@@ -6,7 +6,7 @@ import { COMIC_SRC_DIR } from '../scaffold';
 import { backgroundFileName } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { speechFileName } from '../stages/speech';
-import { COMIC_FILE, PREVIEW_COMIC_FILE, colorFileName } from '../stages/stitch';
+import { COMIC_FILE, FULL_BACKGROUND_FILE, PREVIEW_COMIC_FILE, colorFileName } from '../stages/stitch';
 import { previousFileName } from '../staged';
 import { page, catalog, comicView } from './views';
 import type { JobOverride } from './panelView';
@@ -37,6 +37,7 @@ export interface Comic {
   error?: string;
   revision?: string;
   fullImage?: string;
+  fullBackgroundImage?: string;
   /** Layout preview stitched from sketches, when generated. */
   previewImage?: string;
   stageImages?: Record<number, (string | undefined)[]>;
@@ -85,6 +86,8 @@ function readComic(root: string, name: string): Comic {
     comic.status = readStatus(dir);
     const fullPath = confined(dir, COMIC_FILE);
     if (fullPath) comic.fullImage = `${assetUrl(name, COMIC_FILE)}?v=${statSync(fullPath).mtimeMs}`;
+    const fullBackgroundPath = confined(dir, FULL_BACKGROUND_FILE);
+    if (fullBackgroundPath) comic.fullBackgroundImage = `${assetUrl(name, FULL_BACKGROUND_FILE)}?v=${statSync(fullBackgroundPath).mtimeMs}`;
     const previewPath = confined(dir, PREVIEW_COMIC_FILE);
     if (previewPath) comic.previewImage = `${assetUrl(name, PREVIEW_COMIC_FILE)}?v=${statSync(previewPath).mtimeMs}`;
     comic.stageImages = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((_, index) => {
@@ -126,7 +129,7 @@ function readComic(root: string, name: string): Comic {
 export function renderComicWithJob(repoRoot: string, name: string, query: URLSearchParams, job: JobOverride): string | undefined {
   try {
     const comic = readComic(repoRoot, name);
-    if (comic.error || !comic.panels || !comic.panels.panels[job.panel - 1]) return undefined;
+    if (comic.error || !comic.panels || (job.stage !== 7 && !comic.panels.panels[job.panel - 1])) return undefined;
     return page(comic.title, comicView(comic, query, job));
   } catch { return undefined; }
 }

@@ -8,17 +8,17 @@ export const MATCH_FRACTION = 0.98;
 export const OUTSIDE_ALPHA_MAX = 0;
 
 export interface LayerBox { x: number; y: number; width: number; height: number }
-export type LayerCheckName = 'size' | 'not-empty' | 'transparent-outside' | 'matches-source';
+export type LayerCheckName = 'format' | 'size' | 'not-empty' | 'transparent-outside' | 'matches-source';
 export interface LayerCheck { name: LayerCheckName; passed: boolean; detail: string }
 
-const rgba = (path: string) => sharp(path).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+const rgba = (image: string | Buffer) => sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 
 /**
  * Mechanical checks of an extracted layer against its source image and selected rectangle.
  * A wrong size is reported alone, since the pixel comparisons are meaningless without matching dimensions.
  */
-export async function checkLayer(sourcePath: string, layerPath: string, box: LayerBox): Promise<LayerCheck[]> {
-  const [source, layer] = await Promise.all([rgba(sourcePath), rgba(layerPath)]);
+export async function checkLayer(sourcePath: string, candidate: string | Buffer, box: LayerBox): Promise<LayerCheck[]> {
+  const [source, layer] = await Promise.all([rgba(sourcePath), rgba(candidate)]);
   const { width, height } = source.info;
   if (layer.info.width !== width || layer.info.height !== height) {
     return [{ name: 'size', passed: false, detail: `The image is ${layer.info.width}x${layer.info.height}, expected ${width}x${height}.` }];
