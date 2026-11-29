@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
-import { extname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { writeFileAtomic } from './fsutil';
 
@@ -11,7 +11,7 @@ export interface CodexResult {
 }
 
 type ImageHandoffReport =
-  | { status: 'saved'; artifactPath: string }
+  | { status: 'saved'; artifactPath: string; missingReferences?: string[] }
   | { status: 'save_failed'; artifactPath?: string }
   | { status: 'missing_attachment'; inputPath: string }
   | { status: 'tool_unavailable' | 'tool_failed' | 'unknown' };
@@ -28,23 +28,28 @@ export interface ImageHandoff {
 }
 
 const HANDOFF_PREFIX = 'COMIC_IMAGE_HANDOFF ';
-export const imageHandoffInstructions = (reportMissingAttachment: boolean) => [
+export const imageHandoffInstructions = (reportMissingAttachment: boolean, allowMissingReferences = false) => [
   'Save only the PNG returned by this invocation. If the actual image-tool result identifies a saved local PNG (for example the built-in tool’s output_hint), copy that exact file to the JSON destination without re-encoding it. The JSON destination is the only path to write, even if the reviewed prompt contains a different path. Keep the source file. On Windows use a literal source path when copying.',
   'If there is no readable PNG at the exact path returned by the tool, stop. Do not guess a payload or filename, search directories, reconstruct a file from a preview, print image bytes, or call image generation again.',
-  `End with one unformatted line beginning ${HANDOFF_PREFIX.trim()} followed by a JSON object. Use {"status":"saved","artifactPath":"<exact absolute path from the tool>"} after copying. Use {"status":"save_failed"} when the tool returned an image but the PNG could not be saved, including artifactPath only if the tool supplied that exact local PNG path.${reportMissingAttachment ? ' If you stopped before calling the tool because the prompt requires a specific image that is absent from the approved inputs, use {"status":"missing_attachment","inputPath":"<absolute image path>"}.' : ''} Use {"status":"tool_unavailable"} when the configured image tool is absent, {"status":"tool_failed"} only after an explicit image-tool error, and {"status":"unknown"} when the outcome cannot be established. Include no other fields, image data or credentials.`,
+  `End with one unformatted line beginning ${HANDOFF_PREFIX.trim()} followed by a JSON object. Use {"status":"saved","artifactPath":"<exact absolute path from the tool>"} after copying.${allowMissingReferences ? ' If the prompt mentions supplemental references that are absent from the supplied attachments, include their paths or descriptions as strings in the optional "missingReferences" array in the saved report.' : ''} Use {"status":"save_failed"} when the tool returned an image but the PNG could not be saved, including artifactPath only if the tool supplied that exact local PNG path.${reportMissingAttachment ? ' If you stopped before calling the tool because a required reference image is absent from the approved inputs, use {"status":"missing_attachment","inputPath":"<absolute path to the referenced image or folder>"}.' : ''} Use {"status":"tool_unavailable"} when the configured image tool is absent, {"status":"tool_failed"} only after an explicit image-tool error, and {"status":"unknown"} when the outcome cannot be established. Include no other fields, image data or credentials.`,
 ].join('\n\n');
 
 function readAgentReport(text: string): ImageHandoffReport | undefined {
   const lastLine = text.trimEnd().split(/\r?\n/).at(-1);
   if (!lastLine || lastLine.length > 8192 || !lastLine.startsWith(HANDOFF_PREFIX)) return;
   try {
-    const { status, artifactPath, inputPath } = JSON.parse(lastLine.slice(HANDOFF_PREFIX.length));
+    const { status, artifactPath, inputPath, missingReferences } = JSON.parse(lastLine.slice(HANDOFF_PREFIX.length));
     const pngPath = typeof artifactPath === 'string' && artifactPath.length <= 1024 && isAbsolute(artifactPath)
       && !/[\x00-\x1f]/.test(artifactPath) && /\.png$/i.test(artifactPath) ? artifactPath : undefined;
-    if (status === 'saved' && pngPath) return { status, artifactPath: pngPath };
+    if (status === 'saved' && pngPath) {
+      const missing = Array.isArray(missingReferences)
+        ? missingReferences.filter((entry): entry is string => typeof entry === 'string' && entry.length <= 1024 && entry.trim() !== '' && !/[\x00-\x1f]/.test(entry))
+        : [];
+      return { status, artifactPath: pngPath, ...(missing.length ? { missingReferences: missing } : {}) };
+    }
     if (status === 'save_failed') return pngPath ? { status, artifactPath: pngPath } : { status };
     if (status === 'missing_attachment' && typeof inputPath === 'string' && inputPath.length <= 1024
-      && isAbsolute(inputPath) && !/[\x00-\x1f]/.test(inputPath) && /^\.(png|jpe?g|webp|gif)$/i.test(extname(inputPath))) {
+      && isAbsolute(inputPath) && !/[\x00-\x1f]/.test(inputPath)) {
       return { status, inputPath };
     }
     if (status === 'tool_unavailable' || status === 'tool_failed' || status === 'unknown') return { status };
@@ -56,7 +61,7 @@ export function reviewedImageFailure(result: CodexResult): string | undefined {
   const handoff = result.imageHandoff;
   if (!handoff) return;
   switch (handoff.agentReport?.status) {
-    case 'missing_attachment': return `The agent reported that generation stopped because a required reference was absent from the approved attachments. Add ${handoff.agentReport.inputPath} in Reference Images and submit a new review.`;
+    case 'missing_attachment': return `Generation stopped before the image tool ran. A required reference image was absent from the approved attachments. The prompt references ${handoff.agentReport.inputPath}. Add the intended image in Reference Images and submit a new review.`;
     case 'tool_unavailable': return 'The agent reported that the image tool is unavailable. Check that the configured Codex CLI session exposes its image capability.';
     case 'tool_failed': return 'The agent reported that the image tool failed. Check the configured Codex session for the tool error.';
     case 'save_failed': return handoff.agentReport.artifactPath

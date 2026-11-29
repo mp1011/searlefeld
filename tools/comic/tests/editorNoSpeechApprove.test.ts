@@ -53,6 +53,18 @@ it('leaves speech to be generated and approved for a panel with dialogue', async
   expect(existsSync(join(f.dir, '01_background_character_speech.png'))).toBe(false);
 });
 
+it('preserves an existing Speech render when reapproving a now-silent character scene', async () => {
+  const f = await fixture(['']);
+  const layer = join(f.dir, '00_speech.png');
+  const composite = join(f.dir, '00_background_character_speech.png');
+  writeFileSync(layer, 'existing layer');
+  writeFileSync(composite, 'existing composite');
+  expect(f.approve(1).status).toBe(303);
+  expect(readFileSync(layer, 'utf8')).toBe('existing layer');
+  expect(readFileSync(composite, 'utf8')).toBe('existing composite');
+  expect(readStatus(f.dir).accepted?.['6']).toBeUndefined();
+});
+
 it('completes the speech stage when every panel is done', async () => {
   const f = await fixture(['', '']);
   f.approve(1); f.approve(2);

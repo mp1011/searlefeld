@@ -54,10 +54,13 @@ const run = async (f: ReturnType<typeof fixture>, body = 'panel=1&character=0') 
 it('publishes only the selected panel rectangle into the shared all_characters strip', async () => {
   const sources: Buffer[] = [];
   const prompts: string[] = [];
+  const guides: Buffer[] = [];
   let colour = 90;
   const f = fixture('render', async (dest, _size, request) => {
     prompts.push(request);
     sources.push(readFileSync(attachedScene(request)));
+    const inputs: { role: string; path: string }[] = JSON.parse(/ATTACH: (.+)/.exec(request)![1]);
+    guides.push(readFileSync(inputs.find(input => input.role.startsWith('character measurements'))!.path));
     writeFileSync(dest, await fill(2400, 2400, colour)); // recolors the whole canvas
   }, ['render']);
   const panels = loadPanels(readFileSync(join(f.dir, 'panels.json'), 'utf8'));
@@ -95,6 +98,7 @@ it('publishes only the selected panel rectangle into the shared all_characters s
   colour = 90; await render(1);
   expect(sources[0].equals(clean)).toBe(true);
   expect(prompts[0]).toContain('character_measurements.png');
+  expect(guides[0].equals(measurements)).toBe(true);
   expect(existsSync(shared)).toBe(false);
   expect((await post('discard'))?.status).toBe(303);
   expect(existsSync(shared)).toBe(false);
@@ -119,9 +123,13 @@ it('publishes only the selected panel rectangle into the shared all_characters s
   expect(await inside(afterSecond, rects[0])).toBe(90);
   expect(await outsideEqual(afterSecond, afterFirst, rects[1])).toBe(true);
 
-  // Retry panel 1: latest strip is the source, panel 2 survives.
+  // A new measurement guide is picked up when panel 1 renders again.
+  const updatedMeasurements = await fill(2400, 2400, 44);
+  writeFileSync(join(f.dir, 'character_measurements.png'), updatedMeasurements);
+  expect(readFileSync(shared).equals(afterSecond)).toBe(true);
   colour = 200; await render(1);
   expect(sources[3].equals(afterSecond)).toBe(true);
+  expect(guides[3].equals(updatedMeasurements)).toBe(true);
   expect((await post('accept'))?.status).toBe(303);
   const afterRetry = readFileSync(shared);
   expect(await inside(afterRetry, rects[0])).toBe(200);

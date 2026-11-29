@@ -9,6 +9,7 @@ import { writeFileAtomic } from '../fsutil';
 import { previousFileName } from '../staged';
 import { ALL_CHARACTERS_ARTIFACT } from '../navigation';
 import { confined } from './app';
+import { escape } from './views';
 import { mismatchImageName } from './characterOnepass';
 import { PanelError } from './panelEditor';
 import type { Job } from './jobs';
@@ -101,5 +102,6 @@ export function generatedControls(job: Pick<Job, 'id'>, g: GeneratedImage): stri
 export function basicGeneratedView(job: Job): string {
   const target = job.promptReview?.target;
   const previous = target ? `/assets/comics/${encodeURIComponent(job.comic)}/${encodeURIComponent(basename(target))}?v=${Date.now()}` : undefined;
-  return `<div class="character-workspace"><div class="stage-art" data-region="image">${generatedImagesView(job.comic, previous, job.generated!)}</div><div class="stage-controls" data-region="controls">${generatedControls(job, job.generated!)}</div><script src="/assets/prompt-review.js"></script></div>`;
+  const warning = job.warning ? `<p role="alert">${escape(job.warning)}</p>` : '';
+  return `<div class="character-workspace"><div class="stage-art" data-region="image">${generatedImagesView(job.comic, previous, job.generated!)}${warning}</div><div class="stage-controls" data-region="controls">${generatedControls(job, job.generated!)}</div><script src="/assets/prompt-review.js"></script></div>`;
 }

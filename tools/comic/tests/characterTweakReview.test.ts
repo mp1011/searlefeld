@@ -147,7 +147,7 @@ for (const branch of ['onepass', 'extracted'] as Branch[]) {
 
 const reviewHtml = (f: Fixture, jobs: EditorJobs) => promptReviewView(jobs.get('000_test').promptReview!.request, '000_test', f.root, f.dir);
 
-it.each([true, false])('onepass: an explicit library image is reviewed as an attachment (exists: %s)', async exists => {
+it.each([true, false])('onepass: an explicit library image is attached when available (exists: %s)', async exists => {
   const f = await fixture('onepass');
   const reference = 'agent_docs/comic_notes/reference_images/objects/game console/back-v2.png';
   const path = join(f.root, reference);
@@ -160,16 +160,17 @@ it.each([true, false])('onepass: an explicit library image is reviewed as an att
   const input = request.inputs.at(-1);
   expect(input).toMatchObject({ path, role: 'visual reference from user instruction' });
   expect(f.state.generated).toEqual([]);
-  if (!exists) {
-    expect(input?.error).toContain('Image is missing');
-    expect(() => f.jobs.submitPromptReview('000_test', request.revision)).toThrow(/missing|replacement/i);
-    return;
-  }
+  if (!exists) expect(input?.error).toContain('Image is missing');
   f.jobs.submitPromptReview('000_test', request.revision);
   await expect.poll(() => f.jobs.get('000_test').state).toBe('awaiting_prompt_review');
   expect(f.state.generated).toHaveLength(1);
   const attached = JSON.parse(/^ATTACH: (.+)$/m.exec(f.state.generated[0])![1]);
-  expect(attached.at(-1)).toEqual({ path, role: 'visual reference from user instruction' });
+  const attachment = { path, role: 'visual reference from user instruction' };
+  if (exists) expect(attached).toContainEqual(attachment);
+  else {
+    expect(attached).not.toContainEqual(attachment);
+    expect(f.jobs.get('000_test').warning).toContain(path);
+  }
 });
 
 /** A preparation agent that settles (or fails to settle) a "match Panel 1" reference. */

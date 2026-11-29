@@ -79,7 +79,7 @@ describe('persistence', () => {
     expect(JSON.stringify(f.saved().bubbles)).toBe(JSON.stringify(f.bubbles.slice(0, 2)));
     expect(await ensureBubbles(f.dir, 0)).toBe(false);
   });
-  it('saving the panel form persists reconciled bubbles', async () => {
+  it('preserves saved bubbles during Panel Review and reconciles them when Speech is rebuilt', async () => {
     const f = await fixture();
     const text = readFileSync(join(f.dir, 'panels.json'), 'utf8');
     const p = f.saved();
@@ -87,6 +87,9 @@ describe('persistence', () => {
     form.set('character.0.character', 'A'); form.set('character.0.action', 'a'); form.set('character.0.mood', 'm'); form.set('character.0.dialogue', 'Hi');
     form.set('character.1.character', 'B'); form.set('character.1.action', 'a'); form.set('character.1.mood', 'm'); form.set('character.1.dialogue', '');
     savePanel(f.root, '000_test', form);
+    expect(f.saved().characters[1].dialogue).toBe('');
+    expect(f.saved().bubbles).toEqual(f.bubbles);
+    expect(await ensureBubbles(f.dir, 0)).toBe(true);
     expect(f.saved().bubbles!.map(b => b.speaker)).toEqual(['A']);
     expect(f.saved().bubbles![0]).toEqual(f.bubbles[0]);
   });

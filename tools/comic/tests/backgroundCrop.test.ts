@@ -10,6 +10,7 @@ import { routeEditor } from '../editor/app';
 import { routeActions, routeCropAction } from '../editor/actions';
 import { EditorJobs } from '../editor/jobs';
 import { revision } from '../editor/panelEditor';
+import { readStatus } from '../status';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -97,6 +98,26 @@ it('rejects invalid crops without writing anything', async () => {
   expect((await routeCropAction(jobs, 'POST', '/comics/nope/crop', body()))?.status).toBe(404);
   expect(await routeCropAction(jobs, 'GET', '/comics/000_test/crop')).toBeUndefined();
   expect(routeActions(jobs, 'GET', '/comics/000_test?panel=1&stage=4').status).toBe(200);
+});
+
+it('recrops a background while keeping later-stage artwork, measurements, and approvals', async () => {
+  const { dir, jobs } = await fixture();
+  const saved = { '00_measure.json': 'positions', 'full_background.png': 'stitched', 'character_measurements.png': 'guide', 'all_characters.png': 'art', 'full_comic.png': 'lettered' };
+  for (const [name, content] of Object.entries(saved)) writeFileSync(join(dir, name), content);
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({
+    stage: 7, completed: [1, 2, 3, 4, 5, 6],
+    accepted: { '3': [0], '4': [0], '5': [0], '6': [0] },
+    navigation: { stage: 2, epoch: 1 },
+  }));
+  const crop = (x: string, y: string) => routeCropAction(jobs, 'POST', '/comics/000_test/crop', body({ x, y, width: '8', height: '4' }));
+  expect((await crop('0', '0'))?.status).toBe(303);
+  const before = readFileSync(join(dir, '00_background.png'));
+  expect((await crop('10', '0'))?.status).toBe(303);
+  expect(readFileSync(join(dir, '00_background.png')).equals(before)).toBe(false);
+  for (const [name, content] of Object.entries(saved)) expect(readFileSync(join(dir, name), 'utf8'), name).toBe(content);
+  expect(readStatus(dir)).toMatchObject({
+    completed: [1, 2, 3, 5, 6], accepted: { '3': [0], '4': [], '5': [0], '6': [0] },
+  });
 });
 
 it('lays the crop page out as reference | preview with inputs below and Apply/Cancel', async () => {

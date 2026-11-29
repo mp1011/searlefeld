@@ -77,8 +77,9 @@ describe('reviewed PNG handoff through codex exec', () => {
         if (mode === 'prose' || mode === 'unreported-file') message = 'Image generation completed.';
         if (mode === 'missing-payload') message = 'Could not read %TEMP%/codex_image_payload.txt';
         if (mode === 'prose-before-report') message = 'Unstructured detail\\r\\n\\r\\nCOMIC_IMAGE_HANDOFF {"status":"unknown"}';
-        if (mode === 'missing-attachment') {
-          message = 'Unstructured detail\\n\\nCOMIC_IMAGE_HANDOFF ' + JSON.stringify({ status: 'missing_attachment', inputPath: artifactPath });
+        if (mode === 'missing-attachment' || mode === 'missing-attachment-folder') {
+          const inputPath = mode === 'missing-attachment' ? artifactPath : join(process.argv[4], 'handheld-reference');
+          message = 'Unstructured detail\\n\\nCOMIC_IMAGE_HANDOFF ' + JSON.stringify({ status: 'missing_attachment', inputPath });
         }
         const line = JSON.stringify(reply(message));
         process.stdout.write(line.slice(0, 55));
@@ -160,6 +161,7 @@ describe('reviewed PNG handoff through codex exec', () => {
     ['verdict-log-failed', undefined, 'transferred'],
     ['missing-payload', 'No image was saved to staging', 'missing-output'],
     ['missing-attachment', 'absent from the approved attachments', 'handoff-failed'],
+    ['missing-attachment-folder', 'handheld-reference. Add the intended image in Reference Images', 'handoff-failed'],
     ['absent-artifact', 'could not save the PNG', 'handoff-failed'],
   ])('combines staging and subprocess evidence for %s', async (mode, diagnosis, outcome) => {
     const { request, destination, artifactPath, png, failure, launches } = await launch(mode, true);

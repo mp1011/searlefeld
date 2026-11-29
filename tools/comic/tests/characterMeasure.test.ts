@@ -97,17 +97,16 @@ it('view: an uncalibrated scale warns but allows commit; skipped characters are 
   expect(existsSync(join(dir, measureJsonName(0)))).toBe(true);
 });
 
-it('stage 5 page shows Measure state; re-saving the stage 4 crop deletes the measurement', async () => {
+it('keeps the saved measurement visible after re-saving the background crop', async () => {
   const { root, dir, jobs } = await fixture();
   const stage5 = () => String(routeEditor(root, '/comics/000_test?panel=1&stage=5').body);
   expect(stage5()).toContain('Not measured');
   await commit(jobs);
   expect(stage5()).toMatch(/Measured 20/);
-  // Un-approved background: the crop keeps the editor on stage 5 so the page can be checked.
-  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 5, completed: [1, 2, 3, 4], accepted: { '3': [0] } }));
+  const measured = readMeasure(dir, 0, ['Max', 'Roko']);
   const crop = await routeCropAction(jobs, 'POST', '/comics/000_test/crop', new URLSearchParams({ panel: '1', source: 'room.png', x: '0', y: '0', width: '1200', height: '1200' }).toString());
   expect(crop?.status).toBe(303);
-  expect(existsSync(join(dir, measureJsonName(0)))).toBe(false);
-  expect(stage5()).toContain('Not measured');
+  expect(readMeasure(dir, 0, ['Max', 'Roko'])).toEqual(measured);
+  expect(stage5()).toMatch(/Measured 20/);
   expect(readFileSync(join(dir, '00_background.json'), 'utf8')).toContain('room.png');
 });

@@ -54,7 +54,7 @@ export interface ImageRequestFields {
 export interface RequestImage { path: string; role: string }
 
 /** The only things preparation may add; anything else in its output is rejected. */
-export interface PreparationAdditions { userInstruction: string; attach: string[]; unresolved: string[] }
+export interface PreparationAdditions { userInstruction: string; attach: string[]; unresolved: string[]; missingReferences?: string[] }
 
 const rounded = (n: number) => Math.round(n);
 
@@ -154,31 +154,35 @@ export function renderImagePrompt(f: ImageRequestFields): string {
 }
 
 /** Everything the preparation agent is told: it fills one section and the image list, nothing else. */
-export function templatePreparationPrompt(f: ImageRequestFields, rendered: string, attach: RequestImage[], available: { panel: number; path: string }[], output: string): string {
+export function templatePreparationPrompt(f: ImageRequestFields, rendered: string, attach: RequestImage[], available: { panel: number; path: string }[], output: string, allowMissingReferences = false): string {
   return [
     'PREPARE IMAGE REQUEST ONLY. Do not generate, edit, or publish any images. Do not invoke image generation.',
     'The image prompt below is already complete and is filled in by code. You may NOT rewrite it. Your only jobs: (1) restate the User Instruction with every reference resolved (for example "match Panel 1" becomes "match the game consoles in the attached Panel 1 image"), (2) list in `unresolved` any reference you cannot settle, instead of guessing, and (3) if the request needs a finished panel image listed under available, add its path to `attach`.',
+    ...(allowMissingReferences ? ['When a reference image is absent, name it in `missingReferences` rather than `unresolved`. Retain descriptive instructions even when their image reference is unavailable. Use `unresolved` for ambiguous choices between existing images.'] : []),
     ...(excluded(f).length ? [`This request draws only ${drawn(f)}. When the instruction points at another panel or image, restate it in terms of ${drawn(f)} alone (for example "match ${drawn(f)}'s pose in the attached Panel 1 image"); never ask for ${list(excluded(f))} to be drawn or copied.`] : []),
     `Attached images (already decided): ${JSON.stringify(attach)}`,
     `Available finished panel images (open one only if the request needs it): ${JSON.stringify(available)}`,
     `Prompt, for context:\n${rendered}`,
     `Source user instruction:\n${f.userInstruction.trim() || '(none)'}`,
     `Write ONLY this JSON to ${JSON.stringify(output)}, with exactly these keys, then stop:`,
-    JSON.stringify({ userInstruction: 'restated instruction, or empty when there is none', attach: [], unresolved: [] }),
+    JSON.stringify({ userInstruction: 'restated instruction, or empty when there is none', attach: [], unresolved: [], ...(allowMissingReferences ? { missingReferences: [] } : {}) }),
   ].join('\n\n');
 }
 
 /** Rejects anything but the allowed additions. `available` are the paths the agent may promote. */
-export function parseAdditions(value: unknown, available: string[]): PreparationAdditions {
+export function parseAdditions(value: unknown, available: string[], allowMissingReferences = false): PreparationAdditions {
   const bad = (why: string) => new Error(`Preparation may only write the user instruction, unresolved questions and extra attached images (${why}).`);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw bad('not an object');
-  const v = value as Record<string, unknown>, extra = Object.keys(v).filter(k => !['userInstruction', 'attach', 'unresolved'].includes(k));
+  const v = value as Record<string, unknown>, keys = ['userInstruction', 'attach', 'unresolved'];
+  if (allowMissingReferences) keys.push('missingReferences');
+  const extra = Object.keys(v).filter(k => !keys.includes(k));
   if (extra.length) throw bad(`it changed ${extra.join(', ')}`);
   const strings = (x: unknown) => Array.isArray(x) && x.every(s => typeof s === 'string');
-  if (typeof v.userInstruction !== 'string' || !strings(v.attach) || !strings(v.unresolved)) throw bad('wrong field types');
+  if (typeof v.userInstruction !== 'string' || !strings(v.attach) || !strings(v.unresolved)
+    || (v.missingReferences !== undefined && !strings(v.missingReferences))) throw bad('wrong field types');
   const attach = v.attach as string[];
   if (attach.some(p => !available.includes(p))) throw bad('it attached an image that is not available');
-  return { userInstruction: v.userInstruction, attach, unresolved: v.unresolved as string[] };
+  return { userInstruction: v.userInstruction, attach, unresolved: v.unresolved as string[], ...(Array.isArray(v.missingReferences) ? { missingReferences: v.missingReferences as string[] } : {}) };
 }
 
 /** Replaces the User Instruction section of a rendered prompt. */

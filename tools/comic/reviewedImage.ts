@@ -177,29 +177,33 @@ export async function recoverReviewedImage(workDir: string, request: PreparedPro
 
 type GenerationMode = 'reviewed' | 'basic' | 'direct';
 
-export function generationPrompt(request: PreparedPrompt, destination = request.destination, mode: GenerationMode = 'reviewed'): string {
+export function generationPrompt(request: PreparedPrompt, destination = request.destination, mode: GenerationMode = 'reviewed', allowMissingReferences = false): string {
+  const missingPolicy = 'If the prompt mentions a supplemental reference that is absent from the approved attachments, proceed with the supplied images and written instructions. Use only the approved attachments for the image call.';
   if (mode === 'reviewed' && request.available) return [
     'GENERATE REVIEWED IMAGE. The user explicitly approved the request below. Invoke your existing image-generation tool using the prompt string verbatim, attaching every image in "attach" and using the options as given. Do not reinterpret, expand, or append visual instructions, and do not use a different AI/provider. Do not run another image call or a repair automatically.',
-    'The "available" images are finished panels. Open one only if you need it to follow the prompt. If you need an image that is not in "attach", stop and report which one so the request can be reviewed again; do not add it yourself.',
-    imageHandoffInstructions(true),
+    'The "available" images are finished panels. Open one only if you need it to follow the prompt.',
+    allowMissingReferences ? missingPolicy : 'If you need an image that is not in "attach", stop and report which one so the request can be reviewed again; do not add it yourself.',
+    imageHandoffInstructions(!allowMissingReferences, allowMissingReferences),
     JSON.stringify({ prompt: request.prompt, attach: request.inputs.map(({ path, role }) => ({ path, role })), available: request.available.map(({ path, role }) => ({ path, role })), options: request.options, destination }, null, 2),
   ].join('\n\n');
   if (mode === 'direct') return [
     'GENERATE IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, exactly the ordered image inputs, and the supplied options. If these values cannot be used, stop and report the problem.',
-    imageHandoffInstructions(true),
+    ...(allowMissingReferences ? [missingPolicy] : []),
+    imageHandoffInstructions(!allowMissingReferences, allowMissingReferences),
     JSON.stringify({ prompt: request.prompt, inputs: request.inputs.map(({ path, role }) => ({ path, role })), options: request.options, destination }, null, 2),
   ].join('\n\n');
   return [
     mode === 'basic'
       ? 'GENERATE BASIC IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, the listed image inputs and the supplied options. Attach any additional reference images explicitly supplied by path in the prompt. Proceed with the supplied images even if the prompt mentions a reference without giving its path. Skip reference review and lookup. Use only the supplied images and instructions.'
       : 'GENERATE REVIEWED IMAGE. The user explicitly approved the request below. Invoke your existing image-generation tool using the prompt string verbatim and exactly the ordered image inputs and options. Do not reinterpret, expand, append visual instructions, select extra references, or use a different AI/provider. Do not run another image call or a repair automatically. If these values cannot be used, stop and report the problem for renewed review.',
-    imageHandoffInstructions(mode === 'reviewed'),
+    ...(allowMissingReferences && mode === 'reviewed' ? [missingPolicy] : []),
+    imageHandoffInstructions(mode === 'reviewed' && !allowMissingReferences, allowMissingReferences),
     JSON.stringify({ prompt: request.prompt, inputs: request.inputs.map(({ path, role }) => ({ path, role })), options: request.options, destination }, null, 2),
   ].join('\n\n');
 }
 
 /** Reserve one launch per revision, then deliver the validated bytes to the existing flow's scratch path. */
-export async function generateReviewedImage(workDir: string, request: PreparedPrompt, run: ImageRun, assertCurrent: () => void, mode: GenerationMode = 'reviewed'): Promise<void> {
+export async function generateReviewedImage(workDir: string, request: PreparedPrompt, run: ImageRun, assertCurrent: () => void, mode: GenerationMode = 'reviewed', allowMissingReferences = false): Promise<void> {
   const { revision, destination } = request;
   const { parent, dir, stagePath, journal } = stagingPaths(workDir, request);
   try {
@@ -215,7 +219,7 @@ export async function generateReviewedImage(workDir: string, request: PreparedPr
   record(journal, evidence);
   try {
     evidence.outcome = 'launch-failed';
-    const result = await run(generationPrompt(request, stagePath, mode), { generates: stagePath, reviewed: revision });
+    const result = await run(generationPrompt(request, stagePath, mode, allowMissingReferences), { generates: stagePath, reviewed: revision });
     evidence.exitCode = result.exitCode;
     evidence.handoff = result.imageHandoff;
     const handoffFailure = result.imageHandoff && result.imageHandoff.revision !== revision

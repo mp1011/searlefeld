@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CodexResult, RunHooks } from '../codex';
 import { readGenerationRules, rulesBlock } from '../generationRules';
 import { COMIC_SRC_DIR } from '../scaffold';
@@ -8,7 +8,7 @@ import { holdGenerated, holdsGenerated } from './characterGenerated';
 import { prepareOnepass, type OnepassPlan } from './characterOnepass';
 import { parseAdditions, templatePreparationPrompt, withUserInstruction } from './imageRequest';
 import { generateReviewedImage, recoverReviewedImage, reviewedSaveRecovery } from '../reviewedImage';
-import { assertPromptCurrent, contextDigests, panelImageCatalog, preparationPrompt, preparedPrompt, type PreparedPrompt } from './promptReview';
+import { assertPromptCurrent, contextDigests, panelImageCatalog, preparationPrompt, preparedPrompt, reviewContents, type PreparedPrompt } from './promptReview';
 import { referenceNote, stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { prepareTweak } from './characterTweak';
 import { prepareExtraction, publishExtraction } from './extractCharacter';
@@ -31,6 +31,43 @@ import { FULL_BACKGROUND_FILE } from '../stages/stitch';
 /** `scene`: full-scene render held for acceptance; `candidate`: tweak of the held candidate, which stays in place until a generation succeeds. */
 export interface CharacterPromptReview { plan: OnepassPlan; request: PreparedPrompt; message?: string; flow?: 'basic' | 'scene' | CandidateFlow; target?: string }
 export type ReviewRun = (prompt: string, label: string, hooks?: Pick<RunHooks, 'generates' | 'reviewed'>) => Promise<CodexResult>;
+
+/** Library sheets and added references are optional. Keep the plan's source images, masks and guides. */
+export function panelPrompt(root: string, { plan, request }: CharacterPromptReview): { request: PreparedPrompt; missing: string[] } {
+  const referenceRoot = join(root, REFERENCE_ROOT);
+  const required = new Set(plan.inputs.filter(({ path }) => {
+    const rel = relative(referenceRoot, path);
+    return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`);
+  }).map(({ path }) => path));
+  if (request.inputs[0] && !request.inputs.some(input => required.has(input.path))) {
+    required.add(request.inputs[0].path);
+  }
+  const missing = [...(request.missingReferences ?? [])];
+  const present = (input: PreparedPrompt['inputs'][number]) => {
+    if (required.has(input.path) || existsSync(input.path)) return true;
+    missing.push(input.path);
+    return false;
+  };
+  const inputs = request.inputs.filter(present);
+  const available = request.available?.filter(present);
+  return { request: { ...request, inputs, ...(available ? { available } : {}) }, missing };
+}
+
+export const missingReferenceWarning = (missing: string[]): string | undefined =>
+  missing.length ? `Missing reference images were skipped: ${[...new Set(missing)].join(', ')}` : undefined;
+
+/** A vanished optional image does not turn an otherwise unchanged form into a review edit. */
+export function panelReviewContents(root: string, review: CharacterPromptReview): string {
+  const { request } = panelPrompt(root, review);
+  const present = new Set([...request.inputs, ...(request.available ?? [])]);
+  const comparable = (input: PreparedPrompt['inputs'][number]) =>
+    present.has(input) ? input : { path: input.path, role: input.role };
+  return reviewContents({
+    ...review.request,
+    inputs: review.request.inputs.map(comparable),
+    available: review.request.available?.map(comparable),
+  });
+}
 
 export function cleanPromptReview(plan: OnepassPlan, keepDestination = false): void {
   for (const path of keepDestination ? plan.temporaryInputs : [...plan.temporaryInputs, plan.destination]) rmSync(path, { force: true });
@@ -106,7 +143,7 @@ function prepareCandidateTweak(root: string, job: Job, target: string, text: str
     for (const c of panel?.characters ?? []) {
       const sheet = c.character.trim() ? characterReference(c.character)?.sheet : undefined;
       const path = sheet && join(root, 'agent_docs/comic_notes/reference_images', sheet);
-      if (path && existsSync(path) && !inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
+    if (path && !inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
     }
     const request = panelRequestFields(dir, job.panel!, 'tweak', 'scene', text);
     const relative = (path: string) => path.slice(dir.length + 1);
@@ -141,6 +178,7 @@ export async function prepareCharacterPrompt(root: string, job: Job, run: Review
       const attach = [...plan.inputs, ...moved];
       const prompt = withUserInstruction(plan.prompt, additions.userInstruction);
       const request = preparedPrompt(root, dir, { prompt, inputs: attach, available: rest, options: {}, destination: plan.destination, unresolved: additions.unresolved }, plan.destination);
+      if (additions.missingReferences?.length) request.missingReferences = additions.missingReferences;
       return { plan, request, ...(flow ? { flow, ...(candidate ? { target: candidate.path } : {}) } : {}) };
     }
     const rules = readGenerationRules(dir);
@@ -157,9 +195,9 @@ export async function prepareCharacterPrompt(root: string, job: Job, run: Review
 
 async function runTemplatePreparation(_root: string, dir: string, plan: OnepassPlan, available: NonNullable<OnepassPlan['available']>, output: string, run: ReviewRun) {
   const catalog = available.map(a => ({ panel: Number(/^(\d+)_/.exec(a.path.slice(dir.length + 1))?.[1] ?? -1) + 1, path: a.path }));
-  const result = await run(templatePreparationPrompt(plan.request!, plan.prompt, plan.inputs, catalog, output), 'Prepare image prompt');
+  const result = await run(templatePreparationPrompt(plan.request!, plan.prompt, plan.inputs, catalog, output, true), 'Prepare image prompt');
   if (result.exitCode !== 0) throw new Error(`Prompt preparation failed (exit ${result.exitCode}): ${result.output}`);
-  return parseAdditions(JSON.parse(readFileSync(output, 'utf8')), available.map(a => a.path));
+  return parseAdditions(JSON.parse(readFileSync(output, 'utf8')), available.map(a => a.path), true);
 }
 
 export function editCharacterPrompt(root: string, job: Job, form: URLSearchParams): CharacterPromptReview {
@@ -174,6 +212,7 @@ export function editCharacterPrompt(root: string, job: Job, form: URLSearchParam
     prompt: form.get('prompt'), inputs: paths.map((path, i) => ({ path: path.trim(), role: roles[i].trim() })).filter(i => i.path || i.role), options,
     destination: review.request.destination, ...(review.request.available ? { available: review.request.available } : {}), unresolved: (form.get('unresolved') ?? '').split(/\r?\n/).map(s => s.trim()).filter(Boolean),
   }, review.plan.destination);
+  if (review.request.missingReferences) request.missingReferences = review.request.missingReferences;
   return { ...review, request, message: 'Edits saved. Review the prompt and current image previews before generating.' };
 }
 
@@ -181,17 +220,26 @@ export function editCharacterPrompt(root: string, job: Job, form: URLSearchParam
 export async function generateCharacterPrompt(root: string, job: Job, run: ReviewRun | undefined, assertActive: () => void): Promise<StagedTemp | undefined> {
   const review = job.promptReview!;
   const dir = join(root, COMIC_SRC_DIR, job.comic);
+  const { request, missing } = panelPrompt(root, review);
+  if (run) job.warning = missingReferenceWarning(missing);
   let transferred = false, keepDestination = false, keepPlan = false;
   const assertCurrent = () => {
     assertActive();
     assertReviewContext(root, job, review.plan);
-    assertPromptCurrent(root, dir, review.request);
+    assertPromptCurrent(root, dir, request);
   };
   try {
     assertCurrent();
     if (run) {
       const mode = review.flow === 'basic' ? 'basic' : job.kind === 'character' ? 'reviewed' : 'direct';
-      await generateReviewedImage(dir, review.request, (prompt, hooks) => run(prompt, `Generate ${mode} image`, hooks), assertCurrent, mode);
+      await generateReviewedImage(dir, request, async (prompt, hooks) => {
+        const result = await run(prompt, `Generate ${mode} image`, hooks);
+        const report = result.imageHandoff?.agentReport;
+        if (report?.status === 'saved' && report.missingReferences) {
+          job.warning = missingReferenceWarning([...missing, ...report.missingReferences]);
+        }
+        return result;
+      }, assertCurrent, mode, true);
     } else await recoverReviewedImage(dir, review.request, assertCurrent);
     transferred = true;
     if (review.flow === 'scene') {

@@ -87,8 +87,7 @@ export function prepareCharacterScene(root: string, comic: string, panelNumber: 
   for (const c of panel.characters.filter(c => c.character.trim())) {
     const sheet = characterReference(c.character)?.sheet;
     if (!sheet) continue;
-    const path = confined(references, sheet);
-    if (!path) throw new Error(`Missing character reference: ${sheet}`);
+    const path = join(references, sheet);
     if (!inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
   }
   const request = panelRequestFields(dir, panelNumber, revising ? 'tweak' : 'render', 'scene', instructions);

@@ -6,6 +6,7 @@ import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
 import { routeEditor } from '../editor/app';
+import { revision } from '../editor/panelEditor';
 import { advanceStage, canAdvance, currentStage, returnToStage, navigationEpoch } from '../navigation';
 import { inputDigests, assertInputsUnchanged } from '../staged';
 import { readStatus } from '../status';
@@ -19,7 +20,7 @@ function fixture() {
   const panels = panelsTemplate('scene.md');
   panels.panels = [panels.panels[0], { ...panels.panels[0] }];
   writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));
-  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 3, completed: [1, 2], navigation: { stage: 1, epoch: 0 } }));
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 3, completed: [1, 2], accepted: { '3': [0, 1], '4': [0, 1] }, navigation: { stage: 1, epoch: 0 } }));
   const touch = (...names: string[]) => names.forEach(n => writeFileSync(join(dir, n), 'x'));
   return { root, dir, touch };
 }
@@ -52,29 +53,30 @@ describe('comic-wide navigation', () => {
     expect(advanceStage(dir)).toBe(6);
   });
 
-  it('returning keeps the stage artifact and measurement guides but discards later output', () => {
-    const { dir, touch } = fixture();
-    touch('00_background.png', '01_background.png', 'full_background.png', 'character_measurements.png', '00_measure.json', 'all_characters.png', 'full_comic.png', '00_speech.png');
+  it('returns to any earlier stage and advances again with the saved files and approvals intact', () => {
+    const { root, dir, touch } = fixture();
+    const artifacts = ['00_background.png', '01_background.png', 'full_background.png', 'character_measurements.png', '00_measure.json', 'all_characters.png', 'full_comic.png', '00_speech.png', '.candidates/held.png'];
+    mkdirSync(join(dir, '.candidates'));
+    touch(...artifacts);
+    const accepted = { '3': [0, 1], '4': [0, 1], '5': [0, 1], '6': [0, 1] };
+    writeFileSync(join(dir, 'status.json'), JSON.stringify({ ...readStatus(dir), accepted }));
     for (let i = 0; i < 5; i++) advanceStage(dir);
-    expect(currentStage(dir)).toBe(6);
-    returnToStage(dir, 4);
-    expect(currentStage(dir)).toBe(4);
-    expect(existsSync(join(dir, 'character_measurements.png'))).toBe(true);
-    expect(existsSync(join(dir, '00_measure.json'))).toBe(true);
-    expect(existsSync(join(dir, 'all_characters.png'))).toBe(false);
-    expect(existsSync(join(dir, 'full_comic.png'))).toBe(false);
-    expect(existsSync(join(dir, '00_speech.png'))).toBe(false);
-    expect(existsSync(join(dir, '00_background.png'))).toBe(true);
-  });
-
-  it('returning further back also discards the later stage editing state', () => {
-    const { dir, touch } = fixture();
-    touch('00_background.png', '01_background.png', 'full_background.png', 'character_measurements.png', '00_measure.json');
-    for (let i = 0; i < 3; i++) advanceStage(dir);
-    returnToStage(dir, 2);
-    expect(existsSync(join(dir, 'full_background.png'))).toBe(false);
-    expect(existsSync(join(dir, '00_measure.json'))).toBe(false);
-    expect(existsSync(join(dir, '00_background.png'))).toBe(true);
+    const jobs = new EditorJobs(root);
+    const navigate = (to: string | number) => routeActions(jobs, 'POST', '/comics/000_test/navigate', `to=${to}&panel=2`);
+    const expectPreserved = () => {
+      for (const name of artifacts) expect(readFileSync(join(dir, name), 'utf8'), name).toBe('x');
+      expect(readStatus(dir).accepted).toEqual(accepted);
+    };
+    for (let stage = 5; stage >= 1; stage--) {
+      expect(navigate(stage).status).toBe(303);
+      expect(currentStage(dir)).toBe(stage);
+      expectPreserved();
+    }
+    for (let stage = 2; stage <= 6; stage++) {
+      expect(navigate('next').status).toBe(303);
+      expect(currentStage(dir)).toBe(stage);
+      expectPreserved();
+    }
   });
 
   it('keeps the stage when reopened and cannot jump forward', () => {
@@ -114,8 +116,9 @@ describe('navigation in the editor', () => {
     expect(existsSync(join(dir, 'full_background.png'))).toBe(true);
   });
 
-  it('the navigate action advances, refuses early advance and returns', () => {
+  it('requires both saved backgrounds and recorded approvals before advancing from Background Generation', () => {
     const { root, dir, touch } = fixture();
+    writeFileSync(join(dir, 'status.json'), JSON.stringify({ ...readStatus(dir), accepted: { '3': [0, 1] } }));
     const jobs = new EditorJobs(root);
     const post = (to: string) => routeActions(jobs, 'POST', '/comics/000_test/navigate', `to=${to}&panel=2`);
     const background = post('next');
@@ -124,6 +127,19 @@ describe('navigation in the editor', () => {
     expect(currentStage(dir)).toBe(2);
     expect(post('next').status).toBe(409);
     touch('00_background.png', '01_background.png');
+    const blocked = post('next');
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toContain('Approve the backgrounds for panels 1, 2.');
+    const page = () => String(routeActions(jobs, 'GET', background.location!).body);
+    expect(page()).toContain('Approve the backgrounds for panels 1, 2.');
+    const approve = (panel: number) => {
+      const token = revision(readFileSync(join(dir, 'panels.json'), 'utf8'));
+      return routeActions(jobs, 'POST', '/comics/000_test/approve', `panel=${panel}&stage=4&revision=${token}`);
+    };
+    expect(approve(1).status).toBe(303);
+    expect(page()).toContain('Approve the background for panel 2.');
+    expect(approve(2).location).toBe(background.location);
+    expect(page()).not.toContain('Approve the background for panel 2.');
     const full = post('next');
     expect(full.location).toBe('/comics/000_test?panel=2&stage=7');
     expect(String(routeActions(jobs, 'GET', full.location!).body)).toContain('Generate Full Background');

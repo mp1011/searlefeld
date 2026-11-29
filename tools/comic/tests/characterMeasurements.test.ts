@@ -1,11 +1,12 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
 import { routeActions, routeCropAction } from '../editor/actions';
+import { revision } from '../editor/panelEditor';
 import { returnToStage } from '../navigation';
 import { silhouetteBox, type FloorScale } from '../floorScale';
 
@@ -87,4 +88,38 @@ it('renders every panel placement on the shared background and keeps the first w
   expect(await sharp(out).extract({ left: 4, top: 4, width: 1192, height: 1192 }).raw().toBuffer()).toEqual(firstGuide);
   const b3 = box(900, 950);
   expect(at(second, Math.round(4 + b3.x + b3.width / 2), Math.round(1204 + b3.y + b3.height / 2))).not.toEqual(clean);
+}, 60000);
+
+it('updates the stitched background and measurements in separate explicit steps', async () => {
+  const { dir, jobs } = await fixture();
+  const comic = '/comics/000_test';
+  const navigate = (to: string) => routeActions(jobs, 'POST', `${comic}/navigate`, `to=${to}&panel=1`);
+  const read = (name: string) => readFileSync(join(dir, name));
+  expect((await commit(jobs, 1, 600, 900))?.status).toBe(303);
+  const positions = read('00_measure.json');
+  const guide = read('character_measurements.png');
+  const background = read('full_background.png');
+  writeFileSync(join(dir, 'all_characters.png'), 'existing Panel Detail');
+  expect(navigate('2').status).toBe(303);
+  const crop = 'panel=1&source=room.png&x=0&y=0&width=1200&height=1200';
+  expect((await routeCropAction(jobs, 'POST', `${comic}/crop`, crop))?.status).toBe(303);
+  expect(read('00_measure.json')).toEqual(positions);
+  expect(read('character_measurements.png')).toEqual(guide);
+  expect(read('full_background.png')).toEqual(background);
+
+  const approval = new URLSearchParams({ panel: '1', stage: '4', revision: revision(read('panels.json').toString()) });
+  expect(routeActions(jobs, 'POST', `${comic}/approve`, approval.toString()).status).toBe(303);
+  expect(navigate('next').location).toBe(`${comic}?panel=1&stage=7`);
+  expect(routeActions(jobs, 'POST', `${comic}/full-background`).status).toBe(303);
+  await expect.poll(() => jobs.get('full-background/000_test').state).toBe('succeeded');
+  expect(read('full_background.png').equals(background)).toBe(false);
+  expect(read('character_measurements.png')).toEqual(guide);
+  expect(read('00_measure.json')).toEqual(positions);
+
+  expect(navigate('next').location).toBe(`${comic}?panel=1&stage=8`);
+  expect((await commit(jobs, 1, 900, 950))?.status).toBe(303);
+  const updated = await pixels(join(dir, 'character_measurements.png'));
+  expect(at(updated, 10, 10)).toEqual([128, 128, 128]);
+  expect(read('00_measure.json').equals(positions)).toBe(false);
+  expect(read('all_characters.png').toString()).toBe('existing Panel Detail');
 }, 60000);

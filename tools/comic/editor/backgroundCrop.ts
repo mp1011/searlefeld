@@ -10,8 +10,6 @@ import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { loadPanels } from '../panels';
 import { readStatus, writeStatus } from '../status';
-import { revisitPanel } from '../revisit';
-import { removeMeasure } from '../measureStore';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { cropAndResize, imageSize } from '../stages/background_reference';
 
@@ -94,9 +92,15 @@ export async function applyCrop(root: string, comic: string, form: URLSearchPara
     renameSync(tmp, join(dir, backgroundFileName(number - 1)));
   } finally { rmSync(tmp, { force: true }); }
   writeFileAtomic(join(dir, backgroundJsonName(number - 1)), JSON.stringify(record, null, 2) + '\n');
-  removeMeasure(dir, number - 1);
   const status = readStatus(dir);
-  if (status.accepted?.['4']?.includes(number - 1)) writeStatus(dir, { ...status, ...revisitPanel(status, 4, number - 1) });
+  const backgrounds = status.accepted?.['4'];
+  if (backgrounds?.includes(number - 1)) {
+    writeStatus(dir, {
+      ...status,
+      completed: status.completed.filter(stage => stage !== 4),
+      accepted: { ...status.accepted, '4': backgrounds.filter(index => index !== number - 1) },
+    });
+  }
   return number;
 }
 

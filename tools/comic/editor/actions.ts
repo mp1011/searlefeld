@@ -4,6 +4,7 @@ import type { EditorJobs, Job } from './jobs';
 import { isCandidateFlow } from './candidateReview';
 import { progressView, jobPanelSection, candidateUrl, isPanelJob } from './progressView';
 import { chooseReference } from './referenceChoice';
+import { missingReferenceWarning, panelPrompt } from './characterPromptReview';
 import { saveSpeechPositions } from './speechPositions';
 import { layerSplitterView, parseSplitRequest } from './layerSplitterView';
 import { layerJobView } from './layerJobs';
@@ -384,7 +385,16 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       const job = jobs.get(decodeURIComponent(match[1]));
       if (job.state === 'succeeded') return redirect(editorLocation(job, jobs.root));
       const stage = jobStage(job);
-      const review = job.state === 'awaiting_prompt_review' && job.promptReview ? promptReviewView(job.promptReview.request, job.comic, jobs.root, join(jobs.root, COMIC_SRC_DIR, job.comic), job.promptReview.message, stage === 5 && isPanelJob(job) && job.panel && !isCandidateFlow(job.promptReview.flow) ? { layout: 'docked', image: candidateUrl(job), jobId: job.id, ...(job.generated ? { generated: job.generated } : {}) } : {}) : undefined;
+      let review: string | undefined;
+      if (job.state === 'awaiting_prompt_review' && job.promptReview) {
+        const { request, missing } = panelPrompt(jobs.root, job.promptReview);
+        const docked = stage === 5 && isPanelJob(job) && job.panel && !isCandidateFlow(job.promptReview.flow);
+        review = promptReviewView(job.promptReview.request, job.comic, jobs.root, join(jobs.root, COMIC_SRC_DIR, job.comic), job.promptReview.message, {
+          effectiveRequest: request,
+          warning: job.warning ?? missingReferenceWarning(missing),
+          ...(docked ? { layout: 'docked', image: candidateUrl(job), jobId: job.id, generated: job.generated } : {}),
+        });
+      }
       const recovery = jobs.saveRecovery(job);
       const override = job.kind === 'full-background' ? { panel: 0, stage: 7, html: jobPanelSection(job) }
         : isPanelJob(job) && job.panel ? { panel: job.panel, stage, html: review ?? jobPanelSection(job, recovery), image: candidateUrl(job) } : undefined;

@@ -8,8 +8,8 @@ import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type 
 import { validScene } from '../uiCharacter';
 import type { Codex, CodexResult, RunHooks } from '../codex';
 import { resolveOnepassMismatch, SizeMismatchError } from './characterOnepass';
-import { assertPromptCurrent, reviewContents } from './promptReview';
-import { assertReviewContext, cleanPromptReview, editCharacterPrompt, generateCharacterPrompt, prepareBasicCharacterPrompt, prepareCharacterPrompt, type CharacterPromptReview } from './characterPromptReview';
+import { assertPromptCurrent } from './promptReview';
+import { assertReviewContext, cleanPromptReview, editCharacterPrompt, generateCharacterPrompt, panelPrompt, panelReviewContents, prepareBasicCharacterPrompt, prepareCharacterPrompt, type CharacterPromptReview } from './characterPromptReview';
 import { resolveTweakMismatch } from './characterTweak';
 import { dropGenerated, publishGeneratedFullComic, publishGeneratedScene, type GeneratedImage } from './characterGenerated';
 import { clearPreviewTemp, generateSketch } from './sketchReview';
@@ -288,10 +288,10 @@ export class EditorJobs {
     const job = this.promptReviewJob(id, revision);
     if (form?.has('prompt')) {
       const edited = editCharacterPrompt(this.root, job, form);
-      if (reviewContents(edited.request) !== reviewContents(job.promptReview!.request)) return this.savePromptReview(id, form);
+      if (panelReviewContents(this.root, edited) !== panelReviewContents(this.root, job.promptReview!)) return this.savePromptReview(id, form);
     }
     assertReviewContext(this.root, job, job.promptReview!.plan);
-    assertPromptCurrent(this.root, join(this.root, COMIC_SRC_DIR, job.comic), job.promptReview!.request);
+    assertPromptCurrent(this.root, join(this.root, COMIC_SRC_DIR, job.comic), panelPrompt(this.root, job.promptReview!).request);
     return this.startReviewedSave(job, revision, false);
   }
   recoverPromptSave(id: string, revision: string): Job {
@@ -300,7 +300,7 @@ export class EditorJobs {
     if (job.state === 'running' || (job.state !== 'failed' && !this.saveRecovery(job))) return { ...job };
     if (!this.saveRecovery(job)?.available || !job.promptReview) throw new PanelError('The retained image is no longer accessible.', 409);
     assertReviewContext(this.root, job, job.promptReview.plan);
-    assertPromptCurrent(this.root, join(this.root, COMIC_SRC_DIR, job.comic), job.promptReview.request);
+    assertPromptCurrent(this.root, join(this.root, COMIC_SRC_DIR, job.comic), panelPrompt(this.root, job.promptReview).request);
     return this.startReviewedSave(job, revision, true);
   }
   private startReviewedSave(job: Job, revision: string, recovery: boolean): Job {

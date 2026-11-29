@@ -48,12 +48,13 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   const sidebar = `<aside class="panels" aria-label="Panels">${panels.panels.map((_, i) => `<a href="${url(i + 1, panelStage)}"${highlightPanel && selected.panel === i + 1 ? ' aria-current="page"' : ''}>Panel ${i + 1}${comic.panelImages[i] ? `<img src="${escape(comic.panelImages[i]!)}" alt="Panel ${i + 1} preview">` : ''}${status.accepted?.['3']?.includes(i) ? '<small> Review accepted</small>' : ''}</a>`).join('')}<a href="${url(0, 7)}"${!highlightPanel ? ' aria-current="page"' : ''}>Full Comic</a></aside>`;
   const navButton = (to: string | number, label: string, disabled = false, title = label) =>
     `<form method="post" action="${base}/navigate" class="stage-nav">${hidden('to', to)}${hidden('panel', selected.panel || panelNumber)}<button title="${title}"${disabled ? ' disabled' : ''}>${label}</button></form>`;
+  const advance = comicDir && navStage < NAV_STAGES.length ? canAdvance(comicDir) : undefined;
   const progress = comicDir ? `<nav class="comic-stages" aria-label="Comic stages"><ol role="list">${NAV_STAGES.map((label, i) => {
     const stage = i + 1;
     const state = stage < navStage ? 'completed' : stage === navStage ? 'active' : 'upcoming';
     const name = `${stage}. ${label}`;
     return `<li data-state="${state}"${state === 'active' ? ' aria-current="step"' : ''}>${state === 'completed' ? navButton(stage, name, false, `Return to ${label}`) : name}</li>`;
-  }).join('')}</ol>${navStage < NAV_STAGES.length ? navButton('next', `Next: ${NAV_STAGES[navStage]}`, !canAdvance(comicDir).ok) : ''}</nav>` : '';
+  }).join('')}</ol>${advance ? navButton('next', `Next: ${NAV_STAGES[navStage]}`, !advance.ok) : ''}${navStage === 2 && advance?.reason ? `<p role="status">${escape(advance.reason)}</p>` : ''}</nav>` : '';
   let content: string;
   if (selected.stage === 7) {
     const ready = panels.panels.every((_, i) => status.accepted?.['6']?.includes(i));

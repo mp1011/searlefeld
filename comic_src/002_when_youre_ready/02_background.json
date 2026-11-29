@@ -8,6 +8,8 @@
   },
   "blur": {
     "_base": 0,
+    "far-background": 0,
+    "couch": 0,
     "table": 0
   }
 }

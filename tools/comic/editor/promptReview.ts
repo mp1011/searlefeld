@@ -17,6 +17,8 @@ export interface PreparedPrompt {
   options: Record<string, string | number | boolean>;
   destination: string;
   unresolved: string[];
+  /** Missing references identified by panel prompt preparation. */
+  missingReferences?: string[];
 }
 
 const types: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -144,16 +146,18 @@ export const PROMPT_REVIEW_SCRIPT = `(function () {
 
 const DOCK_CSS = '<style>.prompt-review-dock .tabpanel{flex:1;min-height:0;overflow:auto}.prompt-review-dock .tabpanel textarea[name=prompt]{width:100%;min-height:12rem;box-sizing:border-box}.prompt-review-dock [role=tab][aria-selected=true]{font-weight:bold;border-bottom:2px solid #333}.prompt-review-dock .dockbar{display:flex;gap:8px;flex-wrap:wrap}</style>';
 
-export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string } = {}): string {
+export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string } = {}): string {
   const action = opts.action ?? `/jobs/${encodeURIComponent(comic)}/prompt`;
   const input = (i: number, path = '', role = '') => `<fieldset><legend>${request.available ? 'Attached image' : 'Input'} ${i + 1}</legend><label>Absolute image path <input name="path" value="${escape(path)}" size="90"></label><label>Role <input name="role" value="${escape(role)}" size="50"></label></fieldset>`;
-  const inputItems = request.inputs.map((item, i) => `${input(i, item.path, item.role)}${item.error ? `<p role="alert">${escape(item.error)}</p>` : `<img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:100%;max-height:22rem"><small>${escape(pngDimensions(item.path))}</small>`}`)
+  const inputItems = request.inputs.map((item, i) => `${input(i, item.path, item.role)}${opts.effectiveRequest && !opts.effectiveRequest.inputs.includes(item) ? '<p>Image is missing and will be skipped.</p>' : item.error ? `<p role="alert">${escape(item.error)}</p>` : `<img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:100%;max-height:22rem"><small>${escape(pngDimensions(item.path))}</small>`}`)
     .concat(input(request.inputs.length), input(request.inputs.length + 1));
   const inputRows = inputItems.join('');
-  const available = request.available ? `<h3>Available panel images (not attached; the run opens one only if it needs it)</h3>${request.available.map(item => `<figure><img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:12rem;max-height:10rem"><figcaption>${escape(item.role)}</figcaption></figure>`).join('')}` : '';
+  const availableImages = (opts.effectiveRequest ?? request).available;
+  const available = availableImages ? `<h3>Available panel images (not attached; the run opens one only if it needs it)</h3>${availableImages.map(item => `<figure><img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:12rem;max-height:10rem"><figcaption>${escape(item.role)}</figcaption></figure>`).join('')}` : '';
   const options = `<label>Generation options (JSON)<textarea name="options" rows="4">${escape(JSON.stringify(request.options, null, 2))}</textarea></label><p>Output: ${escape(request.destination)}</p><label>Unresolved references (one per line; resolve each question using the prompt and input fields, then clear it)<textarea name="unresolved" rows="4">${escape(request.unresolved.join('\n'))}</textarea></label>`;
-  const blocked = request.unresolved.length || request.inputs.some(i => i.error);
-  const status = message ? `<p role="status">${escape(message)}</p>` : '';
+  const blocked = request.unresolved.length || (opts.effectiveRequest ?? request).inputs.some(i => i.error);
+  const status = (message ? `<p role="status">${escape(message)}</p>` : '')
+    + (opts.warning ? `<p role="alert">${escape(opts.warning)}</p>` : '');
   const revision = `<input type="hidden" name="revision" value="${escape(request.revision)}">`;
   if (opts.layout === 'docked') {
     const references = `<label>Reference image <select data-reference-picker aria-label="Reference image">${inputItems.map((_, i) => `<option value="${i}">${escape(i < request.inputs.length ? `${i + 1}. ${request.inputs[i].role}` : `Add reference image ${i - request.inputs.length + 1}`)}</option>`).join('')}</select></label>`

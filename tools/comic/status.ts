@@ -23,7 +23,7 @@ export interface Status {
   accepted?: Record<string, number[]>;
   /** Browser resume position, independent of approvals retained during a revisit. */
   editorSelection?: { stage: number; panel: number };
-  /** Comic-wide stage (1-6, see navigation.ts) and the rollback counter that invalidates in-flight jobs. */
+  /** Comic-wide stage (1-6, see navigation.ts) and the counter that invalidates in-flight jobs on a return. */
   navigation?: { stage: number; epoch: number };
 }
 

@@ -137,6 +137,36 @@ it('missing and ambiguous cross-panel references remain editable and block submi
   expect(f.calls).toHaveLength(2);
 });
 
+it('warns about a missing panel render reference and generates with the remaining attachments', async () => {
+  const f = await fixture(request => ({ ...request, missingReferences: ['the Panel 3 layout image'] }));
+  const r = await start(f);
+  const missing = join(f.root, 'agent_docs/comic_notes/reference_images/handheld-reference.png');
+  mkdirSync(dirname(missing), { recursive: true });
+  writeFileSync(missing, f.png);
+  expect(save(f, r, r.prompt, [...r.inputs.map(i => i.path), missing], [...r.inputs.map(i => i.role), 'handheld reference']).status).toBe(303);
+  const review = f.jobs.get(f.comic).promptReview!.request;
+  rmSync(missing);
+  const reviewPage = String(routeActions(f.jobs, 'GET', `/jobs/${f.comic}`).body);
+  expect(reviewPage).toContain('Missing reference images');
+  expect(reviewPage).toContain('handheld-reference.png');
+  expect(reviewPage).toContain('the Panel 3 layout image');
+  expect(reviewPage).toContain('/prompt/submit">Generate Image');
+  const form = new URLSearchParams({ revision: review.revision, prompt: review.prompt, options: JSON.stringify(review.options), unresolved: '' });
+  for (const { path, role } of review.inputs) {
+    form.append('path', path);
+    form.append('role', role);
+  }
+  expect(routeActions(f.jobs, 'POST', `/jobs/${f.comic}/prompt/submit`, form.toString()).status).toBe(303);
+  await expect.poll(() => f.jobs.get(f.comic).generated).toBeDefined();
+  expect(f.calls).toHaveLength(2);
+  const execution = JSON.parse(f.calls[1].prompt.slice(f.calls[1].prompt.indexOf('{\n')));
+  expect(execution.attach).toEqual(r.inputs.map(({ path, role }) => ({ path, role })));
+  const page = String(routeActions(f.jobs, 'GET', `/jobs/${f.comic}`).body);
+  expect(page).toContain('Missing reference images');
+  expect(page).toContain('handheld-reference.png');
+  expect(page).toContain('Accept image');
+});
+
 it('malformed preparation fails without generating or publishing artwork', async () => {
   // Rewriting a code-filled section (the whole prompt) is rejected, not silently accepted.
   const f = await fixture(() => ({ prompt: 'incomplete' }));
@@ -373,14 +403,19 @@ it('previews every prepared input and preserves their order and roles at submiss
   expect(post(f, 'submit', r.revision).status).toBe(303); expect(f.calls).toHaveLength(2);
 });
 
-it('a missing canonical character reference is shown for replacement instead of blocking access to review', async () => {
+it('a missing canonical character reference is shown as a warning and left out of generation', async () => {
   const f = await fixture();
   const panels = JSON.parse(readFileSync(join(f.dir, 'panels.json'), 'utf8')); panels.panels[0].characters[0].character = 'Ailan';
   writeFileSync(join(f.dir, 'panels.json'), JSON.stringify(panels));
   const r = await start(f);
-  expect(r.inputs.some(i => i.error && i.role === 'identity reference: Ailan')).toBe(true);
-  expect(post(f, 'submit', r.revision).status).toBe(409); expect(f.calls).toHaveLength(1);
-  expect(String(routeActions(f.jobs, 'GET', `/jobs/${f.comic}`).body)).toContain('Choose a replacement.');
+  const identity = r.inputs.find(i => i.role === 'identity reference: Ailan')!;
+  expect(identity.error).toBeDefined();
+  const page = String(routeActions(f.jobs, 'GET', `/jobs/${f.comic}`).body);
+  expect(page).toContain('Image is missing and will be skipped.');
+  expect(post(f, 'submit', r.revision).status).toBe(303);
+  await finishReview(f.jobs, f.comic);
+  const executed = JSON.parse(f.calls[1].prompt.slice(f.calls[1].prompt.indexOf('{\n')));
+  expect(executed.attach).not.toContainEqual({ path: identity.path, role: identity.role });
 });
 
 it('execution boundary: the editor generation route launches only with the submitted revision; unsubmitted and legacy image calls launch nothing', async () => {
