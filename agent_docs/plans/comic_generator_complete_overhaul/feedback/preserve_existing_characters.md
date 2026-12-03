@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/comic_generator_complete_overhaul/feedback/plan.md
 ---
 

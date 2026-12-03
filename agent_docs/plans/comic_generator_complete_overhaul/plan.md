@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/comic_generator_complete_overhaul/01_navigation.md
   - plans/comic_generator_complete_overhaul/02_background_layout.md

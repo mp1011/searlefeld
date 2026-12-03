@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/comic_generator_complete_overhaul/feedback/prompt_review.md
   - plans/comic_generator_complete_overhaul/feedback/preview_sketch.md

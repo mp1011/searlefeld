@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/december_2026/full_comic_detail_gen/01_shared_detail_strip.md
   - plans/december_2026/full_comic_detail_gen/02_panel_selection.md
