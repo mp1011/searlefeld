@@ -492,13 +492,41 @@ Reference characters on the page can be resized with the yellow top-right grip (
 
 ## Prompt review for scene requests
 
-The docked character Prompt Review has three tabs: **Full Prompt**, **Reference Images**, and
-**Available Panel Images**. Reference Images uses a picker for one attached image (or an empty
-add-reference row) at a time, with its path, role, dimensions and zoomable preview. Hidden rows
-stay in the same form, preserving unsaved edits and submission order when switching references
-or tabs. Available Panel Images shows all optional panel previews together; those images remain
-separate from the attached inputs. The non-docked review keeps its list layout. Regression:
-`tools/comic/tests/promptReview.test.ts`.
+Comic-wide generation rules can name an image or a folder under
+`agent_docs/comic_notes/reference_images/`. The editor attaches the named image
+or the image files directly inside the folder to character requests and sketch
+generation. Backticks or quotes support paths containing spaces. The full-comic
+preview identifies these images by attachment number alongside the cast
+references. Character request instructions can also name library images or
+folders for that request.
+
+The docked character Prompt Review has **Full Prompt**, **Reference Images**, and
+**Available Panel Images** tabs. The **Basis**, **Measurement**, **Character**, and **Object**
+buttons show the corresponding attachment previews and fields. Hidden fields stay in the form
+and keep their edits when switching slots or tabs. Available Panel Images lists optional images
+the preparation step can attach.
+
+For Panel Detail, **Panel Basis Image** is a crop from the **Full Comic** snapshot
+of the latest shared artwork. The first edit uses the clean full background.
+For a measured character, **Character Measurement** shows that panel's placement
+guide at the Panel Basis Image dimensions. It shows the selected character as a
+filled silhouette and other measured characters as outlined boxes.
+**Character Reference** and **Object Reference** each combine
+multiple sources into one tiled PNG.
+The prompt names the source for each tile in reading order. Preview sketches use the same
+sheets and identify the tile for each character, expression, or object. The shared generation
+launcher rejects requests with more than five listed attachments before launching Codex.
+The editor lifecycle owns the temporary sheets. The regression tests are in
+`tools/comic/tests/promptReview.test.ts` and `tools/comic/tests/editorFullSketch.test.ts`.
+
+Single-character renders and tweaks return the complete edited panel. Scope
+limits the edit to adding or revising the selected character. The Panel Basis
+Image determines which other characters to retain, including their appearance,
+pose, position and props. For a one-pass request without panel bounds, the
+attached scene supplies the cast and a previous image can supply the selected
+character's starting appearance. Measurement guides supply placement and scale,
+and other panel images supply continuity. Characters absent from the basis stay
+out of the request. Prompt review shows these instructions before generation.
 
 Cast-bearing `/character` scene renders first show the **Review image prompt** page.
 Generation begins with
@@ -571,8 +599,78 @@ Coverage: `tools/comic/tests/characterMeasurements.test.ts`.
 
 ## Panel Detail on the shared strip
 
-A full-comic character render now edits `all_characters.png` (or the clean `full_background.png` before the first accepted edit; `sharedArtworkPath` in `editor/fullComicCharacter.ts`). The request also attaches `character_measurements.png` and `full_background.png`. Per-panel overlays are no longer rebuilt into the canvas. On **Accept image**, `prepareSharedArtwork` takes only the selected panel rectangle from the held result and lays it over the *current* strip, so gutters and other panels stay as they are. If that rectangle changed since the request snapshot, accept fails with 409 and the strip is untouched; failed or discarded generations never write. The strip is written last, after the existing review-context check. Test: `characterOnepass.test.ts` (sequential edits of two panels, retry, discard, stale result).
+A Panel Detail render asks for the selected panel in isolation. The editor
+pastes the generated panel into a strip preview. If its dimensions differ
+from the panel rectangle, the editor fits the image to that rectangle and
+reports the generated and fitted sizes in the review. Fitting can change the
+aspect ratio. **Accept image** saves the selected rectangle in
+`full_detail.png`. The editor reads `all_characters.png` in legacy
+workspaces and starts from `full_background.png` when there is no shared
+detail. It uses `full_background.json` for placement and checks for stale
+artwork before publishing. Saving an individual panel scene from the editor
+or CLI also updates the strip. The Full Comic page displays the latest saved
+detail by default.
+
+Regenerating the full background moves saved detail to the new rectangles
+and uses the new background for gutters and panels with no detail. A
+background-only workspace still waits for Panel Detail before unlocking
+Speech. Legacy conversion keeps the finished lettered strip and builds the
+speech-free strip from unlettered artwork or a saved legacy detail strip.
+Rerunning conversion preserves later edits to `full_detail.png`.
+
+## Full-comic detail panel selection
+
+**Generate Character Detail** on the Full Comic page becomes available once
+the full background and character measurement images exist. The selection
+screen shows saved panel artwork, including detail stored only in the shared
+strip. Character Detail approvals default to **Keep**. Other saved artwork
+defaults to **Regenerate**. A panel with rendered lettering is fixed to
+**Keep**, and a panel awaiting artwork is included for generation. A scripted
+line or a transparent speech layer leaves a saved panel editable.
+
+**Continue** submits the choices to `/full-detail/prepare`, which checks the
+saved artwork, approvals and other comic inputs against the revision shown
+on the selection screen. An all-Keep selection is valid. Opening the selection
+screen reads the saved inputs and thumbnails without starting a generation job.
+
+## Full-comic prompt review
+
+`editor/fullDetailRequest.ts` builds the prompt from visual fields in
+`panels.json` in row and column order. Kept panels get a continuity
+instruction. The first reference places their speech-free artwork over the
+background at the saved rectangles. The second is the comic's character
+measurement image, which guides position and scale. The optional cast and
+scenery/object sheets deduplicate their references and arrange them in two
+columns each. The prompt requests a complete speech-free page with characters
+drawn into the reviewed background. It asks the model to match the original
+framing and preserve scenery outside local interactions such as a contact
+shadow or a compressed cushion.
+
+The persisted review displays the ordered attachments and accepts edits to
+the prompt. Submitting a changed prompt first saves a new review revision.
+The job checks the workspace and image digests before forwarding the reviewed
+text and images. It supplies no supplemental panel catalog.
+
+On success, Full Comic shows the saved `full_detail.png`. The sidebar links
+to the individual Character Generation views. The save fits the model output
+to the fixed canvas and copies generated panel rectangles into the reviewed
+page. Kept artwork, borders, and gutters retain the reviewed pixels. It saves
+individual panel crops and marks the generated and regenerated panels
+unapproved. Kept panels retain their approvals and lettered images.
+A regenerated panel's old silent speech
+composite is removed so it cannot mask the new scene.
+
+`editor/fullDetailPublish.ts` stages the strip, panel files and status with
+backups, then checks the review inputs again before replacing any saved files.
+The editor rolls back a failed replacement and recovers interrupted saves on
+startup. Choose panels again after a publication failure to submit a fresh
+review against the current workspace.
 
 ## Lettered strip (`full_comic.png`)
 
-`renderFullComic` (`stages/fullComic.ts`) draws every panel's balloons (panel pixels from `panels.json`; default placement in memory for never-lettered panels) over `all_characters.png`, scaled to each `layoutPanels` rectangle, and returns a strip-sized PNG. `all_characters.png` is only read. `stagePanelSpeech` stages it as `full_comic.png` beside the panel's speech files whenever the shared artwork exists, so Accept publishes it (digest-checked against `all_characters.png`) and a moved or removed balloon is re-lettered from saved data: other panels stay pixel-identical and a removed balloon shows the artwork. Test: `tools/comic/tests/fullComic.test.ts`.
+`renderFullComic` (`stages/fullComic.ts`) draws balloons over the shared
+speech-free strip, scaled from panel pixels to the rectangles in
+`full_background.json`. Panels without saved balloons use default placement
+in memory. `stagePanelSpeech` stages the result as `full_comic.png` beside
+the panel's speech files when shared detail exists. Accept checks that the
+artwork and layout still match the inputs used to render the strip.

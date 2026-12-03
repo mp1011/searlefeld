@@ -60,6 +60,8 @@ it('onepass tweak passes the source and a previous copy plus the tweak text, the
   await settle(f.jobs, '000_test');
   expect(f.jobs.get('000_test').error ?? '').toBe('');
   expect(seen).toContain('# Revision');
+  expect(seen).toContain('Start with Ailan as shown in the previous image.');
+  expect(seen).toContain('Keep every other character visible in the Scene image in the complete output scene');
   expect(seen).toContain('# User Instruction\nmake the hair red');
   expect(seen).not.toContain(JSON.stringify('make the hair red'));
   expect(previousValue).toBe(200);

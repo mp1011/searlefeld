@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { panelsTemplate } from '../panels';
 import { convertWorkspace, CONVERSION_MANIFEST } from '../convertWorkspace';
 import { readStatus } from '../status';
+import { canAdvance } from '../navigation';
 import { stitchComic } from '../stages/stitch';
 import { speechFileName } from '../stages/speech';
 
@@ -43,15 +44,15 @@ it('preserves a finished strip pixel for pixel, including final touches, and ope
   const { root, dir } = await fixture(); await withFinalTouch(dir);
   const before = await pixels(join(dir, 'comic_full.png'));
   const report = await convertWorkspace(root, dir);
-  expect(report.published).toEqual(expect.arrayContaining(['full_background.png', 'full_background.json', 'character_measurements.png', 'all_characters.png', 'full_comic.png']));
+  expect(report.published).toEqual(expect.arrayContaining(['full_background.png', 'full_background.json', 'character_measurements.png', 'full_detail.png', 'full_comic.png']));
   expect((await pixels(join(dir, 'full_comic.png'))).data.equals(before.data)).toBe(true);
   expect((await pixels(join(dir, 'comic_full.png'))).data.equals(before.data)).toBe(true);
-  const art = await pixels(join(dir, 'all_characters.png'));
+  const art = await pixels(join(dir, 'full_detail.png'));
   const at = (x: number, y: number) => [...art.data.subarray((y * art.info.width + x) * 4, (y * art.info.width + x) * 4 + 3)];
-  expect(at(110, 110)).toEqual([255, 255, 0]);
+  expect(at(110, 110)).toEqual([0xaa, 0x22, 0x22]);
   expect(at(600, 1000)).toEqual([0xaa, 0x22, 0x22]);
   expect(readStatus(dir).navigation?.stage).toBe(6);
-  expect(report.gaps.join('\n')).toContain('Final touches');
+
 });
 
 it('recovers a partly drawn strip: panels without artwork show the background and gaps are reported', async () => {
@@ -59,11 +60,20 @@ it('recovers a partly drawn strip: panels without artwork show the background an
   const report = await convertWorkspace(root, dir);
   expect(existsSync(join(dir, 'full_comic.png'))).toBe(false);
   expect(report.gaps.join('\n')).toContain('No finished character artwork for panel(s) 2');
-  const art = await pixels(join(dir, 'all_characters.png'));
+  const art = await pixels(join(dir, 'full_detail.png'));
   const at = (x: number) => [...art.data.subarray((1000 * art.info.width + x) * 4, (1000 * art.info.width + x) * 4 + 3)];
   expect(at(600)).toEqual([0xaa, 0x22, 0x22]);
   expect(at(1800)).toEqual([0x99, 0x33, 0x66]);
   expect(readStatus(dir).navigation?.stage).toBe(5);
+});
+
+it('keeps a background-only conversion at Panel Detail', async () => {
+  const { root, dir } = await fixture({ artwork: [false, false] });
+  const report = await convertWorkspace(root, dir);
+  expect(report.navigationStage).toBe(5);
+  expect(existsSync(join(dir, 'full_background.png'))).toBe(true);
+  expect(existsSync(join(dir, 'full_detail.png'))).toBe(false);
+  expect(canAdvance(dir).ok).toBe(false);
 });
 
 it('publishes nothing when the inputs cannot be converted, and leaves no staging behind', async () => {
@@ -71,23 +81,23 @@ it('publishes nothing when the inputs cannot be converted, and leaves no staging
   const report = await convertWorkspace(root, dir);
   expect(report.published).toEqual([]);
   expect(existsSync(join(dir, '.convert-staging'))).toBe(false);
-  expect(existsSync(join(dir, 'all_characters.png'))).toBe(false);
+  expect(existsSync(join(dir, 'full_detail.png'))).toBe(false);
 });
 
 it('is safe to rerun after interruption and never overwrites an edited conversion', async () => {
   const { root, dir } = await fixture();
-  mkdirSync(join(dir, '.convert-staging')); writeFileSync(join(dir, '.convert-staging/half.png'), 'x'); writeFileSync(join(dir, 'all_characters.png.tmp'), 'x');
+  mkdirSync(join(dir, '.convert-staging')); writeFileSync(join(dir, '.convert-staging/half.png'), 'x'); writeFileSync(join(dir, 'full_detail.png.tmp'), 'x');
   await convertWorkspace(root, dir);
-  expect(existsSync(join(dir, 'all_characters.png.tmp'))).toBe(false);
+  expect(existsSync(join(dir, 'full_detail.png.tmp'))).toBe(false);
   const again = await convertWorkspace(root, dir);
   expect(again.published).toEqual([]);
-  expect(again.unchanged).toContain('all_characters.png');
+  expect(again.unchanged).toContain('full_detail.png');
   // The user paints on the converted artwork; a rerun keeps it.
   const edited = await solid('#00ffff', 2400, 2400);
-  writeFileSync(join(dir, 'all_characters.png'), edited);
+  writeFileSync(join(dir, 'full_detail.png'), edited);
   const third = await convertWorkspace(root, dir);
-  expect(third.kept).toEqual(['all_characters.png']);
-  expect(readFileSync(join(dir, 'all_characters.png')).equals(edited)).toBe(true);
+  expect(third.kept).toEqual(['full_detail.png']);
+  expect(readFileSync(join(dir, 'full_detail.png')).equals(edited)).toBe(true);
   // A crash after recording intent but before publishing leaves a file the manifest still recognises.
   rmSync(join(dir, 'character_measurements.png'));
   expect((await convertWorkspace(root, dir)).published).toEqual(['character_measurements.png']);
@@ -100,4 +110,17 @@ it('keeps a pre-existing artifact it did not write', async () => {
   const report = await convertWorkspace(root, dir);
   expect(report.kept).toContain('full_background.png');
   expect(readFileSync(join(dir, 'full_background.png')).equals(mine)).toBe(true);
+});
+
+it('migrates an edited legacy strip and preserves the newer canonical edit on rerun', async () => {
+  const { root, dir } = await fixture();
+  const legacy = await solid('#123456', 2400, 2400);
+  writeFileSync(join(dir, 'all_characters.png'), legacy);
+  expect((await convertWorkspace(root, dir)).published).toContain('full_detail.png');
+  expect(readFileSync(join(dir, 'full_detail.png'))).toEqual(legacy);
+  const newer = await solid('#abcdef', 2400, 2400);
+  writeFileSync(join(dir, 'full_detail.png'), newer);
+  expect((await convertWorkspace(root, dir)).kept).toContain('full_detail.png');
+  expect(readFileSync(join(dir, 'full_detail.png'))).toEqual(newer);
+  expect(readFileSync(join(dir, 'all_characters.png'))).toEqual(legacy);
 });

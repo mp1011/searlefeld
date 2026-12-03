@@ -1,10 +1,11 @@
 import { requireMeasured } from './characterGuide';
 import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
-import { stitchComic, COMIC_FILE, FULL_BACKGROUND_FILE, FULL_BACKGROUND_LAYOUT_FILE } from '../stages/stitch';
+import { stitchComic, COMIC_FILE, readComicLayout } from '../stages/stitch';
+import { preparePanelDetail, stitchFullBackground } from '../detailStrip';
 import { validateCharacterPrerequisites } from '../characterValidity';
 import { stageCharacterScene, writeCharacterRecord } from './characterScene';
-import { candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type StagedTemp } from '../staged';
+import { assertInputsUnchanged, candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type StagedTemp } from '../staged';
 import { validScene } from '../uiCharacter';
 import type { Codex, CodexResult, RunHooks } from '../codex';
 import { resolveOnepassMismatch, SizeMismatchError } from './characterOnepass';
@@ -16,7 +17,10 @@ import { clearPreviewTemp, generateSketch } from './sketchReview';
 import { isCandidateFlow, type CandidateFlow } from './candidateReview';
 import { withGenerationRules } from '../generationRules';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
-import { loadPanels } from '../panels';
+import { loadPanels, type Panels } from '../panels';
+import { prepareFullDetailRequest } from './fullDetailRequest';
+import { recoverFullDetailPublish } from './fullDetailPublish';
+import type { FullDetailSelection } from './fullDetailSelection';
 import { confined } from './app';
 import { PanelError, assertValidLayout, commitPanels } from './panelEditor';
 import { parseSuggestions, suggestPositionsPrompt } from '../stages/suggestBubbles';
@@ -48,7 +52,7 @@ const normalize = (path: string) => path.replaceAll('\\', '/');
 
 export interface Job {
   id: string;
-  kind: 'panels' | 'background' | 'character' | 'speech' | 'stitch' | 'sketch' | 'full-background';
+  kind: 'panels' | 'background' | 'character' | 'speech' | 'stitch' | 'sketch' | 'full-background' | 'full-detail';
   /** Preview sketch jobs: the stage (4-6) it was started from and how much of the panel it covers. */
   stage?: number;
   scope?: 'stage' | 'all';
@@ -57,6 +61,7 @@ export interface Job {
   source: string;
   state: 'running' | 'failed' | 'succeeded' | 'awaiting_review' | 'awaiting_prompt_review';
   promptReview?: CharacterPromptReview;
+  fullDetailSelection?: FullDetailSelection[];
   /** Revision already submitted; retained to make repeated POSTs idempotent. */
   submittedPrompt?: string;
   /** How a reviewed candidate was settled. */
@@ -131,11 +136,12 @@ export class EditorJobs {
     this.estimates = new FloorEstimateJobs(root, codex);
     for (const comic of this.comics()) {
       const dir = join(root, COMIC_SRC_DIR, comic);
+      recoverFullDetailPublish(dir);
       const path = join(dir, 'editor-job.json');
       const fullBackgroundPath = join(dir, FULL_BACKGROUND_JOB_FILE);
       if (existsSync(path)) {
         const job = JSON.parse(readFileSync(path, 'utf8')) as Job;
-        if (job.id !== comic || job.comic !== comic || !['panels', 'background', 'character', 'speech', 'stitch', 'sketch', 'full-background'].includes(job.kind)) throw new Error(`Invalid job in ${comic}`);
+        if (job.id !== comic || job.comic !== comic || !['panels', 'background', 'character', 'speech', 'stitch', 'sketch', 'full-background', 'full-detail'].includes(job.kind)) throw new Error(`Invalid job in ${comic}`);
         if (job.kind !== 'full-background') this.restore(job);
         else if (!existsSync(fullBackgroundPath)) this.restore({ ...job, id: fullBackgroundJobId(comic) });
       }
@@ -270,6 +276,22 @@ export class EditorJobs {
       ...(character === undefined ? { instructions: tweak } : { onepass: { character, tweak } }) };
     this.jobs.set(comic, job); this.launch(job); return { ...job };
   }
+  async reviewFullDetail(comic: string, dir: string, data: Panels, selection: FullDetailSelection[], context: Record<string, string | null>): Promise<Job> {
+    if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
+    const job: Job = { id: comic, comic, kind: 'full-detail', source: data.source, state: 'awaiting_prompt_review', mode: 'agent', fullDetailSelection: selection };
+    this.busy = true;
+    try {
+      job.promptReview = await prepareFullDetailRequest(this.root, dir, data.panels, selection, context);
+      assertReviewContext(this.root, job, job.promptReview.plan);
+      this.save(job);
+      this.jobs.set(comic, job);
+      return { ...job };
+    } catch (error) {
+      this.busy = false;
+      if (job.promptReview) cleanPromptReview(job.promptReview.plan);
+      throw error;
+    }
+  }
   private promptReviewJob(id: string, revision: string): Job {
     const job = this.jobs.get(id);
     if (job?.state !== 'awaiting_prompt_review' || !job.promptReview || job.promptReview.request.revision !== revision) throw new PanelError('This review is stale. Reopen the current prompt review.', 409);
@@ -315,11 +337,11 @@ export class EditorJobs {
     const run = recovery ? undefined : (prompt: string, label: string, hooks?: Pick<RunHooks, 'generates' | 'reviewed'>) => this.reviewRun(job, prompt, label, hooks);
     void generateCharacterPrompt(this.root, job, run, () => {
       if (session.terminated) throw new Error('Session terminated by user.');
-    }).then(staged => {
+    }).then(async staged => {
       delete job.error;
       if (job.generated) { job.state = job.basic ? 'awaiting_review' : 'awaiting_prompt_review'; }
-      else if (isCandidateFlow(flow)) { job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak; job.tweaking = false; job.state = 'awaiting_review'; if (this.autoAccepts(job)) this.accept(job.id); }
-      else if (staged) this.hold(job, staged);
+      else if (isCandidateFlow(flow)) { job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak; job.tweaking = false; job.state = 'awaiting_review'; if (this.autoAccepts(job)) await this.accept(job.id); }
+      else if (staged) await this.hold(job, staged);
       else job.state = 'succeeded';
     }).catch(error => {
       job.failureOutput = session.output || (recovery ? priorOutput : undefined);
@@ -510,6 +532,7 @@ The previous image is unchanged.`; return; }
     const job = this.jobs.get(id);
     if (!job) throw new Error('Job not found');
     if (job.state !== 'failed') return { ...job };
+    if (job.kind === 'full-detail') throw new PanelError('Choose panels again to prepare a new full comic request.', 409);
     if (job.kind !== 'full-background' && this.busy) throw new Error('Editor busy: wait for the current generation job.');
     this.launch(job);
     return { ...job };
@@ -569,10 +592,10 @@ The previous image is unchanged.`; return; }
   }
   /** Folder holding the candidate for a reviewable job. */
   candidatePath(job: Pick<Job, 'comic' | 'kind' | 'panel'>): string { return candidateDir(join(this.root, COMIC_SRC_DIR, job.comic), job.kind, job.panel ?? 0); }
-  private hold(job: Job, staged: StagedTemp): void {
+  private async hold(job: Job, staged: StagedTemp): Promise<void> {
     job.candidate = holdStaged(this.candidatePath(job), staged);
     job.state = 'awaiting_review';
-    if (this.autoAccepts(job)) this.accept(job.id);
+    if (this.autoAccepts(job)) await this.accept(job.id);
   }
   /** Stage images are saved as soon as they are generated (the previous one is kept); only region edits are held for review. */
   private autoAccepts(job: Job): boolean { return !job.region; }
@@ -582,13 +605,23 @@ The previous image is unchanged.`; return; }
     return job.state === 'awaiting_review' && job.candidate ? job : undefined;
   }
   /** Publishes the held candidate through the validated path; idempotent once settled. */
-  accept(id: string): Job {
+  async accept(id: string): Promise<Job> {
     const job = this.reviewable(id);
     if (!job) return this.get(id);
     if (job.tweaking) throw new Error('A tweak is running. Wait for it to finish.');
     const dir = join(this.root, COMIC_SRC_DIR, job.comic), held = this.candidatePath(job);
     if (job.kind === 'speech' && !job.referenceCrop && !validScene(dir, job.panel! - 1)) throw new Error('Character scene changed since generation. Reject this image and generate again.');
-    publishHeld(dir, held, job.candidate!);
+    const candidate = job.candidate!;
+    if (job.kind === 'character') {
+      const index = job.panel! - 1;
+      const source = join(held, characterFileName(index));
+      const bytes = readFileSync(source);
+      const publishDetail = await preparePanelDetail(dir, index, bytes);
+      if (this.reviewable(id)?.candidate !== candidate || job.tweaking || !readFileSync(source).equals(bytes)) throw new PanelError('The candidate changed while saving. Retry.', 409);
+      assertInputsUnchanged(dir, candidate.inputs);
+      publishDetail();
+    }
+    publishHeld(dir, held, candidate);
     if (job.kind === 'character') writeCharacterRecord(dir, job.panel! - 1);
     rmSync(held, { recursive: true, force: true });
     delete job.candidate; job.state = 'succeeded'; job.resolution = 'accepted'; this.busy = false;
@@ -726,7 +759,7 @@ The previous image is unchanged.`; job.tweaking = false;
       return;
     }
     if (job.kind === 'full-background') {
-      await stitchComic(dir, { names: backgroundFileName, output: FULL_BACKGROUND_FILE, layoutOutput: FULL_BACKGROUND_LAYOUT_FILE });
+      await stitchFullBackground(dir);
       job.state = 'succeeded';
       return;
     }
@@ -775,7 +808,7 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
         if (!readFileSync(reference).equals(sourceDigest)) throw new Error('Reference changed during crop selection. Retry with the current image.');
         job.mode = 'mechanical'; job.imageSource = job.referenceCrop;
         job.crop = { reference: job.referenceCrop, source, box };
-        this.hold(job, { files, inputs });
+        await this.hold(job, { files, inputs });
       } finally { for (const file of files) rmSync(file.temp, { force: true }); }
       return;
     }
@@ -795,7 +828,7 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       if (!existsSync(join(dir, COMIC_FILE)) && !panels.every((_, i) => status.accepted?.['6']?.includes(i))) throw new Error('Approve Speech for every panel before assembling the comic.');
       if (panels.some(panel => panel.style === 'sketch')) throw new Error('Sketch assembly is unavailable in the browser editor.');
       await validateCharacterPrerequisites(dir, status);
-      await stitchComic(dir);
+      await stitchComic(dir, { layout: readComicLayout(dir, panels) });
       const current = { ...JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')), ...readStatus(dir) };
       writeStatus(dir, { ...current, stage: 8, completed: [...new Set([...current.completed, 7])], editorSelection: { stage: 7, panel: 0 } });
       job.state = 'succeeded'; return;
@@ -809,10 +842,10 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
         const status = readStatus(dir);
         if (status.accepted?.['6']?.includes(job.panel! - 1)) writeStatus(dir, { ...status, ...revisitPanel(status, 6, job.panel! - 1) });
       }
-      this.hold(job, staged); return;
+      await this.hold(job, staged); return;
     }
     if (job.kind === 'character') {
-      this.hold(job, await stageCharacterScene(this.root, dir, job.panel! - 1, ruled)); return;
+      await this.hold(job, await stageCharacterScene(this.root, dir, job.panel! - 1, ruled)); return;
     }
     const path = join(dir, 'panels.json');
     const prompt = panelDescriptionsPrompt({ panelsPath: path, sourcePath: resolve(this.root, job.source), cast: listCast(this.root), references: listReferences(this.root) });

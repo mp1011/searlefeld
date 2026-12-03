@@ -49,7 +49,7 @@ describe('comic-wide navigation', () => {
     for (let i = 0; i < 4; i++) advanceStage(dir);
     expect(currentStage(dir)).toBe(5);
     expect(canAdvance(dir).ok).toBe(false);
-    touch('all_characters.png');
+    touch('full_detail.png');
     expect(advanceStage(dir)).toBe(6);
   });
 

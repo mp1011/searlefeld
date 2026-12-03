@@ -3,6 +3,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { loadPanels, type Panels } from '../panels';
 import { readStatus, type Status } from '../status';
 import { COMIC_SRC_DIR } from '../scaffold';
+import { detailArtworkName } from '../detailStrip';
 import { backgroundFileName } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { speechFileName } from '../stages/speech';
@@ -26,6 +27,7 @@ import { AUTOSUBMIT_SCRIPT } from './characterMain';
 import { PROMPT_REVIEW_SCRIPT } from './promptReview';
 import { stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { comparisonOptions, libraryOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
+import { MEASUREMENTS_ARTIFACT } from '../navigation';
 
 export interface Comic {
   name: string;
@@ -37,7 +39,9 @@ export interface Comic {
   error?: string;
   revision?: string;
   fullImage?: string;
+  allCharactersImage?: string;
   fullBackgroundImage?: string;
+  fullDetailReady?: boolean;
   /** Layout preview stitched from sketches, when generated. */
   previewImage?: string;
   stageImages?: Record<number, (string | undefined)[]>;
@@ -70,7 +74,14 @@ export function confined(root: string, path: string): string | undefined {
   const real = realpathSync(target);
   return inside(realpathSync(root), real) ? real : undefined;
 }
-const assetUrl = (name: string, file: string) => `/assets/comics/${encodeURIComponent(name)}/${encodeURIComponent(file)}`;
+export function confinedFile(root: string, name: string): string | undefined {
+  const path = confined(root, name);
+  return path && statSync(path, { throwIfNoEntry: false })?.isFile() ? path : undefined;
+}
+export function fullDetailReady(dir: string): boolean {
+  return !!(confinedFile(dir, FULL_BACKGROUND_FILE) && confinedFile(dir, MEASUREMENTS_ARTIFACT));
+}
+export const assetUrl = (name: string, file: string) => `/assets/comics/${encodeURIComponent(name)}/${encodeURIComponent(file)}`;
 function readComic(root: string, name: string): Comic {
   const comic: Comic = { name, title: name, panelImages: [] };
   const dir = confined(join(root, COMIC_SRC_DIR), name);
@@ -86,8 +97,14 @@ function readComic(root: string, name: string): Comic {
     comic.status = readStatus(dir);
     const fullPath = confined(dir, COMIC_FILE);
     if (fullPath) comic.fullImage = `${assetUrl(name, COMIC_FILE)}?v=${statSync(fullPath).mtimeMs}`;
+    const detailName = detailArtworkName(dir);
+    const detailPath = detailName && confined(dir, detailName);
+    if (detailName && detailPath && statSync(detailPath).isFile()) {
+      comic.allCharactersImage = `${assetUrl(name, detailName)}?v=${statSync(detailPath).mtimeMs}`;
+    }
     const fullBackgroundPath = confined(dir, FULL_BACKGROUND_FILE);
     if (fullBackgroundPath) comic.fullBackgroundImage = `${assetUrl(name, FULL_BACKGROUND_FILE)}?v=${statSync(fullBackgroundPath).mtimeMs}`;
+    comic.fullDetailReady = fullDetailReady(dir);
     const previewPath = confined(dir, PREVIEW_COMIC_FILE);
     if (previewPath) comic.previewImage = `${assetUrl(name, PREVIEW_COMIC_FILE)}?v=${statSync(previewPath).mtimeMs}`;
     comic.stageImages = Object.fromEntries([4, 5, 6].map(stage => [stage, comic.panels!.panels.map((_, index) => {

@@ -99,7 +99,8 @@ it('updates the stitched background and measurements in separate explicit steps'
   const positions = read('00_measure.json');
   const guide = read('character_measurements.png');
   const background = read('full_background.png');
-  writeFileSync(join(dir, 'all_characters.png'), 'existing Panel Detail');
+  const legacyDetail = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: '#4080c0' } }).png().toBuffer();
+  writeFileSync(join(dir, 'all_characters.png'), legacyDetail);
   expect(navigate('2').status).toBe(303);
   const crop = 'panel=1&source=room.png&x=0&y=0&width=1200&height=1200';
   expect((await routeCropAction(jobs, 'POST', `${comic}/crop`, crop))?.status).toBe(303);
@@ -121,5 +122,6 @@ it('updates the stitched background and measurements in separate explicit steps'
   const updated = await pixels(join(dir, 'character_measurements.png'));
   expect(at(updated, 10, 10)).toEqual([128, 128, 128]);
   expect(read('00_measure.json').equals(positions)).toBe(false);
-  expect(read('all_characters.png').toString()).toBe('existing Panel Detail');
+  expect(read('all_characters.png')).toEqual(legacyDetail);
+  expect(at(await pixels(join(dir, 'full_detail.png')), 10, 10)).toEqual([64, 128, 192]);
 }, 60000);

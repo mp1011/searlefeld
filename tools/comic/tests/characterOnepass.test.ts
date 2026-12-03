@@ -51,17 +51,19 @@ const run = async (f: ReturnType<typeof fixture>, body = 'panel=1&character=0') 
   await settle(f.jobs, '000_test');
 };
 
-it('publishes only the selected panel rectangle into the shared all_characters strip', async () => {
+it('publishes only the selected panel rectangle into the shared detail strip', async () => {
   const sources: Buffer[] = [];
+  const canvases: Buffer[] = [];
   const prompts: string[] = [];
-  const guides: Buffer[] = [];
   let colour = 90;
+  let resultSize = { width: 192, height: 108 };
   const f = fixture('render', async (dest, _size, request) => {
     prompts.push(request);
     sources.push(readFileSync(attachedScene(request)));
     const inputs: { role: string; path: string }[] = JSON.parse(/ATTACH: (.+)/.exec(request)![1]);
-    guides.push(readFileSync(inputs.find(input => input.role.startsWith('character measurements'))!.path));
-    writeFileSync(dest, await fill(2400, 2400, colour)); // recolors the whole canvas
+    const fullComic = inputs.find(input => input.role.startsWith('Full Comic:'));
+    if (fullComic) canvases.push(readFileSync(fullComic.path));
+    writeFileSync(dest, await fill(resultSize.width, resultSize.height, colour));
   }, ['render']);
   const panels = loadPanels(readFileSync(join(f.dir, 'panels.json'), 'utf8'));
   const a = { ...panels.panels[0], width: 40, height: 45, column: 0 };
@@ -74,7 +76,7 @@ it('publishes only the selected panel rectangle into the shared all_characters s
   const clean = readFileSync(background);
   const measurements = await fill(2400, 2400, 33);
   writeFileSync(join(f.dir, 'character_measurements.png'), measurements);
-  const shared = join(f.dir, 'all_characters.png');
+  const shared = join(f.dir, 'full_detail.png');
   const post = (action: string) => routeCropAction(f.jobs, 'POST', `/jobs/000_test/generated/${action}`);
   const render = async (panel: number) => {
     expect(routeActions(f.jobs, 'POST', '/comics/000_test/character-render', `panel=${panel}&character=0`).status).toBe(303);
@@ -94,11 +96,15 @@ it('publishes only the selected panel rectangle into the shared all_characters s
     return true;
   };
 
-  // First edit starts from the clean full background and receives the measurement image.
+  // First edit crops its basis from the clean full background.
   colour = 90; await render(1);
-  expect(sources[0].equals(clean)).toBe(true);
-  expect(prompts[0]).toContain('character_measurements.png');
-  expect(guides[0].equals(measurements)).toBe(true);
+  const crop = (image: Buffer, i: number) => sharp(image).extract(rects[i]).png().toBuffer();
+  expect((await raw(sources[0])).equals(await raw(await crop(clean, 0)))).toBe(true);
+  expect(canvases[0].equals(clean)).toBe(true);
+  expect(prompts[0]).toContain('Return only the edited panel');
+  expect(prompts[0]).not.toContain('Character Measurement:');
+  const review = String(routeActions(f.jobs, 'GET', '/jobs/000_test').body);
+  expect(review).toContain(`Generated at 192×108 px and resized to ${rects[0].width}×${rects[0].height} px`);
   expect(existsSync(shared)).toBe(false);
   expect((await post('discard'))?.status).toBe(303);
   expect(existsSync(shared)).toBe(false);
@@ -109,8 +115,9 @@ it('publishes only the selected panel rectangle into the shared all_characters s
   expect(await outsideEqual(afterFirst, clean, rects[0])).toBe(true);
 
   // Second edit (another panel) starts from the shared strip and leaves panel 1 and gutters alone.
-  colour = 150; await render(2);
-  expect(sources[2].equals(afterFirst)).toBe(true);
+  colour = 150; resultSize = rects[1]; await render(2);
+  expect(canvases[2].equals(afterFirst)).toBe(true);
+  expect((await raw(sources[2])).equals(await raw(await crop(afterFirst, 1)))).toBe(true);
   // A stale delayed result: another writer changes this panel's rectangle after the request.
   const sneaky = await sharp(afterFirst).composite([{ input: await fill(rects[1].width, rects[1].height, 5), left: rects[1].left, top: rects[1].top }]).png().toBuffer();
   writeFileSync(shared, sneaky);
@@ -123,19 +130,21 @@ it('publishes only the selected panel rectangle into the shared all_characters s
   expect(await inside(afterSecond, rects[0])).toBe(90);
   expect(await outsideEqual(afterSecond, afterFirst, rects[1])).toBe(true);
 
-  // A new measurement guide is picked up when panel 1 renders again.
-  const updatedMeasurements = await fill(2400, 2400, 44);
-  writeFileSync(join(f.dir, 'character_measurements.png'), updatedMeasurements);
+  // Rendering the first panel again still starts from the latest shared strip.
   expect(readFileSync(shared).equals(afterSecond)).toBe(true);
   colour = 200; await render(1);
-  expect(sources[3].equals(afterSecond)).toBe(true);
-  expect(guides[3].equals(updatedMeasurements)).toBe(true);
+  expect(canvases[3].equals(afterSecond)).toBe(true);
+  expect((await raw(sources[3])).equals(await raw(await crop(afterSecond, 0)))).toBe(true);
   expect((await post('accept'))?.status).toBe(303);
   const afterRetry = readFileSync(shared);
   expect(await inside(afterRetry, rects[0])).toBe(200);
   expect(await inside(afterRetry, rects[1])).toBe(150);
   expect(await outsideEqual(afterRetry, afterSecond, rects[0])).toBe(true);
   expect(readFileSync(background).equals(clean)).toBe(true);
+  const page = routeActions(f.jobs, 'GET', '/comics/000_test?panel=0&stage=7');
+  expect(String(page.body)).toContain('/assets/comics/000_test/full_detail.png?v=');
+  const served = routeActions(f.jobs, 'GET', '/assets/comics/000_test/full_detail.png');
+  expect(served.body).toEqual(afterRetry);
 }, 60000);
 
 it('Render writes the one-pass image; the page shows it with Regenerate and Accept and no Positional or Full Render controls', async () => {
@@ -171,13 +180,15 @@ it('the prompt names the source, reference sheets, placement action and optional
   expect(readFileSync(join(f.dir, onepassImageName(0, 'Ailan'))).equals(before)).toBe(true);
 });
 
-it('rendering one character of a two-character panel tells the generator not to draw the other, even without measurements', async () => {
+it('an unmeasured one-character render tells the generator to preserve existing cast and leave absent cast out', async () => {
   const prompts: string[] = [];
   const f = fixture('render', async (dest, s, prompt) => { prompts.push(prompt); writeFileSync(dest, await fill(s.width, s.height, 90)); }, ['render', 'render']);
   writeFileSync(join(f.dir, '00_background.png'), await fill(f.size.width, f.size.height, 20));
   await run(f);
-  expect(prompts[0]).toContain('Draw only Ailan');
-  expect(prompts[0]).toContain('Do not draw Bea');
+  expect(prompts[0]).toContain('Ailan is the only character to add');
+  expect(prompts[0]).toContain('Keep every other character visible in the Scene image');
+  expect(prompts[0]).toContain('Do not add Bea if absent from the Scene image');
+  expect(prompts[0]).not.toMatch(/\bdraws? only\b|\bdo not draw\b/i);
 });
 
 it('the source of a later character is the previous character\'s approved image, not the bare background', async () => {

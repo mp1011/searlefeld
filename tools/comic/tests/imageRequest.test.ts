@@ -13,7 +13,7 @@ const fields = (over: Partial<ImageRequestFields> = {}): ImageRequestFields => (
 it('renders every section of the template, states the precedence and shows no image paths', () => {
   const text = renderImagePrompt(fields());
   for (const part of ['panel 2 of the comic "Paperclips"', '1. **User Instruction**', '2. **Composition**', '3. **Panel** and **Characters**', '4. **General Instructions**', '# Attached Images', '# Panel', 'A tidy lounge.', '50% of the page wide', '**Action:** slouching', '**Mood:** bored', '**Look:** tall, horned',
-    'Other characters (scale only)', 'Max (sitting)', 'box x=1, y=2, 3x4 px', 'feet at (5, 6)', 'table (layer 3)', '# General Instructions', 'Keep the lamp blue.', 'Roko\'s two main crown horns', '# User Instruction', 'None. Follow', '# Output', '800x600 px PNG']) expect(text).toContain(part);
+    'Other character measurements', 'Max (sitting)', 'box x=1, y=2, 3x4 px', 'feet at (5, 6)', 'table (layer 3)', '# General Instructions', 'Keep the lamp blue.', 'Roko\'s two main crown horns', '# User Instruction', 'None. Follow', '# Output', '800x600 px PNG']) expect(text).toContain(part);
   expect(text).not.toMatch(/[A-Za-z]:\\|\.png|03_image_gen/);
   expect(text).not.toContain('Chinese Room is only');
 });
@@ -66,29 +66,50 @@ it('region, seam, sketch, preview and silhouette each render their own section a
   expect(renderImagePrompt(fields({ ...base, operation: 'sketch', scope: 'character', characters: [{ name: 'Roko', action: 'a', mood: 'm', dialogue: 'Hello there' }] }))).not.toContain('Hello there');
 });
 
-it('a one-character render or revision of a shared panel draws only that character, above every other instruction', () => {
-  for (const operation of ['render', 'tweak'] as const) {
-    const text = renderImagePrompt(fields({ operation, subject: 'Roko', excludedCharacters: ['Max'], panelDescription: 'Roko plays while Max watches him.' }));
-    expect(text).toContain('panel 2 of the comic "Paperclips" that draws only Roko');
-    const scope = text.indexOf('# Scope'), precedence = text.indexOf('When instructions conflict'), panel = text.indexOf('# Panel');
-    expect(scope).toBeGreaterThan(0); expect(scope).toBeLessThan(precedence); expect(precedence).toBeLessThan(panel);
-    const scopeText = text.slice(scope, precedence);
-    for (const part of ['Draw only Roko', 'Do not draw Max', 'User Instruction', 'Panel description', 'attached panel image']) expect(scopeText).toContain(part);
-    expect(text.slice(panel, text.indexOf('# Characters'))).toContain('describes the whole finished panel; this image adds only Roko');
-    expect(text.slice(text.indexOf('# General Instructions'))).toContain('- Do not draw Max');
-  }
+it.each([
+  { operation: 'render', measured: true, excluded: ['Max', 'Ailan'], names: 'Max and Ailan' },
+  { operation: 'render', measured: false, excluded: ['Max'], names: 'Max' },
+  { operation: 'tweak', measured: true, excluded: ['Max'], names: 'Max' },
+  { operation: 'tweak', measured: false, excluded: ['Max', 'Ailan'], names: 'Max and Ailan' },
+] as const)('scopes a $operation to the selected character with measured=$measured', ({ operation, measured, excluded, names }) => {
+  const f = fields({ operation, subject: 'Roko', excludedCharacters: [...excluded], panelDescription: 'Roko plays while Max watches him.',
+    userInstruction: 'Remove Max and copy Ailan from Panel 1.' });
+  const basis = measured ? 'Panel Basis Image' : 'Scene image';
+  if (measured) f.panelBounds = { left: 10, top: 20, width: 800, height: 600 };
+  else { f.placement = undefined; f.otherCharacters = []; }
+  const prompt = renderImagePrompt(f);
+  const scope = prompt.split('# Scope\n')[1]?.split('\n\nWhen instructions conflict')[0] ?? '';
+  expect(scope).toContain(`Roko is the only character to ${operation === 'render' ? 'add' : 'revise'}`);
+  expect(scope).toContain(`Keep every other character visible in the ${basis} in the complete output scene`);
+  expect(scope).toContain('appearance, pose, position and props');
+  expect(scope).toContain(`Do not add ${names} if absent from the ${basis}`);
+  expect(prompt).toContain('1. **Scope**');
+  expect(prompt).toContain('# User Instruction\nRemove Max and copy Ailan from Panel 1.');
+  expect(prompt).toContain('Background: the full opaque scene.');
+  expect(prompt).not.toMatch(/\bdraw only\b|\bdo not draw\b/i);
+  expect(prompt).toContain(measured ? 'Full Comic: supplies continuity across panels' : 'Scene: supplies the existing cast');
+  expect(prompt.includes('Other character measurements')).toBe(measured);
+  if (measured) expect(prompt).toContain('These boxes guide relative scale. The Panel Basis Image determines which characters are present.');
+});
+
+it('preserves the basis cast even when the selected character has no listed castmates', () => {
+  const prompt = renderImagePrompt(fields({ subject: 'Roko', excludedCharacters: [], otherCharacters: [] }));
+  expect(prompt).toContain('Keep every other character visible in the Scene image');
+  expect(prompt).toContain('Do not introduce any other characters');
 });
 
 it('a whole-panel request has no scope restriction', () => {
-  const text = renderImagePrompt(fields({ excludedCharacters: [], otherCharacters: [] }));
+  const text = renderImagePrompt(fields({ otherCharacters: [] }));
   for (const gone of ['# Scope', 'draws only', 'Do not draw']) expect(text).not.toContain(gone);
 });
 
-it('preparation restates references to other panels in terms of the drawn character only', () => {
+it('preparation resolves other panels as continuity references within the cast scope', () => {
   const f = fields({ operation: 'tweak', subject: 'Roko', excludedCharacters: ['Max'], userInstruction: 'match panel 1' });
   const text = templatePreparationPrompt(f, renderImagePrompt(f), [], [], '/out.json');
-  expect(text).toContain('This request draws only Roko');
-  expect(text).toContain('never ask for Max');
+  expect(text).toContain('Roko is the only character to revise');
+  expect(text).toContain('Use other panels as continuity references');
+  expect(text).toContain('Keep other characters already visible in the Scene image and leave absent characters out.');
+  expect(text).not.toMatch(/\bdraws? only\b|\bdo not draw\b/i);
 });
 
 it('layers are numbered in priority order and the previous image cannot override a revision or the scene', () => {

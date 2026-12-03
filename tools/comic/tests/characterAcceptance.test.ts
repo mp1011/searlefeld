@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
-import { routeActions } from '../editor/actions';
+import { routeActions, routeCropAction } from '../editor/actions';
+import sharp from 'sharp';
+import { renderFullComic } from '../stages/fullComic';
+import { generatePanelSpeech, speechFileName } from '../stages/speech';
+import { stitchFullBackground } from '../detailStrip';
+import { writeCharacterRecord } from '../editor/characterScene';
 import { canAccept, onepassImageName, overlayImageName, readCharacterRecord, type CharacterEntry } from '../editor/characterStore';
 import { validScene } from '../uiCharacter';
 import { readStatus } from '../status';
@@ -28,33 +33,79 @@ function fixture(stages: CharacterEntry['stage'][]) {
 }
 const post = (f: ReturnType<typeof fixture>, route: string, body = 'panel=1&character=0') => routeActions(f.jobs, 'POST', `/comics/000_test/${route}`, body);
 
-it('accepts the most recent individual scene unchanged without a generation job or panel approval', () => {
+const acceptPanelImage = (f: ReturnType<typeof fixture>) => routeCropAction(f.jobs, 'POST', '/comics/000_test/character-panel-image-accept', 'panel=1');
+
+it('accepts the most recent individual scene unchanged without a generation job or panel approval', async () => {
   const f = fixture(['render', 'render']);
   const a = join(f.dir, onepassImageName(0, 'Ailan'));
   const b = join(f.dir, onepassImageName(0, 'Bea'));
   writeFileSync(a, 'newest cumulative scene');
   writeFileSync(b, 'older scene');
   utimesSync(a, 200, 200); utimesSync(b, 100, 100);
-  const response = post(f, 'character-panel-image-accept', 'panel=1');
-  expect(response.status).toBe(303);
-  expect(response.location).toBe('/comics/000_test?panel=1&stage=5');
+  const response = await acceptPanelImage(f);
+  expect(response?.status).toBe(303);
+  expect(response?.location).toBe('/comics/000_test?panel=1&stage=5');
   expect(readFileSync(join(f.dir, '00_background_and_character.png'))).toEqual(readFileSync(a));
   expect(validScene(f.dir, 0)).toBe(true);
   expect(f.jobs.list()).toHaveLength(0);
   expect(readStatus(f.dir).accepted?.['5'] ?? []).not.toContain(0);
 });
 
-it('uses the current overlay and refuses missing character images without replacing the panel', () => {
+it('uses the current overlay and refuses missing character images without replacing the panel', async () => {
   const f = fixture(['render']);
   const target = join(f.dir, '00_background_and_character.png');
   writeFileSync(target, 'existing panel');
   rmSync(join(f.dir, onepassImageName(0, 'Ailan')));
-  expect(post(f, 'character-panel-image-accept', 'panel=1').status).toBe(400);
+  expect((await acceptPanelImage(f))?.status).toBe(400);
   expect(readFileSync(target, 'utf8')).toBe('existing panel');
   writeFileSync(join(f.dir, '00_character.json'), JSON.stringify({ characters: [{ ...entry('render'), image: 'extracted' }] }));
   writeFileSync(join(f.dir, overlayImageName(0, 'Ailan')), 'positioned scene');
-  expect(post(f, 'character-panel-image-accept', 'panel=1').status).toBe(303);
+  expect((await acceptPanelImage(f))?.status).toBe(303);
   expect(readFileSync(target, 'utf8')).toBe('positioned scene');
+});
+
+it('publishes a legacy panel edit at the saved coordinates and rebases detail when the background is stitched again', async () => {
+  const f = fixture(['render']);
+  const path = (name: string) => join(f.dir, name);
+  const data = JSON.parse(readFileSync(path('panels.json'), 'utf8'));
+  data.panels = [0, 1, 2].map(column => ({ ...data.panels[0], width: 30, height: 50, column }));
+  writeFileSync(path('panels.json'), JSON.stringify(data));
+  const rects = [12, 40, 68].map((x, i) => ({ panel: i + 1, x, y: 14, width: 20, height: 30 }));
+  writeFileSync(path('full_background.json'), JSON.stringify({ width: 100, height: 80, panels: [...rects].reverse() }));
+  const png = (r: number, width = 20, height = 30) => sharp({ create: { width, height, channels: 3, background: { r, g: 0, b: 0 } } }).png().toBuffer();
+  const clean = await png(24, 100, 80);
+  const legacy = await sharp(clean).composite([{ input: await png(100), left: 40, top: 14 }]).png().toBuffer();
+  writeFileSync(path('full_background.png'), clean);
+  writeFileSync(path('all_characters.png'), legacy);
+  writeFileSync(path('00_background_character_speech.png'), await png(250));
+  writeFileSync(path(onepassImageName(0, 'Ailan')), await png(172));
+  expect((await acceptPanelImage(f))?.status).toBe(303);
+  const detail = readFileSync(path('full_detail.png'));
+  const expected = await sharp(legacy).composite([{ input: await png(172), left: 12, top: 14 }]).png().toBuffer();
+  const raw = (art: Buffer) => sharp(art).ensureAlpha().raw().toBuffer();
+  expect(await raw(detail)).toEqual(await raw(expected));
+  expect(await raw(await renderFullComic(f.dir))).toEqual(await raw(detail));
+  expect(readFileSync(path('all_characters.png'))).toEqual(legacy);
+
+  for (const i of [1, 2]) {
+    writeFileSync(path(`0${i}_background_and_character.png`), await png(24));
+    writeCharacterRecord(f.dir, i);
+  }
+  const status = readStatus(f.dir);
+  status.accepted = { ...status.accepted, '5': [0, 1, 2] };
+  writeFileSync(path('status.json'), JSON.stringify(status));
+  await generatePanelSpeech({ comicDir: f.dir, status, codex: {} as Codex, ask: async () => '', log: () => {} }, 1);
+  expect(await raw(readFileSync(path(speechFileName(1))))).toEqual(await raw(await png(100)));
+  expect(await raw(readFileSync(path('full_comic.png')))).toEqual(await raw(detail));
+
+  for (let i = 0; i < 3; i++) writeFileSync(path(`0${i}_background.png`), await png(45));
+  await stitchFullBackground(f.dir);
+  const rebuilt = path('full_detail.png');
+  const redAt = async (left: number) => (await sharp(rebuilt).extract({ left, top: 100, width: 1, height: 1 }).raw().toBuffer())[0];
+  expect(await redAt(100)).toBe(172);
+  expect(await redAt(800)).toBe(100);
+  expect(await redAt(1500)).toBe(45);
+  expect(await redAt(0)).toBe(255);
 });
 
 it('canAccept: false with any non-approved, true when all approved or none', () => {

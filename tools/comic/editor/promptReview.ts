@@ -5,6 +5,7 @@ import { confined } from './app';
 import { PanelError } from './panelEditor';
 import { escape } from './views';
 import { generatedControls, generatedImagesView, type GeneratedImage } from './characterGenerated';
+import { emptySlotRole, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSlot } from './referenceSlots';
 
 export interface PromptInput { path: string; role: string; digest?: string; error?: string }
 export interface PreparedPrompt {
@@ -19,6 +20,7 @@ export interface PreparedPrompt {
   unresolved: string[];
   /** Missing references identified by panel prompt preparation. */
   missingReferences?: string[];
+  referenceSlots?: true;
 }
 
 const types: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -118,16 +120,15 @@ export const PROMPT_REVIEW_SCRIPT = `(function () {
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.getAttribute('aria-controls')); }); });
   if (tabs.length) show(tabs[0].getAttribute('aria-controls'));
-  var picker = root.querySelector('[data-reference-picker]');
-  if (picker) {
-    function showReference() {
-      root.querySelectorAll('[data-reference-item]').forEach(function (item) {
-        item.hidden = item.getAttribute('data-reference-item') !== picker.value;
-      });
-    }
-    picker.addEventListener('change', showReference);
-    showReference();
-  }
+  var slotButtons = root.querySelectorAll('[data-reference-slot]');
+  var slotItems = root.querySelectorAll('[data-reference-item]');
+  slotButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var slot = button.getAttribute('data-reference-slot');
+      slotItems.forEach(function (item) { item.hidden = item.getAttribute('data-reference-item') !== slot; });
+      slotButtons.forEach(function (other) { other.setAttribute('aria-pressed', other === button ? 'true' : 'false'); });
+    });
+  });
   var targets = root.querySelectorAll('[data-image-toggle-target]');
   root.querySelectorAll('[data-show-image]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -146,12 +147,14 @@ export const PROMPT_REVIEW_SCRIPT = `(function () {
 
 const DOCK_CSS = '<style>.prompt-review-dock .tabpanel{flex:1;min-height:0;overflow:auto}.prompt-review-dock .tabpanel textarea[name=prompt]{width:100%;min-height:12rem;box-sizing:border-box}.prompt-review-dock [role=tab][aria-selected=true]{font-weight:bold;border-bottom:2px solid #333}.prompt-review-dock .dockbar{display:flex;gap:8px;flex-wrap:wrap}</style>';
 
-export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string } = {}): string {
+export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string; fixedInputs?: boolean } = {}): string {
   const action = opts.action ?? `/jobs/${encodeURIComponent(comic)}/prompt`;
-  const input = (i: number, path = '', role = '') => `<fieldset><legend>${request.available ? 'Attached image' : 'Input'} ${i + 1}</legend><label>Absolute image path <input name="path" value="${escape(path)}" size="90"></label><label>Role <input name="role" value="${escape(role)}" size="50"></label></fieldset>`;
-  const inputItems = request.inputs.map((item, i) => `${input(i, item.path, item.role)}${opts.effectiveRequest && !opts.effectiveRequest.inputs.includes(item) ? '<p>Image is missing and will be skipped.</p>' : item.error ? `<p role="alert">${escape(item.error)}</p>` : `<img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:100%;max-height:22rem"><small>${escape(pngDimensions(item.path))}</small>`}`)
-    .concat(input(request.inputs.length), input(request.inputs.length + 1));
-  const inputRows = inputItems.join('');
+  const input = (i: number, path = '', role = '', label?: string) => `<fieldset><legend>${label ?? `${request.available ? 'Attached image' : 'Input'} ${i + 1}`}</legend><label>Absolute image path <input name="path" value="${escape(path)}" size="90"></label><label>Role <input name="role" value="${escape(role)}" size="50"></label></fieldset>`;
+  const previews = request.inputs.map(item => opts.effectiveRequest && !opts.effectiveRequest.inputs.includes(item) ? '<p>Image is missing and will be skipped.</p>'
+    : item.error ? `<p role="alert">${escape(item.error)}</p>`
+    : `<img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:100%;max-height:22rem"><small>${escape(pngDimensions(item.path))}</small>`);
+  const inputItems = request.inputs.map((item, i) => input(i, item.path, item.role) + previews[i]);
+  const addRows = [input(request.inputs.length), input(request.inputs.length + 1)];
   const availableImages = (opts.effectiveRequest ?? request).available;
   const available = availableImages ? `<h3>Available panel images (not attached; the run opens one only if it needs it)</h3>${availableImages.map(item => `<figure><img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:12rem;max-height:10rem"><figcaption>${escape(item.role)}</figcaption></figure>`).join('')}` : '';
   const options = `<label>Generation options (JSON)<textarea name="options" rows="4">${escape(JSON.stringify(request.options, null, 2))}</textarea></label><p>Output: ${escape(request.destination)}</p><label>Unresolved references (one per line; resolve each question using the prompt and input fields, then clear it)<textarea name="unresolved" rows="4">${escape(request.unresolved.join('\n'))}</textarea></label>`;
@@ -159,10 +162,26 @@ export function promptReviewView(request: PreparedPrompt, comic: string, root: s
   const status = (message ? `<p role="status">${escape(message)}</p>` : '')
     + (opts.warning ? `<p role="alert">${escape(opts.warning)}</p>` : '');
   const revision = `<input type="hidden" name="revision" value="${escape(request.revision)}">`;
+  if (opts.fixedInputs) {
+    const references = request.inputs.map(({ role }, i) =>
+      `<figure>${previews[i]}<figcaption>${i + 1}. ${escape(role)}</figcaption></figure>`).join('');
+    return `<h1>Review full comic prompt</h1>${status}
+      <form method="post" action="${action}/save">${revision}<label>Full image prompt<textarea name="prompt" rows="24" style="width:100%">${escape(request.prompt)}</textarea></label>
+      <h2>Reference images</h2>${references}
+      <button>Save review edits</button><button formaction="${action}/submit"${blocked ? ' disabled' : ''}>Generate reviewed image</button></form>
+      <form method="post" action="${action}/cancel">${revision}<button>Cancel generation</button></form>`;
+  }
   if (opts.layout === 'docked') {
-    const references = `<label>Reference image <select data-reference-picker aria-label="Reference image">${inputItems.map((_, i) => `<option value="${i}">${escape(i < request.inputs.length ? `${i + 1}. ${request.inputs[i].role}` : `Add reference image ${i - request.inputs.length + 1}`)}</option>`).join('')}</select></label>`
-      + inputItems.map((item, i) => `<section data-reference-item="${i}"${i ? ' hidden' : ''}>${item}</section>`).join('');
-    const first = request.inputs[0];
+    const group = (id: string, item: string) => `<section data-reference-item="${id}"${id === 'basis' ? '' : ' hidden'}>${item}</section>`;
+    const slots = request.inputs.map(referenceSlot);
+    const definitions = slots.includes('full-comic') ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS;
+    const empty = definitions.filter(({ id }) => !slots.includes(id));
+    const references = `<nav aria-label="Reference image slots">${definitions.map(({ id, button }) => `<button type="button" data-reference-slot="${id}" aria-pressed="${id === 'basis'}">${button}</button>`).join('')}</nav>`
+      + inputItems.map((item, i) => group(slots[i], item)).join('')
+      + (request.referenceSlots
+        ? empty.map(({ id, role }) => group(id, input(0, '', emptySlotRole(role), role))).join('')
+        : empty.filter(({ id }) => id !== 'object').map(({ id, role }) => group(id, `<p>No ${role.toLowerCase()} attached.</p>`)).join('') + group('object', addRows.join('')));
+    const first = (opts.generated?.fullComic && request.inputs.find((_, i) => slots[i] === 'full-comic')) || request.inputs[0];
     const top = opts.image ?? (first && !first.error ? `${promptInputUrl(comic, first.path, dir, root)}?v=${first.digest}` : undefined);
     const previous = top ? `<img src="${escape(top)}" alt="Previous image" data-zoom>` : '<p class="placeholder">No previous image.</p>';
     const art = opts.generated ? generatedImagesView(comic, top ? escape(top) : undefined, opts.generated) : previous;
@@ -180,7 +199,7 @@ export function promptReviewView(request: PreparedPrompt, comic: string, root: s
   }
   return `<h2>Review image prompt</h2><p>The agent has prepared this request. Save edits to review the updated request, then generate. Clear an input path and role to remove it; use an empty row to add an input.</p>${status}`
     + `<form method="post" action="${action}/save">${revision}<label>Full image prompt<textarea name="prompt" rows="24" style="width:100%">${escape(request.prompt)}</textarea></label>`
-    + inputRows + available + options + '<button>Save review edits / refresh inputs</button>'
+    + inputItems.concat(addRows).join('') + available + options + '<button>Save review edits / refresh inputs</button>'
     + (opts.submit === false ? '<p>Return to the terminal and confirm this revision there to generate. Nothing is generated from this page.</p></form>'
       : `<button formaction="${action}/submit"${blocked ? ' disabled' : ''}>Generate reviewed image</button></form>`)
     + `<form method="post" action="${action}/cancel">${revision}<button>Cancel generation</button></form>`;

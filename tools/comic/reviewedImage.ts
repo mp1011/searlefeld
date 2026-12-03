@@ -176,8 +176,10 @@ export async function recoverReviewedImage(workDir: string, request: PreparedPro
 }
 
 type GenerationMode = 'reviewed' | 'basic' | 'direct';
+export const MAX_REFERENCE_IMAGES = 5;
 
 export function generationPrompt(request: PreparedPrompt, destination = request.destination, mode: GenerationMode = 'reviewed', allowMissingReferences = false): string {
+  if (request.inputs.length > MAX_REFERENCE_IMAGES) throw new Error(`Use at most ${MAX_REFERENCE_IMAGES} reference images per generation.`);
   const missingPolicy = 'If the prompt mentions a supplemental reference that is absent from the approved attachments, proceed with the supplied images and written instructions. Use only the approved attachments for the image call.';
   if (mode === 'reviewed' && request.available) return [
     'GENERATE REVIEWED IMAGE. The user explicitly approved the request below. Invoke your existing image-generation tool using the prompt string verbatim, attaching every image in "attach" and using the options as given. Do not reinterpret, expand, or append visual instructions, and do not use a different AI/provider. Do not run another image call or a repair automatically.',
@@ -194,7 +196,9 @@ export function generationPrompt(request: PreparedPrompt, destination = request.
   ].join('\n\n');
   return [
     mode === 'basic'
-      ? 'GENERATE BASIC IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, the listed image inputs and the supplied options. Attach any additional reference images explicitly supplied by path in the prompt. Proceed with the supplied images even if the prompt mentions a reference without giving its path. Skip reference review and lookup. Use only the supplied images and instructions.'
+      ? 'GENERATE BASIC IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, the listed image inputs and the supplied options. '
+        + (request.referenceSlots ? 'Use exactly the listed attachments. ' : `Attach any additional reference images explicitly supplied by path in the prompt. Use at most ${MAX_REFERENCE_IMAGES} attachments total, including the listed inputs. `)
+        + 'Proceed with the supplied images even if the prompt mentions a reference without giving its path. Skip reference review and lookup. Use only the supplied images and instructions.'
       : 'GENERATE REVIEWED IMAGE. The user explicitly approved the request below. Invoke your existing image-generation tool using the prompt string verbatim and exactly the ordered image inputs and options. Do not reinterpret, expand, append visual instructions, select extra references, or use a different AI/provider. Do not run another image call or a repair automatically. If these values cannot be used, stop and report the problem for renewed review.',
     ...(allowMissingReferences && mode === 'reviewed' ? [missingPolicy] : []),
     imageHandoffInstructions(mode === 'reviewed' && !allowMissingReferences, allowMissingReferences),
@@ -206,6 +210,7 @@ export function generationPrompt(request: PreparedPrompt, destination = request.
 export async function generateReviewedImage(workDir: string, request: PreparedPrompt, run: ImageRun, assertCurrent: () => void, mode: GenerationMode = 'reviewed', allowMissingReferences = false): Promise<void> {
   const { revision, destination } = request;
   const { parent, dir, stagePath, journal } = stagingPaths(workDir, request);
+  const prompt = generationPrompt(request, stagePath, mode, allowMissingReferences);
   try {
     mkdirSync(parent, { recursive: true });
     mkdirSync(dir, { mode: 0o700 });
@@ -219,7 +224,7 @@ export async function generateReviewedImage(workDir: string, request: PreparedPr
   record(journal, evidence);
   try {
     evidence.outcome = 'launch-failed';
-    const result = await run(generationPrompt(request, stagePath, mode, allowMissingReferences), { generates: stagePath, reviewed: revision });
+    const result = await run(prompt, { generates: stagePath, reviewed: revision });
     evidence.exitCode = result.exitCode;
     evidence.handoff = result.imageHandoff;
     const handoffFailure = result.imageHandoff && result.imageHandoff.revision !== revision

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { confined } from './app';
 import { PanelError } from './panelEditor';
 import { onepassImageName, overlayImageName, readCharacterRecord } from './characterStore';
@@ -11,9 +11,10 @@ import { backgroundFileName } from '../stages/background';
 import { writeFileAtomic } from '../fsutil';
 import { readStatus, writeStatus } from '../status';
 import { revisitPanel } from '../revisit';
+import { preparePanelDetail, watchArtwork } from '../detailStrip';
 
 /** Publishes the newest individual character's cumulative scene, copying its bytes unchanged. */
-export function acceptPanelCharacterImage(root: string, comic: string, panelNumber: number): number {
+export async function acceptPanelCharacterImage(root: string, comic: string, panelNumber: number): Promise<number> {
   const dir = confined(join(root, COMIC_SRC_DIR), comic);
   if (!dir || !statSync(dir).isDirectory()) throw new PanelError('Comic not found.', 404);
   const i = panelNumber - 1;
@@ -30,7 +31,12 @@ export function acceptPanelCharacterImage(root: string, comic: string, panelNumb
   candidates.sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
   const source = candidates.at(-1) ?? (panel.characters.length === 0 ? join(dir, backgroundFileName(i)) : undefined);
   if (!source || !existsSync(source)) throw new PanelError('Render a character before accepting the panel image.', 400);
-  writeFileAtomic(join(dir, characterFileName(i)), readFileSync(source));
+  const check = watchArtwork(dir, ['status.json', basename(source)]);
+  const bytes = readFileSync(source);
+  const publishDetail = await preparePanelDetail(dir, i, bytes);
+  check();
+  publishDetail();
+  writeFileAtomic(join(dir, characterFileName(i)), bytes);
   writeCharacterRecord(dir, i);
   writeStatus(dir, { ...status, ...revisitPanel(status, 5, i) });
   return panelNumber;

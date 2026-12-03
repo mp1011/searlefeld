@@ -12,6 +12,8 @@ import { panelsTemplate, type Panel } from '../panels';
 import { stageHandlers } from '../stages';
 import { characterFileName, characterLayerFileName, foregroundMaskFileName } from '../stages/character';
 import { keyToAlpha } from '../stages/layers';
+import { stitchFullBackground } from '../detailStrip';
+import { panelRect, readComicLayout } from '../stages/stitch';
 import { writeStatus } from '../status';
 import { withGenerationRules } from '../generationRules';
 import { reviewCodex } from './cliReviewCodex';
@@ -48,6 +50,23 @@ const bytes = (path: string) => (existsSync(path) ? readFileSync(path) : null);
 const leftovers = (dir: string) => readdirSync(dir).filter((f) => /\.(cli-|prepared)/.test(f));
 
 describe('CLI character review', () => {
+  it('updates the saved full detail strip when a panel scene is generated from the CLI', async () => {
+    const data = panel();
+    const { dir } = await fixture([data]);
+    await stitchFullBackground(dir);
+    const background = join(dir, 'full_background.png');
+    const strip = join(dir, 'full_detail.png');
+    writeFileSync(strip, readFileSync(background));
+    const { codex } = reviewCodex(async () => solid({ r: 255, g: 0, b: 0 }));
+
+    await session(dir, codex, ['y', 'y']);
+
+    const rect = panelRect(readComicLayout(dir, [data]).panels[0]);
+    const actual = await sharp(strip).extract(rect).ensureAlpha().raw().toBuffer();
+    const expected = await sharp(join(dir, characterFileName(0))).resize(rect.width, rect.height).ensureAlpha().raw().toBuffer();
+    expect(actual.equals(expected)).toBe(true);
+  });
+
   it('resumes a failed save, deduplicates concurrent retries and delivers the exact original PNG', async () => {
     const { dir, root } = await fixture([panel()]);
     const approved = join(dir, characterFileName(0)), previous = await solid({ r: 1, g: 2, b: 3 });

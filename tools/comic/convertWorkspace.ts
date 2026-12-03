@@ -3,15 +3,15 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { writeFileAtomic } from './fsutil';
-import { ALL_CHARACTERS_ARTIFACT, FULL_BACKGROUND_ARTIFACT, FULL_COMIC_ARTIFACT, MEASUREMENTS_ARTIFACT, LAST_NAV_STAGE, stageComplete } from './navigation';
+import { FULL_BACKGROUND_ARTIFACT, FULL_COMIC_ARTIFACT, MEASUREMENTS_ARTIFACT, LAST_NAV_STAGE, stageComplete } from './navigation';
+import { ALL_CHARACTERS_ARTIFACT, fitRegion, FULL_DETAIL_ARTIFACT, replaceRegions } from './detailStrip';
 import { loadPanels, type Panel } from './panels';
 import { readMeasure } from './measureStore';
 import { readStatus, writeStatus } from './status';
 import { backgroundFileName, COMIC_HEIGHT, COMIC_WIDTH, panelPixelSize } from './stages/background';
+import { characterFileName } from './stages/character';
 import { speakers } from './stages/bubbles';
-import { speechFileName } from './stages/speech';
-import { COMIC_FILE, FULL_BACKGROUND_LAYOUT_FILE, layoutPanels, stitchComic } from './stages/stitch';
-import { replaceRegions } from './editor/fullComicCharacter';
+import { COMIC_FILE, FULL_BACKGROUND_LAYOUT_FILE, panelRect, readComicLayout, stitchComic } from './stages/stitch';
 import { renderCharacterMeasurements } from './editor/characterMeasurements';
 import { splitMeasurable } from './editor/characterMeasure';
 
@@ -20,7 +20,6 @@ export const CONVERSION_MANIFEST = 'conversion.json';
 const STAGING = '.convert-staging';
 const num = (n: number) => String(n).padStart(2, '0');
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-const characterArtworkName = (index: number) => `${num(index)}_background_and_character.png`;
 
 export interface ConversionReport {
   comic: string;
@@ -64,10 +63,9 @@ function inspectEditableData(root: string, dir: string, panels: Panel[], gaps: s
 }
 
 /** Builds every converted artifact in the staging directory; nothing in the workspace is touched. Returns staged file names. */
-async function stage(root: string, dir: string, panels: Panel[], staging: string, gaps: string[]): Promise<string[]> {
+async function stage(root: string, dir: string, panels: Panel[], staging: string, manifest: Manifest, gaps: string[]): Promise<string[]> {
   const staged: string[] = [];
   const legacyFinal = join(dir, COMIC_FILE);
-  const rects = layoutPanels(panels, COMIC_WIDTH, COMIC_HEIGHT);
 
   const missingBackgrounds: number[] = [];
   for (const [i, panel] of panels.entries()) {
@@ -78,7 +76,18 @@ async function stage(root: string, dir: string, panels: Panel[], staging: string
   if (missingBackgrounds.length) gaps.push(`Missing background image for panel(s) ${missingBackgrounds.join(', ')}: full background, measurements and character artwork cannot be built.`);
 
   if (!missingBackgrounds.length) {
-    await stitchComic(dir, { names: backgroundFileName, output: join(STAGING, FULL_BACKGROUND_ARTIFACT), layoutOutput: join(STAGING, FULL_BACKGROUND_LAYOUT_FILE) });
+    const layout = readComicLayout(dir, panels);
+    const rects = layout.panels.map(panelRect);
+    const background = join(dir, FULL_BACKGROUND_ARTIFACT);
+    const stagedBackground = join(staging, FULL_BACKGROUND_ARTIFACT);
+    const keptBackground = existsSync(background) && (existsSync(join(dir, FULL_DETAIL_ARTIFACT))
+      || !manifest.written[FULL_BACKGROUND_ARTIFACT]?.includes(sha(readFileSync(background))));
+    if (keptBackground) {
+      copyFileSync(background, stagedBackground);
+      writeFileSync(join(staging, FULL_BACKGROUND_LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
+    } else {
+      await stitchComic(dir, { names: backgroundFileName, output: join(STAGING, FULL_BACKGROUND_ARTIFACT), layoutOutput: join(STAGING, FULL_BACKGROUND_LAYOUT_FILE), layout });
+    }
     staged.push(FULL_BACKGROUND_ARTIFACT, FULL_BACKGROUND_LAYOUT_FILE);
 
     // Measurements are rendered from copies of the saved guides so the workspace is untouched until publication.
@@ -93,22 +102,22 @@ async function stage(root: string, dir: string, panels: Panel[], staging: string
     const layers: { input: Buffer; rect: (typeof rects)[number] }[] = [];
     const missingArt: number[] = [];
     for (const [i, panel] of panels.entries()) {
-      const path = join(dir, characterArtworkName(i));
+      const path = join(dir, characterFileName(i));
       const want = panelPixelSize(panel), s = await size(path);
       if (!s) { missingArt.push(i + 1); continue; }
-      if (s.width !== want.width || s.height !== want.height) { gaps.push(`Panel ${i + 1}: ${characterArtworkName(i)} is ${s.width}×${s.height}, expected ${want.width}×${want.height}; skipped.`); missingArt.push(i + 1); continue; }
-      layers.push({ input: await sharp(path).resize(rects[i].width, rects[i].height, { fit: 'fill' }).png().toBuffer(), rect: rects[i] });
+      if (s.width !== want.width || s.height !== want.height) { gaps.push(`Panel ${i + 1}: ${characterFileName(i)} is ${s.width}×${s.height}, expected ${want.width}×${want.height}; skipped.`); missingArt.push(i + 1); continue; }
+      layers.push({ input: await fitRegion(path, rects[i]), rect: rects[i] });
     }
     const partial = missingArt.filter(n => readdirSync(dir).some(f => f.startsWith(`${num(n - 1)}_character_`) && f.endsWith('_onepass.png')));
     if (partial.length) gaps.push(`Panel(s) ${partial.join(', ')} have per-character renders (…_onepass.png) but no composed artwork; they stay in the workspace and cannot be placed automatically.`);
     if (missingArt.length) gaps.push(`No finished character artwork for panel(s) ${missingArt.join(', ')}; they show the clean background in the shared artwork.`);
-    if (layers.length) {
-      let artwork = await replaceRegions(join(staging, FULL_BACKGROUND_ARTIFACT), layers);
-      // Final touches exist only in a legacy final strip: keep every pixel where it differs from the plain stitch of the lettered panels.
-      const lettered = await stitchLettered(dir, staging);
-      if (lettered && existsSync(legacyFinal)) artwork = await carryFinalTouches(artwork, legacyFinal, lettered, gaps);
-      writeFileSync(join(staging, ALL_CHARACTERS_ARTIFACT), artwork);
-      staged.push(ALL_CHARACTERS_ARTIFACT);
+    const legacyDetail = join(dir, ALL_CHARACTERS_ARTIFACT);
+    const legacy = existsSync(legacyDetail) ? readFileSync(legacyDetail) : undefined;
+    const editedLegacy = legacy && !manifest.written[ALL_CHARACTERS_ARTIFACT]?.includes(sha(legacy));
+    if (editedLegacy || layers.length || legacy || existsSync(join(dir, FULL_DETAIL_ARTIFACT))) {
+      const artwork = editedLegacy || (legacy && !layers.length) ? legacy : await replaceRegions(stagedBackground, layers);
+      writeFileSync(join(staging, FULL_DETAIL_ARTIFACT), artwork);
+      staged.push(FULL_DETAIL_ARTIFACT);
     }
   }
 
@@ -118,25 +127,6 @@ async function stage(root: string, dir: string, panels: Panel[], staging: string
     else gaps.push(`${COMIC_FILE} is ${s ? `${s.width}×${s.height}` : 'unreadable'}, not ${COMIC_WIDTH}×${COMIC_HEIGHT}; not converted.`);
   }
   return staged;
-}
-
-async function stitchLettered(dir: string, staging: string): Promise<string | undefined> {
-  try { await stitchComic(dir, { names: speechFileName, output: join(STAGING, 'lettered.png') }); return join(staging, 'lettered.png'); } catch { return undefined; }
-}
-
-/** Pixels of the legacy final that differ from the plain stitch of the lettered panels are final touches. */
-async function carryFinalTouches(artwork: Buffer, legacyFinal: string, lettered: string, gaps: string[]): Promise<Buffer> {
-  const read = (src: Buffer | string) => sharp(src).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const [art, final, plain] = await Promise.all([read(artwork), read(legacyFinal), read(lettered)]);
-  if (final.info.width !== art.info.width || final.info.height !== art.info.height) return artwork;
-  let touched = 0;
-  for (let i = 0; i < final.data.length; i += 4) {
-    if (final.data[i] !== plain.data[i] || final.data[i + 1] !== plain.data[i + 1] || final.data[i + 2] !== plain.data[i + 2] || final.data[i + 3] !== plain.data[i + 3]) {
-      art.data[i] = final.data[i]; art.data[i + 1] = final.data[i + 1]; art.data[i + 2] = final.data[i + 2]; art.data[i + 3] = final.data[i + 3]; touched++;
-    }
-  }
-  if (touched) gaps.push(`Final touches: ${touched} pixels of ${COMIC_FILE} differ from the lettered panels and were carried into ${ALL_CHARACTERS_ARTIFACT} (any lettering inside them comes along).`);
-  return sharp(art.data, { raw: art.info }).png().toBuffer();
 }
 
 /**
@@ -154,20 +144,24 @@ export async function convertWorkspace(root: string, dir: string): Promise<Conve
 
   mkdirSync(staging, { recursive: true });
   try {
-    const staged = await stage(root, dir, panels, staging, report.gaps);
+    const manifest = readManifest(dir);
+    const staged = await stage(root, dir, panels, staging, manifest, report.gaps);
     // Validate before publishing anything.
     for (const name of staged.filter(n => n.endsWith('.png'))) {
       const s = await size(join(staging, name));
-      if (s?.width !== COMIC_WIDTH || s.height !== COMIC_HEIGHT) throw new Error(`Staged ${name} is ${s ? `${s.width}×${s.height}` : 'unreadable'}; nothing was published.`);
+      const want = name === FULL_COMIC_ARTIFACT ? { width: COMIC_WIDTH, height: COMIC_HEIGHT } : readComicLayout(staging, panels);
+      if (s?.width !== want.width || s.height !== want.height) throw new Error(`Staged ${name} is ${s ? `${s.width}×${s.height}` : 'unreadable'}; nothing was published.`);
     }
-    const manifest = readManifest(dir);
     for (const name of staged) {
       const bytes = readFileSync(join(staging, name)), digest = sha(bytes), target = join(dir, name);
       const owned = manifest.written[name] ?? [];
       if (existsSync(target)) {
         const current = sha(readFileSync(target));
-        if (current === digest) { report.unchanged.push(name); if (!owned.includes(digest)) owned.push(digest), manifest.written[name] = owned, writeFileAtomic(join(dir, CONVERSION_MANIFEST), JSON.stringify(manifest, null, 2) + '\n'); continue; }
-        if (!owned.includes(current)) { report.kept.push(name); continue; }
+        if (current === digest) {
+          (owned.includes(current) ? report.unchanged : report.kept).push(name);
+          continue;
+        }
+        if (name === FULL_DETAIL_ARTIFACT || !owned.includes(current)) { report.kept.push(name); continue; }
       }
       // Record intent first: a crash after the rename still leaves a file the manifest recognises as ours.
       manifest.written[name] = [...owned, digest];

@@ -37,12 +37,12 @@ function setup() {
 
 it('keeps exactly one previous version when a candidate replaces a stage image', async () => {
   const { dir, jobs, generate } = setup();
-  await generate('red'); jobs.accept('000_test');
+  await generate('red'); await jobs.accept('000_test');
   expect(existsSync(join(dir, '00_background_and_character_previous.png'))).toBe(false);
-  await generate('blue'); jobs.accept('000_test');
+  await generate('blue'); await jobs.accept('000_test');
   expect(await pixel(join(dir, '00_background_and_character.png'))).toEqual(BLUE);
   expect(await pixel(join(dir, '00_background_and_character_previous.png'))).toEqual(RED);
-  await generate('green'); jobs.accept('000_test');
+  await generate('green'); await jobs.accept('000_test');
   expect(await pixel(join(dir, '00_background_and_character.png'))).toEqual(GREEN);
   expect(await pixel(join(dir, '00_background_and_character_previous.png'))).toEqual(BLUE);
 });
@@ -56,9 +56,9 @@ it('keeps only the last version as previous across repeated generations', async 
 
 it('offers a Previous version comparison only when the file exists', async () => {
   const { root, jobs, generate } = setup();
-  await generate('red'); jobs.accept('000_test');
+  await generate('red'); await jobs.accept('000_test');
   expect(String(routeEditor(root, '/comics/000_test?panel=1&stage=5').body)).not.toContain('Previous version');
-  await generate('blue'); jobs.accept('000_test');
+  await generate('blue'); await jobs.accept('000_test');
   const html = String(routeEditor(root, '/comics/000_test?panel=1&stage=5').body);
   expect(html).toContain('Previous version');
   const url = /data-url="([^"]*00_background_and_character_previous\.png[^"]*)"/.exec(html)![1];

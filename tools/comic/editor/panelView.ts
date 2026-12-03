@@ -45,7 +45,8 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   const url = (panel: number, stage: number) => `${base}?panel=${panel}&amp;stage=${stage}`;
   const panelStage = selected.stage === 7 && navStage !== 3 ? (editorStage === 7 ? 3 : editorStage) : selected.stage;
   const highlightPanel = selected.stage !== 7 || navStage === 3 && requested.panel === panelNumber;
-  const sidebar = `<aside class="panels" aria-label="Panels">${panels.panels.map((_, i) => `<a href="${url(i + 1, panelStage)}"${highlightPanel && selected.panel === i + 1 ? ' aria-current="page"' : ''}>Panel ${i + 1}${comic.panelImages[i] ? `<img src="${escape(comic.panelImages[i]!)}" alt="Panel ${i + 1} preview">` : ''}${status.accepted?.['3']?.includes(i) ? '<small> Review accepted</small>' : ''}</a>`).join('')}<a href="${url(0, 7)}"${!highlightPanel ? ' aria-current="page"' : ''}>Full Comic</a></aside>`;
+  const reviewDetail = selected.stage === 7 && comic.allCharactersImage && highest >= 5;
+  const sidebar = `<aside class="panels" aria-label="Panels">${panels.panels.map((_, i) => `<a href="${url(i + 1, reviewDetail && comic.stageImages?.[5]?.[i] ? 5 : panelStage)}"${highlightPanel && selected.panel === i + 1 ? ' aria-current="page"' : ''}>Panel ${i + 1}${comic.panelImages[i] ? `<img src="${escape(comic.panelImages[i]!)}" alt="Panel ${i + 1} preview">` : ''}${status.accepted?.['3']?.includes(i) ? '<small> Review accepted</small>' : ''}</a>`).join('')}<a href="${url(0, 7)}"${!highlightPanel ? ' aria-current="page"' : ''}>Full Comic</a></aside>`;
   const navButton = (to: string | number, label: string, disabled = false, title = label) =>
     `<form method="post" action="${base}/navigate" class="stage-nav">${hidden('to', to)}${hidden('panel', selected.panel || panelNumber)}<button title="${title}"${disabled ? ' disabled' : ''}>${label}</button></form>`;
   const advance = comicDir && navStage < NAV_STAGES.length ? canAdvance(comicDir) : undefined;
@@ -58,7 +59,12 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   let content: string;
   if (selected.stage === 7) {
     const ready = panels.panels.every((_, i) => status.accepted?.['6']?.includes(i));
+    const showCharacters = query.get('view') !== 'hide-characters';
     content = `<section><h2>Full Comic</h2>
+      <form method="get" action="${base}/full-detail"><button${comic.fullDetailReady ? '' : ' disabled'}>Generate Character Detail</button></form>
+      ${comic.fullDetailReady ? '' : '<p class="hint">Requires the full comic background and character measurements.</p>'}
+      ${comic.allCharactersImage ? `<form method="get" action="${base}">${hidden('panel', 0)}${hidden('stage', 7)}${showCharacters ? hidden('view', 'hide-characters') : ''}<button>${showCharacters ? 'Hide' : 'Show'} Full Comic with Characters</button></form>
+      ${showCharacters ? `<img src="${escape(comic.allCharactersImage)}" alt="Full comic with speech-free panel artwork" data-zoom>` : ''}` : ''}
       ${comic.fullImage ? `<img src="${escape(comic.fullImage)}" alt="Full Comic" data-zoom>` : '<p>No assembled comic yet. Complete the panel stages first.</p>'}
       ${status.completed.includes(7) ? '<p>Comic assembly complete.</p>' : ''}
       <h3>Full background</h3>

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { writeFileAtomic } from '../fsutil';
 import { confined } from './app';
 import { open, commitPanels, PanelError } from './panelEditor';
@@ -8,6 +8,32 @@ import { listReferences } from './referenceCompare';
 const FILE = 'stage-references.json';
 export const REFERENCE_ROOT = 'agent_docs/comic_notes/reference_images';
 const key = (stage: number, panel: number) => `${stage}-${panel}`;
+const IMAGE = /\.(?:png|jpe?g|webp|gif)$/i;
+const LIBRARY_PREFIX = String.raw`agent_docs[/\\]+comic_notes[/\\]+reference_images[/\\]+`;
+const LIBRARY_PATH = new RegExp(String.raw`(["'\x60])${LIBRARY_PREFIX}([^"'\x60<>|\r\n]+?)\1|(?<![\w./\\])${LIBRARY_PREFIX}([\w./\\-]+)`, 'gi');
+
+/** Append explicit library images and the immediate images in named library folders. */
+export function addLibraryReferences(root: string, inputs: { path: string; role: string }[], text: string, source: 'comic rules' | 'user instruction' | 'panel description'): void {
+  const library = resolve(root, REFERENCE_ROOT);
+  for (const [, , quoted, bare] of text.matchAll(LIBRARY_PATH)) {
+    const segments = (quoted ?? bare.replace(/(?<=[\w-])\.$/, '')).trim().split(/[/\\]+/).filter(Boolean);
+    if (!segments.length || segments.includes('..') || segments.includes('.')) continue;
+    const path = join(library, ...segments);
+    const add = (file: string, label = '') => {
+      if (inputs.some(input => relative(input.path, file) === '')) return;
+      inputs.push({ path: file, role: `visual reference from ${source}${label}` });
+    };
+    if (IMAGE.test(path)) {
+      add(path, source === 'user instruction' ? '' : ` (${segments.join('/')})`);
+      continue;
+    }
+    const folder = confined(library, path);
+    if (!folder || !statSync(folder).isDirectory()) continue;
+    for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isFile() && IMAGE.test(entry.name)) add(join(path, entry.name), ` (${segments.at(-1)}/${entry.name})`);
+    }
+  }
+}
 
 /** The reference chosen for a panel at stage 5 (character) or 6 (speech); undefined when none. Survives restarts (stored in the comic folder). */
 export function stageReference(dir: string, stage: number, panel: number): string | undefined {

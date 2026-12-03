@@ -65,7 +65,7 @@ it('pastes only the region and names image, box and request in the prompt', asyn
   const held = join(jobs.candidatePath(jobs.get('000_test')), '00_background_and_character.png');
   for (const [x, y, colour] of [[0, 0, [255, 0, 0]], [399, 399, [255, 0, 0]], [99, 100, [255, 0, 0]], [100, 99, [255, 0, 0]], [100, 100, [0, 0, 255]], [299, 249, [0, 0, 255]], [300, 249, [255, 0, 0]], [299, 250, [255, 0, 0]]] as const)
     expect(await at(held, x, y)).toEqual(colour);
-  jobs.accept('000_test');
+  await jobs.accept('000_test');
   expect(await at(join(dir, '00_background_and_character.png'), 100, 100)).toEqual([0, 0, 255]);
   expect(await at(join(dir, '00_background_and_character_previous.png'), 100, 100)).toEqual([255, 0, 0]);
 });

@@ -91,19 +91,54 @@ it('sends canonical cast images once per strip and preserves visual cues when a 
   expect(f.prepared).toHaveLength(0);
   expect(f.generated).toHaveLength(1);
   const [request] = f.generated;
-  expect(request.inputs).toEqual(referencePaths.map((path, i) => ({ path, role: expect.stringMatching([
-    /Roko.*identity/i, /Roko.*expression/i, /Chinese Room.*identity/i, /scale/i,
-  ][i]) })));
+  expect(request.inputs).toHaveLength(1);
+  expect(request.inputs[0].role).toMatch(/Character Reference:.*tile 1 = roko identity.*tile 2 = roko expression.*tile 3 = chinese room identity.*tile 4 = Relative cast scale/i);
+  expect(existsSync(request.inputs[0].path)).toBe(false);
   expect(request.prompt).toContain('horns sweep backward');
   const layout = JSON.parse(request.prompt.slice(request.prompt.indexOf('{')));
-  expect(layout.castScaleImage).toBe(4);
-  expect(layout.panels[0].characters[0]).toMatchObject({ identityImage: 1, expressionImage: 2 });
+  const identityImage = { image: 1, tile: 1 }, expressionImage = { image: 1, tile: 2 };
+  expect(layout.castScaleImage).toEqual({ image: 1, tile: 4 });
+  expect(layout.panels[0].characters[0]).toMatchObject({ identityImage, expressionImage });
   expect(layout.panels[1].characters).toEqual([
-    expect.objectContaining({ character: 'roko', look: expect.stringContaining('mechanical face'), identityImage: 1, expressionImage: 2 }),
-    expect.objectContaining({ character: 'Chinese Room', look: expect.stringContaining('wall monitor'), identityImage: 3 }),
+    expect.objectContaining({ character: 'roko', look: expect.stringContaining('mechanical face'), identityImage, expressionImage }),
+    expect.objectContaining({ character: 'Chinese Room', look: expect.stringContaining('wall monitor'), identityImage: { image: 1, tile: 3 } }),
     expect.objectContaining({ character: 'Max', look: expect.stringContaining('paperclip') }),
   ]);
   expect(layout.panels[1].characters[2]).not.toHaveProperty('identityImage');
+});
+
+it('attaches the console artwork named by a comic-wide folder reference', async () => {
+  const f = fixture();
+  const panelsPath = join(f.dir, 'panels.json');
+  const data = JSON.parse(readFileSync(panelsPath, 'utf8'));
+  const folder = 'agent_docs/comic_notes/reference_images/objects/kraqn_game_console';
+  data.generation_rules = 'Reference for the handheld video game: `' + folder.replaceAll('/', '\\') + '`. Use the console in both panels.';
+  data.generation_rules += ` Also use ${folder}/handheld-game-system-back-v2.png.`;
+  writeFileSync(panelsPath, JSON.stringify(data));
+  const library = join(f.root, folder);
+  mkdirSync(library, { recursive: true });
+  const back = join(library, 'handheld-game-system-back-v2.png');
+  const logo = join(library, 'kraqn-squid-k-two-color-v3.png');
+  const image = await solid();
+  writeFileSync(logo, image);
+  writeFileSync(back, image);
+  writeFileSync(join(library, 'handheld-game-system-back-v2.prompt.json'), '{}');
+
+  expect(f.start().status).toBe(303);
+  await f.idle();
+  expect(f.jobs.get(ID).state).toBe('succeeded');
+  expect(f.prepared).toHaveLength(0);
+  expect(f.generated).toHaveLength(1);
+  expect(f.generated[0].inputs).toHaveLength(1);
+  expect(f.generated[0].inputs[0].role).toMatch(/Object Reference:.*tile 1 = .*handheld-game-system-back-v2\.png.*tile 2 = .*kraqn-squid-k-two-color-v3\.png/);
+  expect(f.generated[0].prompt).toContain('Use the console in both panels.');
+  const prompt = f.generated[0].prompt;
+  expect(JSON.parse(prompt.slice(prompt.indexOf('{'))).referenceImages).toEqual(
+    [
+      { image: 1, tile: 1, role: expect.stringContaining('handheld-game-system-back-v2.png') },
+      { image: 1, tile: 2, role: expect.stringContaining('kraqn-squid-k-two-color-v3.png') },
+    ],
+  );
 });
 
 it('keeps an existing preview if generation fails and can retry directly', async () => {

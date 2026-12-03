@@ -73,7 +73,7 @@ it('can run twice and Accept publishes the latest candidate', async () => {
   expect(calls).toHaveLength(3); // the region edit plus one separately reviewed generation per seam fix
   expect(jobs.get('000_test').prompts!.filter(p => p.label === 'Prepare image prompt')).toHaveLength(3);
   const latest = readFileSync(held());
-  jobs.accept('000_test');
+  await jobs.accept('000_test');
   expect(readFileSync(join(dir, '00_background_and_character.png')).equals(latest)).toBe(true);
 });
 

@@ -4,6 +4,8 @@ import { loadPanels } from './panels';
 import { readStatus, writeStatus, type Status } from './status';
 import { backgroundFileName } from './stages/background';
 import { COMIC_FILE, FULL_BACKGROUND_FILE } from './stages/stitch';
+import { detailArtworkName } from './detailStrip';
+export { ALL_CHARACTERS_ARTIFACT, FULL_DETAIL_ARTIFACT } from './detailStrip';
 
 /** The six comic-wide stages. Stage numbers are 1-based. */
 export const NAV_STAGES = ['Panel Review', 'Background Generation', 'Full Background', 'Character Measurement', 'Panel Detail', 'Speech'] as const;
@@ -11,7 +13,6 @@ export const LAST_NAV_STAGE = NAV_STAGES.length;
 
 export const FULL_BACKGROUND_ARTIFACT = 'full_background.png';
 export const MEASUREMENTS_ARTIFACT = 'character_measurements.png';
-export const ALL_CHARACTERS_ARTIFACT = 'all_characters.png';
 export const FULL_COMIC_ARTIFACT = 'full_comic.png';
 
 /** Pseudo input recorded by `inputDigests` so a job started before a return cannot publish afterwards. */
@@ -30,8 +31,7 @@ export function stageComplete(dir: string, stage: number): boolean {
     case 2: { const n = panelCount(dir); return n > 0 && Array.from({ length: n }, (_, i) => i).every(i => exists(dir, backgroundFileName(i))); }
     case 3: return exists(dir, FULL_BACKGROUND_ARTIFACT) || exists(dir, FULL_BACKGROUND_FILE);
     case 4: return exists(dir, MEASUREMENTS_ARTIFACT);
-    // The first successful Panel Detail edit produces all_characters.png, which unlocks Speech.
-    case 5: return exists(dir, ALL_CHARACTERS_ARTIFACT);
+    case 5: return detailArtworkName(dir) !== undefined;
     case 6: return exists(dir, FULL_COMIC_ARTIFACT) || exists(dir, COMIC_FILE);
     default: return false;
   }

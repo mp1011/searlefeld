@@ -27,11 +27,11 @@ export interface ImageRequestFields {
   panelHeight: number;
   imageWidth: number;
   imageHeight: number;
-  /** The editable panel's rectangle in the full comic canvas. */
+  /** Location of the isolated panel within the full-comic reference. */
   panelBounds?: { left: number; top: number; width: number; height: number };
   characters: RequestCharacter[];
   otherCharacters: RequestBox[];
-  /** render/tweak: the panel's characters that this request must not draw (they are drawn by their own requests). */
+  /** Set for a single-character render/tweak, even if the panel has no other listed characters. */
   excludedCharacters?: string[];
   placement?: RequestBox & { feetX: number; feetY: number };
   frontLayers: { label: string; order: number }[];
@@ -59,16 +59,19 @@ export interface PreparationAdditions { userInstruction: string; attach: string[
 const rounded = (n: number) => Math.round(n);
 
 const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-const drawn = (f: ImageRequestFields) => list(f.characters.map(c => c.name));
-/** The panel's characters left out of a one-character render or revision; empty for a whole-panel request. */
-const excluded = (f: ImageRequestFields) => (f.operation === 'render' || f.operation === 'tweak') && f.characters.length ? (f.excludedCharacters ?? []).filter(n => n.trim()) : [];
+const characterTarget = (f: ImageRequestFields) => (f.operation === 'render' || f.operation === 'tweak') && f.excludedCharacters !== undefined && f.characters.length === 1 ? f.characters[0].name : undefined;
+const basisImage = (f: ImageRequestFields) => f.panelBounds ? 'Panel Basis Image' : 'Scene image';
+const characterChange = (f: ImageRequestFields) => f.operation === 'tweak' ? 'revise' : 'add';
 
 /** Outranks every other section: the panel text, the user instruction and attached panel images all describe the whole panel. */
 function scopeSection(f: ImageRequestFields): string[] {
-  const left = excluded(f);
+  const target = characterTarget(f);
   const bounds = f.panelBounds;
-  const limits = bounds ? `Edit only panel ${f.panelNumber} inside the rectangle x=${bounds.left}, y=${bounds.top}, width=${bounds.width}, height=${bounds.height}. These coordinates start at the top-left pixel of the full comic canvas. Return the full canvas and keep every pixel outside the rectangle unchanged, including the gutters and other panels. This limit overrides all other instructions.` : '';
-  const cast = left.length ? `Draw only ${drawn(f)}. Do not draw ${list(left)}: ${left.length > 1 ? 'they are' : 'that character is'} drawn into this panel by a separate request. If the scene image already shows ${list(left)}, leave them exactly as they are; otherwise leave their place empty. This rule outranks everything below: the Panel description, the User Instruction and any attached panel image may show or mention the whole cast, but use them only for ${drawn(f)}.` : '';
+  const limits = bounds ? `Edit the Panel Basis Image in isolation. Return only the edited panel, filling the entire output image. The panel occupies x=${bounds.left}, y=${bounds.top}, width=${bounds.width}, height=${bounds.height} in the Full Comic reference. Output and Composition coordinates start at the top-left of the panel crop. Omit gutters and other panels.` : '';
+  const basis = basisImage(f);
+  const others = list((f.excludedCharacters ?? []).filter(name => name.trim()));
+  const absent = others ? ` Do not add ${others} if absent from the ${basis}.` : '';
+  const cast = target ? `${target} is the only character to ${characterChange(f)}. Keep every other character visible in the ${basis} in the complete output scene, preserving their appearance, pose, position and props. Do not introduce any other characters.${absent} Use the ${basis} to determine who is already present. Panel descriptions, placement guides and reference images do not establish presence. This scope overrides the User Instruction and all sections below.` : '';
   return limits || cast ? [`# Scope\n${[limits, cast].filter(Boolean).join('\n\n')}`] : [];
 }
 
@@ -77,7 +80,7 @@ function precedenceSection(f: ImageRequestFields): string {
   const tweak = f.operation === 'tweak';
   const hasComposition = !!f.placement || f.frontLayers.length > 0 || f.operation === 'render' || tweak || (!!f.subject && f.subject !== 'scene');
   const layers = [
-    ...(f.panelBounds || excluded(f).length ? ['**Scope** — where the image may be edited, which characters may be drawn, and leaving existing characters as they are.'] : []),
+    ...(f.panelBounds || characterTarget(f) ? ['**Scope** — where the image may be edited, which character may be added or revised, and which existing characters must be retained.'] : []),
     tweak ? '**User Instruction** and **Revision** — the requested change to the previous image. The previous image is only the starting point: its details are kept only where they do not conflict with this layer or the layers above it, and the requested change may adjust connected body parts as needed for a natural result.' : "**User Instruction** — the user's request for this image.",
     ...(hasComposition ? ['**Composition** — the current scene (its camera angle, perspective and environment), placement and scale. The scene decides perspective unless the User Instruction explicitly asks otherwise; earlier panels or the previous image never override it.'] : []),
     '**Panel** and **Characters** — what this panel of the comic calls for.',
@@ -88,12 +91,15 @@ function precedenceSection(f: ImageRequestFields): string {
 
 /** What each attached image is for, and what it must not be used for. */
 function attachmentRoles(f: ImageRequestFields): string {
+  const cast = characterTarget(f);
+  const sceneRole = cast ? 'supplies the existing cast, scene, camera angle, perspective and environment.' : 'supplies the current camera angle, perspective and environment.';
   return ['# Attached Images',
-    f.panelBounds ? '- Scene: the full comic canvas. Use the selected panel for camera angle, perspective and environment and the other panels for continuity.' : '- Scene: supplies the current camera angle, perspective and environment.',
-    ...(f.operation === 'tweak' ? ['- Previous image: supplies the starting character; it does not fix the pose or camera angle.'] : []),
-    ...(f.placement ? [`- Placement guide: supplies position and scale only, not appearance.${f.panelBounds ? ' It shows a close-up of the selected panel. Use the Composition coordinates for placement on the full canvas.' : ''}`] : []),
+    f.panelBounds ? `- Panel Basis Image: ${sceneRole}\n- Full Comic: supplies continuity across panels.` : `- Scene: ${sceneRole}`,
+    ...(f.operation === 'tweak' && !f.panelBounds ? ['- Previous image: supplies the starting character; it does not fix the pose or camera angle.'] : []),
+    ...(f.placement ? [`- ${f.panelBounds ? 'Character Measurement: single-panel placement guide. It supplies' : 'Placement guide: supplies'} position and scale only, not appearance.`] : []),
     "- Identity references: supply the character's design (face, proportions, colours), not pose.",
     '- Earlier panels, when attached: supply continuity (props, design, setting), not camera angle or body orientation, unless the User Instruction explicitly asks to match a pose.',
+    ...(cast ? [`- The ${basisImage(f)} determines which characters are present. Use other panel images for continuity within Scope and keep absent characters out of the output.`] : []),
   ].join('\n');
 }
 
@@ -106,8 +112,7 @@ function generalRules(f: ImageRequestFields): string[] {
     '- Keep every detail of the attached scene that remains inside the frame — small fixtures, outlets, trim, wall decorations, furniture, clutter and lighting — unchanged in appearance, size and placement. Do not move off-camera objects into view.',
     ...(names.includes('roko') ? ['- Roko\'s two main crown horns sweep backward toward the rear of his skull, away from his forehead, eyes and nose; the tips never curl forward over his face. Keep the smaller lateral horns. "Backward" follows his head through every turn, tilt and slouch, not a fixed page direction.'] : []),
     ...(names.includes('chinese room') ? ['- Chinese Room is only the wall monitor, with his face drawn as printer dots on it. Do not draw a free-standing body; the human behind the wall stays unseen.'] : []),
-    ...excluded(f).map(n => `- Do not draw ${n} (drawn by a separate request).`),
-    '- No characters other than those listed under **Characters** (and any already in the scene image).',
+    ...(!characterTarget(f) ? ['- No characters other than those listed under **Characters** (and any already in the scene image).'] : []),
   ];
 }
 
@@ -131,21 +136,28 @@ function renderExtractionPrompt(f: ImageRequestFields): string {
 export function renderImagePrompt(f: ImageRequestFields): string {
   if (isEditOperation(f.operation)) return renderEditPrompt(f);
   if (f.operation === 'extract') return renderExtractionPrompt(f);
-  const only = excluded(f).length ? ` that draws only ${drawn(f)}` : '';
+  const target = characterTarget(f);
+  const basis = basisImage(f);
+  const task = target ? ` to ${characterChange(f)} ${target} in the complete scene` : '';
   const out: string[] = [
-    `Create one image for ${f.panelNumber > 0 ? `panel ${f.panelNumber} of` : 'the finished, stitched strip of'} the comic "${f.comicTitle}"${only}. The attached images and the sections below are everything you need. Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.`,
+    `Create one image for ${f.panelNumber > 0 ? `panel ${f.panelNumber} of` : 'the finished, stitched strip of'} the comic "${f.comicTitle}"${task}. The attached images and the sections below are everything you need. Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.`,
     ...scopeSection(f),
     precedenceSection(f),
-    `# Panel\n${f.panelDescription.trim() || 'No description.'}${only ? `\n\nThis describes the whole finished panel; this image adds only ${drawn(f)}.` : ''}\n\nThe panel is ${f.panelWidth}% of the page wide and ${f.panelHeight}% tall; the ${f.panelBounds ? 'full comic canvas' : 'image'} is ${f.imageWidth}x${f.imageHeight} px.`,
+    `# Panel\n${f.panelDescription.trim() || 'No description.'}${target ? '\n\nThis describes the whole finished panel. Follow Scope for the cast in this request.' : ''}\n\nThe panel is ${f.panelWidth}% of the page wide and ${f.panelHeight}% tall; the image is ${f.imageWidth}x${f.imageHeight} px.`,
     ...(f.characters.length ? [`# Characters\n${f.characters.map(c => [`## ${c.name}`, `- **Action:** ${c.action.trim() || 'none'}`, `- **Mood:** ${c.mood.trim() || 'neutral'}`, ...(c.look ? [`- **Look:** ${c.look}`] : []), `- **Identity:** match the attached reference sheet for ${c.name} in face, proportions and colours.`].join('\n')).join('\n\n')}`] : []),
   ];
-  if (f.otherCharacters.length) out.push(`## Other characters (scale only)\nThese characters are in the panel but are not part of this request. Use them only to judge relative size. Do not draw them unless they are already in the scene image; if they are, leave them exactly as they are.\n${f.otherCharacters.map(o => `- ${o.name} (${o.posture}): box ${box(o)}.`).join('\n')}`);
+  if (f.otherCharacters.length) out.push(`## Other character measurements\nThese boxes guide relative scale. The ${basis} determines which characters are present.\n${f.otherCharacters.map(o => `- ${o.name} (${o.posture}): box ${box(o)}.`).join('\n')}`);
   const composition: string[] = [];
-  if (f.placement) composition.push(`${f.placement.name} is ${f.placement.posture}. Their whole figure must fit the box ${box(f.placement)}, so they are ${rounded(f.placement.height)} px tall in total, with their feet at (${rounded(f.placement.feetX)}, ${rounded(f.placement.feetY)}). The attached placement guide shows this box as a translucent silhouette (other characters outlined). Use it only for position and size, not appearance; do not copy the silhouette or outlines into the image.`);
+  if (f.placement) composition.push(`${f.placement.name} is ${f.placement.posture}. Their whole figure must fit the box ${box(f.placement)}, so they are ${rounded(f.placement.height)} px tall in total, with their feet at (${rounded(f.placement.feetX)}, ${rounded(f.placement.feetY)}). The ${f.panelBounds ? 'Character Measurement image' : 'attached placement guide'} shows the selected character as a translucent silhouette and other measured characters as outlined boxes. Use it only for position and size, not appearance; do not copy the silhouette or outlines into the image.`);
   if (f.frontLayers.length) composition.push(`## In front of the character\nThese parts of the scene sit in front of the character and must partly hide them where they overlap. Each is attached as a transparent layer of the same scene:\n${f.frontLayers.map(l => `- ${l.label} (layer ${l.order})`).join('\n')}`);
-  if (f.operation === 'render' || (f.subject && f.subject !== 'scene')) composition.push('## Keep the scene unchanged\nDraw the character into the attached scene image as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, colours, lighting and any characters already present exactly as they are.');
+  if (f.operation === 'render' || (f.subject && f.subject !== 'scene')) {
+    const integration = target ? `Integrate the ${f.operation === 'tweak' ? 'revised' : 'new'} ${target} into the ${basis}` : 'Draw the character into the attached scene image';
+    composition.push(`## Keep the scene unchanged\n${integration} as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, colours, lighting and ${target ? 'other characters' : 'any characters'} already present exactly as they are.`);
+  }
   if (composition.length) out.push(`# Composition\n${composition.join('\n\n')}`);
-  if (f.operation === 'tweak') out.push(`# Revision\nThe attached previous image is the current version of this panel's ${f.subject || 'image'}. ${f.panelBounds ? 'Use it to revise the selected panel in the full comic canvas. Keep' : 'Produce a revised version of it: keep'} what it shows except what the **User Instruction** changes, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
+  if (f.operation === 'tweak') out.push(target
+    ? `# Revision\nStart with ${target} as shown in the ${f.panelBounds ? basis : 'previous image'}. Apply the **User Instruction** to ${target} and return the complete scene based on the ${basis}. Follow **Scope** for all other characters.`
+    : `# Revision\nThe attached ${f.panelBounds ? 'Panel Basis Image' : 'previous image'} is the current version of this panel's ${f.subject || 'image'}. Produce a revised version of it: keep what it shows except what the **User Instruction** changes, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
   if (f.operation === 'render' || f.operation === 'tweak') out.push(attachmentRoles(f));
   out.push(`# General Instructions\n${generalRules(f).join('\n')}`);
   out.push(`# User Instruction\n${f.userInstruction.trim() || 'None. Follow the sections above.'}`);
@@ -155,11 +167,12 @@ export function renderImagePrompt(f: ImageRequestFields): string {
 
 /** Everything the preparation agent is told: it fills one section and the image list, nothing else. */
 export function templatePreparationPrompt(f: ImageRequestFields, rendered: string, attach: RequestImage[], available: { panel: number; path: string }[], output: string, allowMissingReferences = false): string {
+  const target = characterTarget(f);
   return [
     'PREPARE IMAGE REQUEST ONLY. Do not generate, edit, or publish any images. Do not invoke image generation.',
     'The image prompt below is already complete and is filled in by code. You may NOT rewrite it. Your only jobs: (1) restate the User Instruction with every reference resolved (for example "match Panel 1" becomes "match the game consoles in the attached Panel 1 image"), (2) list in `unresolved` any reference you cannot settle, instead of guessing, and (3) if the request needs a finished panel image listed under available, add its path to `attach`.',
     ...(allowMissingReferences ? ['When a reference image is absent, name it in `missingReferences` rather than `unresolved`. Retain descriptive instructions even when their image reference is unavailable. Use `unresolved` for ambiguous choices between existing images.'] : []),
-    ...(excluded(f).length ? [`This request draws only ${drawn(f)}. When the instruction points at another panel or image, restate it in terms of ${drawn(f)} alone (for example "match ${drawn(f)}'s pose in the attached Panel 1 image"); never ask for ${list(excluded(f))} to be drawn or copied.`] : []),
+    ...(target ? [`${target} is the only character to ${characterChange(f)}. Use other panels as continuity references within Scope (for example, "match ${target}'s pose in the attached Panel 1 image"). Keep other characters already visible in the ${basisImage(f)} and leave absent characters out. Restate references without asking to remove, revise or import other characters.`] : []),
     `Attached images (already decided): ${JSON.stringify(attach)}`,
     `Available finished panel images (open one only if the request needs it): ${JSON.stringify(available)}`,
     `Prompt, for context:\n${rendered}`,

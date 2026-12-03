@@ -4,16 +4,18 @@ import { loadPanels, type Panel } from '../panels';
 import sharp from 'sharp';
 import { bubbleTexts, defaultBubbles, loadFont, reconcileBubbles, renderBubblesLayer, speakers } from './bubbles';
 import { characterFileName } from './character';
-import { composite } from './layers';
+import { overlay } from './layers';
 import { reviewPanels, type PanelResult } from './review';
 import type { StageContext, StageHandler } from './index';
 import { validateCharacterPrerequisites } from '../characterValidity';
 import { randomUUID } from 'node:crypto';
-import { inputDigests, type StagedTemp } from '../staged';
+import { assertInputsUnchanged, inputDigests, type StagedTemp } from '../staged';
 import { validScene } from '../uiCharacter';
 import { fileDigest, writeFileAtomic } from '../fsutil';
-import { ALL_CHARACTERS_ARTIFACT, FULL_COMIC_ARTIFACT } from '../navigation';
+import { FULL_COMIC_ARTIFACT } from '../navigation';
+import { assertCanvas, detailInputFiles, detailArtworkName } from '../detailStrip';
 import { renderFullComic } from './fullComic';
+import { panelRect, readComicLayout } from './stitch';
 
 export const SPEECH_STAGE = 6;
 
@@ -51,25 +53,27 @@ export async function ensureBubbles(comicDir: string, index: number): Promise<bo
   return true;
 }
 
-async function imageSize(path: string): Promise<{ width: number; height: number }> {
-  const { width, height } = await sharp(path).metadata();
+async function imageSize(source: Buffer | string): Promise<{ width: number; height: number }> {
+  const { width, height } = await sharp(source).metadata();
   return { width: width!, height: height! };
 }
 
 /** Draws the panel's saved bubbles into a transparent layer the size of the character image, and composites it. */
-async function drawSpeech(panel: Panel, source: string, layer: string, out: string): Promise<void> {
+async function drawSpeech(panel: Panel, source: Buffer | string, layer: string, out: string): Promise<void> {
   const size = await imageSize(source);
   const all = panel.bubbles ?? [];
   const texts = bubbleTexts(panel, all);
   const bubbles = all.filter((_, i) => texts[i]);
-  writeFileSync(layer, await renderBubblesLayer(panel, bubbles, size));
-  await composite(layer, source, out);
+  const balloonLayer = await renderBubblesLayer(panel, bubbles, size);
+  writeFileSync(layer, balloonLayer);
+  writeFileSync(out, await overlay(typeof source === 'string' ? readFileSync(source) : source, balloonLayer));
 }
 
 /** Browser operation: preserve published output and approvals until generation succeeds. */
 export async function generatePanelSpeech(ctx: StageContext, index: number): Promise<void> {
   const staged = await stagePanelSpeech(ctx, index);
   try {
+    assertInputsUnchanged(ctx.comicDir, staged.inputs);
     for (const f of staged.files) writeFileAtomic(join(ctx.comicDir, f.name), readFileSync(f.temp));
   } finally { for (const f of staged.files) rmSync(f.temp, { force: true }); }
 }
@@ -80,18 +84,28 @@ export async function stagePanelSpeech(ctx: StageContext, index: number): Promis
   const panelsPath = join(ctx.comicDir, 'panels.json');
   await ensureBubbles(ctx.comicDir, index);
   const text = readFileSync(panelsPath, 'utf8');
-  const panel = loadPanels(text).panels[index];
+  const { panels } = loadPanels(text);
+  const panel = panels[index];
   if (!panel || panel.style === 'sketch') throw new Error('UI speech generation requires a non-sketch panel.');
   const source = join(ctx.comicDir, characterFileName(index));
   const digest = fileDigest(source);
-  const shared = existsSync(join(ctx.comicDir, ALL_CHARACTERS_ARTIFACT));
-  const inputs = inputDigests(ctx.comicDir, ['panels.json', characterFileName(index), ...(shared ? [ALL_CHARACTERS_ARTIFACT] : [])]);
+  const shared = detailArtworkName(ctx.comicDir);
+  const inputs = inputDigests(ctx.comicDir, ['panels.json', characterFileName(index)], detailInputFiles());
   const layer = join(ctx.comicDir, `${randomUUID()}.speech.png`);
   const out = join(ctx.comicDir, `${randomUUID()}.speech-composite.png`);
   const strip = join(ctx.comicDir, `${randomUUID()}.full-comic.png`);
   try {
-    await drawSpeech(panel, source, layer, out);
-    // The lettered strip is rebuilt from every panel's saved balloons over the untouched all_characters.png.
+    let artwork: Buffer | string = source;
+    if (shared) {
+      const canvas = readFileSync(join(ctx.comicDir, shared));
+      const layout = readComicLayout(ctx.comicDir, panels);
+      await assertCanvas(canvas, layout);
+      const { width, height } = await imageSize(source);
+      const crop = await sharp(canvas).extract(panelRect(layout.panels[index])).png().toBuffer();
+      artwork = await sharp(crop).resize(width, height, { fit: 'fill' }).png().toBuffer();
+    }
+    await drawSpeech(panel, artwork, layer, out);
+    // Rebuild the lettered strip from the saved balloons and shared speech-free artwork.
     if (shared) writeFileSync(strip, await renderFullComic(ctx.comicDir));
     if (readFileSync(panelsPath, 'utf8') !== text || fileDigest(source) !== digest || !validScene(ctx.comicDir, index)) throw new Error('Speech inputs changed during generation. Retry.');
     return { files: [{ name: speechLayerFileName(index), temp: layer }, { name: speechFileName(index), temp: out }, ...(shared ? [{ name: FULL_COMIC_ARTIFACT, temp: strip }] : [])], inputs };

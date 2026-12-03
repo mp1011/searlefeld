@@ -124,7 +124,19 @@ it.each([
     : `Create a 2400 x 2400 image, based on "${background}", with the following additions: ${tweak}`;
   expect(job(f)).toMatchObject({ state: 'awaiting_review' });
   const attempts = failFirst ? 2 : 1;
-  expect(calls).toEqual(Array(attempts).fill(prompt));
+  expect(calls).toHaveLength(attempts);
+  for (const call of calls) {
+    if (!single) {
+      expect(call).toBe(prompt);
+      continue;
+    }
+    const [scope, instruction] = call.split('\n\n');
+    expect(scope).toContain('Add or revise only Ailan.');
+    expect(scope).toContain(`Use the ${context ? 'image to modify' : 'panel background'} to determine who is present.`);
+    expect(scope).toContain('Return the complete scene, keeping every other character already visible there');
+    expect(scope).toContain('Leave other characters absent from that scene out of the output.');
+    expect(instruction).toBe(prompt);
+  }
   expect(inputs).toEqual(Array(attempts).fill(context ? [current, background] : [background]));
   for (const command of commands) {
     expect(command.startsWith('GENERATE BASIC IMAGE.')).toBe(true);

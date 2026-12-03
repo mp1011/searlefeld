@@ -16,7 +16,7 @@ import { onepassImageName } from '../editor/characterStore';
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
 
-it('uses the stitched canvas for the basic single-character action and publishes a panel crop', async () => {
+it('generates an isolated panel in the basic single-character action and publishes it into the strip', async () => {
   const root = mkdtempSync(join(tmpdir(), 'editor-character-basic-')); roots.push(root);
   const dir = join(root, 'comic_src/000_test'); mkdirSync(dir, { recursive: true });
   const panels = panelsTemplate('scene.md');
@@ -26,17 +26,21 @@ it('uses the stitched canvas for the basic single-character action and publishes
   const bg = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'red' } }).png().toBuffer();
   writeFileSync(join(dir, '00_background.png'), bg);
   const reference = await stitchComic(dir, { names: () => '00_background.png', output: FULL_BACKGROUND_FILE });
+  const crop = await sharp(reference).extract({ left: 4, top: 4, width: 2392, height: 2392 }).raw().toBuffer();
   const jobs = new EditorJobs(root, { runInteractive: async () => { throw new Error('interactive'); }, runNonInteractive: async (_, prompt) => {
     expect(prompt).toMatch(/^GENERATE BASIC IMAGE/);
     const request = JSON.parse(prompt.slice(prompt.indexOf('{\n')));
     expect(request.prompt).toContain('x=4, y=4, width=2392, height=2392');
-    expect(readFileSync(request.inputs[0].path)).toEqual(readFileSync(reference));
+    expect(request.prompt).toContain('Return only the edited panel');
+    expect((await sharp(request.inputs[0].path).raw().toBuffer()).equals(crop)).toBe(true);
+    expect(readFileSync(request.inputs[1].path)).toEqual(readFileSync(reference));
     await sharp({ create: { width: 2400, height: 2400, channels: 3, background: 'blue' } }).png().toFile(request.destination);
     return { exitCode: 0, output: '' };
   } });
   const path = '/comics/000_test/character-generate';
   expect(routeActions(jobs, 'POST', path, 'panel=1&character=0&generation=basic&tweak=Raise+arms').status).toBe(303);
   await expect.poll(() => jobs.get('000_test').state, { timeout: 15000 }).toBe('awaiting_review');
+  expect(String(routeActions(jobs, 'GET', '/jobs/000_test').body)).toContain('Generated at 2400×2400 px and resized to 2392×2392 px');
   expect((await routeCropAction(jobs, 'POST', '/jobs/000_test/generated/accept'))?.status).toBe(303);
   const saved = await sharp(join(dir, onepassImageName(0, 'Guest'))).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   expect(saved.info).toMatchObject({ width: 2400, height: 2400 });

@@ -18,6 +18,7 @@ const STYLE = [
   'img{width:100%;max-height:550px;object-fit:contain}img[data-zoom]{cursor:zoom-in}.placeholder{padding:48px 20px;background:#eae7df;color:#555;text-align:center;border-radius:8px}',
   '[role=alert]{color:#9a2525;white-space:pre-wrap;overflow-wrap:anywhere}section{margin-bottom:16px}p{line-height:1.5}',
   '.topbar{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 20px;margin-bottom:12px}.topbar h1{font-size:1.6rem;margin:0}.hint{font-size:.85rem;color:#6b6b6b;margin:0}',
+  '.detail-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}.detail-choices fieldset{min-width:0;margin:0;border-radius:8px}.detail-choices img{max-height:180px}',
   // Editor shell: sticky compact panel list, comic stage list, then the stage and Compare panes side by side.
   '.editor{display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px;align-items:start}',
   '.panels{display:flex;flex-direction:column;gap:8px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}',

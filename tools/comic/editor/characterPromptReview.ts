@@ -7,9 +7,9 @@ import { COMIC_SRC_DIR } from '../scaffold';
 import { holdGenerated, holdsGenerated } from './characterGenerated';
 import { prepareOnepass, type OnepassPlan } from './characterOnepass';
 import { parseAdditions, templatePreparationPrompt, withUserInstruction } from './imageRequest';
-import { generateReviewedImage, recoverReviewedImage, reviewedSaveRecovery } from '../reviewedImage';
-import { assertPromptCurrent, contextDigests, panelImageCatalog, preparationPrompt, preparedPrompt, reviewContents, type PreparedPrompt } from './promptReview';
-import { referenceNote, stageReference, REFERENCE_ROOT } from './referenceChoice';
+import { generateReviewedImage, MAX_REFERENCE_IMAGES, recoverReviewedImage, reviewedSaveRecovery } from '../reviewedImage';
+import { assertPromptCurrent, contextDigests, panelImageCatalog, preparationPrompt, preparedPrompt, promptInput, reviewContents, type PreparedPrompt } from './promptReview';
+import { addLibraryReferences, referenceNote, stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { prepareTweak } from './characterTweak';
 import { prepareExtraction, publishExtraction } from './extractCharacter';
 import { PanelError } from './panelEditor';
@@ -27,13 +27,16 @@ import { confined } from './app';
 import { readStatus } from '../status';
 import { readCharacterRecord, renderImageName } from './characterStore';
 import { FULL_BACKGROUND_FILE } from '../stages/stitch';
+import { emptySlotRole, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSheet, referenceSlot } from './referenceSlots';
+import { publishFullDetail } from './fullDetailPublish';
 
 /** `scene`: full-scene render held for acceptance; `candidate`: tweak of the held candidate, which stays in place until a generation succeeds. */
-export interface CharacterPromptReview { plan: OnepassPlan; request: PreparedPrompt; message?: string; flow?: 'basic' | 'scene' | CandidateFlow; target?: string }
+export interface CharacterPromptReview { plan: OnepassPlan; request: PreparedPrompt; message?: string; flow?: 'basic' | 'scene' | 'full-detail' | CandidateFlow; target?: string }
 export type ReviewRun = (prompt: string, label: string, hooks?: Pick<RunHooks, 'generates' | 'reviewed'>) => Promise<CodexResult>;
 
 /** Library sheets and added references are optional. Keep the plan's source images, masks and guides. */
-export function panelPrompt(root: string, { plan, request }: CharacterPromptReview): { request: PreparedPrompt; missing: string[] } {
+export function panelPrompt(root: string, { plan, request, flow }: CharacterPromptReview): { request: PreparedPrompt; missing: string[] } {
+  if (flow === 'full-detail') return { request, missing: request.missingReferences ?? [] };
   const referenceRoot = join(root, REFERENCE_ROOT);
   const required = new Set(plan.inputs.filter(({ path }) => {
     const rel = relative(referenceRoot, path);
@@ -80,6 +83,29 @@ export function assertReviewContext(root: string, job: Job, plan: OnepassPlan): 
   }
 }
 
+async function prepareReferenceSlots(root: string, dir: string, plan: OnepassPlan, request: PreparedPrompt): Promise<PreparedPrompt> {
+  if (!plan.fullComic && request.inputs.length <= MAX_REFERENCE_IMAGES) return request;
+  const effective = panelPrompt(root, { plan, request });
+  const seen = new Set<string>();
+  const unique = effective.request.inputs.filter(({ path }) => {
+    if (seen.has(path)) return false;
+    seen.add(path);
+    return true;
+  });
+  const inputs = [];
+  const isolated = !!plan.fullComic?.basis;
+  for (const slot of isolated ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS) {
+    const sources = unique.filter((image, index) => referenceSlot(image, index) === slot.id);
+    if (!sources.length) continue;
+    const sheet = await referenceSheet(dir, sources, slot.role, plan.temporaryInputs);
+    inputs.push(promptInput(root, dir, sheet.path, sheet.role));
+  }
+  const roles = inputs.map(({ role }, i) => `- Image ${i + 1}, ${role}`).join('\n');
+  const basis = isolated ? 'Panel Basis Image' : 'Basis Image';
+  return { ...request, inputs, referenceSlots: true, missingReferences: effective.missing,
+    prompt: `${request.prompt}\n\n# Reference images\n${roles}\nUse the ${basis} as the edit target. When attached, use the Measurement image only for positioning and scale. Each tile in a reference sheet is a separate source.` };
+}
+
 /** Builds a direct image request from the form and the currently displayed panel or character image. */
 export async function prepareBasicCharacterPrompt(root: string, job: Job): Promise<CharacterPromptReview> {
   const dir = resolve(root, COMIC_SRC_DIR, job.comic);
@@ -107,26 +133,37 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
   const previous = job.basic?.context ? target : undefined;
   if (job.basic?.context && !previous) throw new PanelError('Generate an image before using it as context.', 409);
   const text = job.onepass?.tweak ?? job.instructions ?? '';
+  const rules = readGenerationRules(dir);
   if (job.onepass && existsSync(join(dir, FULL_BACKGROUND_FILE))) {
     const plan = await prepareOnepass(root, job.comic, job.panel!, job.onepass.character, text, previous ? { current: previous } : undefined, true);
     try {
-      const request = preparedPrompt(root, dir, { prompt: plan.prompt, inputs: plan.inputs, destination: plan.destination, options: {}, unresolved: [] }, plan.destination);
+      addLibraryReferences(root, plan.inputs, text, 'user instruction');
+      addLibraryReferences(root, plan.inputs, rules, 'comic rules');
+      const request = await prepareReferenceSlots(root, dir, plan, preparedPrompt(root, dir, { prompt: plan.prompt, inputs: plan.inputs, destination: plan.destination, options: {}, unresolved: [] }, plan.destination));
       assertReviewContext(root, job, plan);
       return { flow: 'basic', plan, request, target: plan.fullComic?.source };
     } catch (error) { cleanPromptReview(plan); throw error; }
   }
   const { width, height } = panelPixelSize(panel);
-  const prompt = previous
+  const instruction = previous
     ? `Modify the image "${previous}" with the following changes: ${text}. If you need to reposition a character, refer to "${background}" to see what was behind the character. The new image should be ${width} x ${height}.`
     : `Create a ${width} x ${height} image, based on "${background}", with the following additions: ${text}`.trimEnd();
+  const scope = job.onepass
+    ? `Add or revise only ${panel.characters[job.onepass.character].character}. Use the ${previous ? 'image to modify' : 'panel background'} to determine who is present. Return the complete scene, keeping every other character already visible there with their appearance, pose, position and props intact. Leave other characters absent from that scene out of the output. This scope overrides the instructions below.\n\n`
+    : '';
+  const prompt = scope + instruction + (rules ? rulesBlock(rules) : '');
   const inputs = [
     ...(previous ? [{ path: previous, role: 'image to modify' }] : []),
     { path: background, role: 'panel background' },
   ];
+  addLibraryReferences(root, inputs, text, 'user instruction');
+  addLibraryReferences(root, inputs, rules, 'comic rules');
   const destination = join(dir, `${randomUUID()}.basic.png`);
   const plan = { prompt, destination, inputs, temporaryInputs: [], context: contextDigests(dir, watched) };
-  const request = preparedPrompt(root, dir, { prompt, inputs, destination, options: {}, unresolved: [] }, destination);
-  return { flow: 'basic', plan, request, ...(target ? { target } : {}) };
+  try {
+    const request = await prepareReferenceSlots(root, dir, plan, preparedPrompt(root, dir, { prompt, inputs, destination, options: {}, unresolved: [] }, destination));
+    return { flow: 'basic', plan, request, ...(target ? { target } : {}) };
+  } catch (error) { cleanPromptReview(plan); throw error; }
 }
 
 /** Edit target is a retained copy of the held candidate; the held file itself is only replaced after a successful reviewed generation. */
@@ -162,15 +199,10 @@ export async function prepareCharacterPrompt(root: string, job: Job, run: Review
   try {
     const reference = stageReference(dir, 5, job.panel!);
     if (reference) plan.inputs.push({ path: join(root, REFERENCE_ROOT, reference), role: 'user-chosen visual reference' });
+    const rules = readGenerationRules(dir);
+    addLibraryReferences(root, plan.inputs, plan.request?.userInstruction ?? '', 'user instruction');
+    addLibraryReferences(root, plan.inputs, rules, 'comic rules');
     if (plan.request) {
-      // Explicit repo-relative library paths belong in the review even if preparation only restates the instruction.
-      const references = /(?<![\w./\\])agent_docs[/\\]comic_notes[/\\]reference_images[/\\]([^"'<>|`\r\n]+?\.(?:png|jpe?g|webp|gif))(?=$|[\s"'`),.;!?])/gi;
-      for (const [, file] of plan.request.userInstruction.matchAll(references)) {
-        const segments = file.split(/[/\\]/);
-        if (segments.includes('..')) continue;
-        const path = join(root, REFERENCE_ROOT, ...segments);
-        if (!plan.inputs.some(input => relative(input.path, path) === '')) plan.inputs.push({ path, role: 'visual reference from user instruction' });
-      }
       const available = plan.available ?? [];
       const additions = await runTemplatePreparation(root, dir, plan, available, output, run);
       assertReviewContext(root, job, plan);
@@ -179,14 +211,15 @@ export async function prepareCharacterPrompt(root: string, job: Job, run: Review
       const prompt = withUserInstruction(plan.prompt, additions.userInstruction);
       const request = preparedPrompt(root, dir, { prompt, inputs: attach, available: rest, options: {}, destination: plan.destination, unresolved: additions.unresolved }, plan.destination);
       if (additions.missingReferences?.length) request.missingReferences = additions.missingReferences;
-      return { plan, request, ...(flow ? { flow, ...(candidate ? { target: candidate.path } : {}) } : {}) };
+      const slotted = await prepareReferenceSlots(root, dir, plan, request);
+      assertReviewContext(root, job, plan);
+      return { plan, request: slotted, ...(flow ? { flow, ...(candidate ? { target: candidate.path } : {}) } : {}) };
     }
-    const rules = readGenerationRules(dir);
     const instructions = `Read the visual reference guidance at ${join(root, 'agent_docs/03_image_gen.md')} and resolve its applicable references into this request.\n\n`
       + plan.prompt + referenceNote(root, dir, job.kind, job.panel) + (rules ? rulesBlock(rules) : '');
     const result = await run(preparationPrompt(instructions, plan.destination, output, panelImageCatalog(dir), plan.inputs), 'Prepare image prompt');
     if (result.exitCode !== 0) throw new Error(`Prompt preparation failed (exit ${result.exitCode}): ${result.output}`);
-    const request = preparedPrompt(root, dir, JSON.parse(readFileSync(output, 'utf8')), plan.destination);
+    const request = await prepareReferenceSlots(root, dir, plan, preparedPrompt(root, dir, JSON.parse(readFileSync(output, 'utf8')), plan.destination));
     assertReviewContext(root, job, plan);
     return { plan, request, ...(flow ? { flow, ...(candidate ? { target: candidate.path } : {}) } : {}) };
   } catch (error) { cleanPromptReview(plan); throw error; }
@@ -203,15 +236,33 @@ async function runTemplatePreparation(_root: string, dir: string, plan: OnepassP
 export function editCharacterPrompt(root: string, job: Job, form: URLSearchParams): CharacterPromptReview {
   const review = job.promptReview!;
   assertReviewContext(root, job, review.plan);
+  if (review.flow === 'full-detail') {
+    const prompt = form.get('prompt');
+    if (!prompt?.trim() || prompt.length > 100_000) throw new PanelError('Enter a full image prompt of at most 100,000 characters.', 422);
+    return { ...review, request: { ...review.request, prompt, revision: randomUUID() }, message: 'Edits saved. Review the updated prompt before generating.' };
+  }
   const paths = form.getAll('path'), roles = form.getAll('role');
   if (paths.length !== roles.length) throw new PanelError('Every image needs a role.', 422);
-  if (review.plan.fullComic && paths[0]?.trim() !== review.plan.fullComic.source) throw new PanelError('Keep the full comic canvas as the first image input.', 422);
+  const full = review.plan.fullComic;
+  if (full?.basis && (
+    paths[0]?.trim() !== full.basis || paths[1]?.trim() !== full.source
+    || referenceSlot({ path: paths[1], role: roles[1].trim() }) !== 'full-comic'
+  )) throw new PanelError('Keep Panel Basis Image and Full Comic as the first two image inputs.', 422);
+  if (full && !full.basis && paths[0]?.trim() !== full.source) throw new PanelError('Keep the full comic canvas as the first image input.', 422);
   let options: unknown;
   try { options = JSON.parse(form.get('options') ?? '{}'); } catch { throw new PanelError('Generation options must be valid JSON.', 422); }
+  const inputs = paths.map((path, i) => ({ path: path.trim(), role: roles[i].trim() })).filter(({ path, role }) =>
+    path || (role && !(review.request.referenceSlots && (full?.basis ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS).some(slot => emptySlotRole(slot.role) === role))));
   const request = preparedPrompt(root, join(root, COMIC_SRC_DIR, job.comic), {
-    prompt: form.get('prompt'), inputs: paths.map((path, i) => ({ path: path.trim(), role: roles[i].trim() })).filter(i => i.path || i.role), options,
+    prompt: form.get('prompt'), inputs, options,
     destination: review.request.destination, ...(review.request.available ? { available: review.request.available } : {}), unresolved: (form.get('unresolved') ?? '').split(/\r?\n/).map(s => s.trim()).filter(Boolean),
   }, review.plan.destination);
+  if (request.inputs.length > MAX_REFERENCE_IMAGES) throw new PanelError(`Use at most ${MAX_REFERENCE_IMAGES} reference images.`, 422);
+  if (review.request.referenceSlots) {
+    const slots = request.inputs.map(referenceSlot);
+    if (new Set(slots).size !== slots.length) throw new PanelError('Use one image per reference slot.', 422);
+    request.referenceSlots = true;
+  }
   if (review.request.missingReferences) request.missingReferences = review.request.missingReferences;
   return { ...review, request, message: 'Edits saved. Review the prompt and current image previews before generating.' };
 }
@@ -230,8 +281,11 @@ export async function generateCharacterPrompt(root: string, job: Job, run: Revie
   };
   try {
     assertCurrent();
+    if (review.flow === 'full-detail' && request.options.transparent_background === true) {
+      throw new Error('This request is for a transparent character layer. Choose panels again to prepare a full comic page.');
+    }
     if (run) {
-      const mode = review.flow === 'basic' ? 'basic' : job.kind === 'character' ? 'reviewed' : 'direct';
+      const mode = review.flow === 'basic' ? 'basic' : job.kind === 'character' || review.flow === 'full-detail' ? 'reviewed' : 'direct';
       await generateReviewedImage(dir, request, async (prompt, hooks) => {
         const result = await run(prompt, `Generate ${mode} image`, hooks);
         const report = result.imageHandoff?.agentReport;
@@ -239,9 +293,14 @@ export async function generateCharacterPrompt(root: string, job: Job, run: Revie
           job.warning = missingReferenceWarning([...missing, ...report.missingReferences]);
         }
         return result;
-      }, assertCurrent, mode, true);
+      }, assertCurrent, mode, review.flow !== 'full-detail');
     } else await recoverReviewedImage(dir, review.request, assertCurrent);
     transferred = true;
+    if (review.flow === 'full-detail') {
+      if (!job.fullDetailSelection) throw new Error('The full detail panel selection is missing. Choose panels again.');
+      await publishFullDetail(dir, review.plan.destination, review.plan.inputs[0].path, job.fullDetailSelection, assertCurrent);
+      return undefined;
+    }
     if (review.flow === 'scene') {
       const staged = await finishCharacterScene(join(root, COMIC_SRC_DIR, job.comic), job.panel! - 1, review.plan.destination);
       assertCurrent();

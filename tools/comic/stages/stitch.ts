@@ -131,13 +131,37 @@ export async function colorizeSketches(ctx: StageContext): Promise<string | unde
   return undefined;
 }
 
-/** Composites the panel images (colour versions for sketch panels) into comic_full.png; throws, writing nothing, if any is missing. */
-export async function stitchComic(comicDir: string, options: { names?: (index: number) => string; output?: string; layoutOutput?: string } = {}): Promise<string> {
-  const { panels } = loadPanels(readFileSync(join(comicDir, 'panels.json'), 'utf8'));
-  const names = panels.map((panel, i) => options.names ? options.names(i) : stitchFileName(panel, i));
+/** Reads the saved panel geometry, with a fallback for workspaces that predate the layout file. */
+export function readComicLayout(dir: string, panels: Panel[], useSavedPanelCount = false): FullBackgroundLayout {
+  const path = join(dir, FULL_BACKGROUND_LAYOUT_FILE);
+  const layout = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as FullBackgroundLayout : defaultComicLayout(panels);
+  const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
+  if (!positive(layout.width) || !positive(layout.height) || !Array.isArray(layout.panels)) throw new Error('Invalid full_background.json canvas.');
+  const ordered = Array.from({ length: useSavedPanelCount ? layout.panels.length : panels.length }, (_, i) => {
+    const entries = layout.panels.filter(p => p?.panel === i + 1);
+    const p = entries[0];
+    if (entries.length !== 1 || !positive(p.width) || !positive(p.height) || !Number.isSafeInteger(p.x) || !Number.isSafeInteger(p.y)
+        || p.x < 0 || p.y < 0 || p.x + p.width > layout.width || p.y + p.height > layout.height) {
+      throw new Error(`Panel ${i + 1} does not fit the full comic layout.`);
+    }
+    return p;
+  });
+  return { ...layout, panels: ordered };
+}
+
+export const panelRect = ({ x, y, width, height }: FullBackgroundLayout['panels'][number]): Rect =>
+  ({ left: x, top: y, width, height });
+
+export function defaultComicLayout(panels: Panel[]): FullBackgroundLayout {
+  const rects = layoutPanels(panels, COMIC_WIDTH, COMIC_HEIGHT);
+  return { width: COMIC_WIDTH, height: COMIC_HEIGHT, panels: rects.map((r, i) => ({ panel: i + 1, x: r.left, y: r.top, width: r.width, height: r.height })) };
+}
+
+export async function renderComicStitch(comicDir: string, panels: Panel[], layout: FullBackgroundLayout, nameFor: (panel: Panel, index: number) => string): Promise<Buffer> {
+  const names = panels.map(nameFor);
   const missing = names.flatMap((name, i) => existsSync(join(comicDir, name)) ? [] : [`Panel ${i + 1} (${name})`]);
   if (missing.length > 0) throw new Error(`Missing panel image(s): ${missing.join(', ')}`);
-  const rects = layoutPanels(panels, COMIC_WIDTH, COMIC_HEIGHT);
+  const rects = layout.panels.map(panelRect);
   const layers = await Promise.all(
     rects.map(async (r, i) => ({
       input: await sharp(join(comicDir, names[i])).resize(r.width, r.height, { fit: 'fill' }).png().toBuffer(),
@@ -145,13 +169,19 @@ export async function stitchComic(comicDir: string, options: { names?: (index: n
       top: r.top,
     })),
   );
-  const buffer = await sharp({
-    create: { width: COMIC_WIDTH, height: COMIC_HEIGHT, channels: 3, background: '#ffffff' },
+  return sharp({
+    create: { width: layout.width, height: layout.height, channels: 3, background: '#ffffff' },
   }).composite(layers).png().toBuffer();
+}
+
+/** Composites the panel images (colour versions for sketch panels) into comic_full.png; throws, writing nothing, if any is missing. */
+export async function stitchComic(comicDir: string, options: { names?: (index: number) => string; output?: string; layoutOutput?: string; layout?: FullBackgroundLayout } = {}): Promise<string> {
+  const { panels } = loadPanels(readFileSync(join(comicDir, 'panels.json'), 'utf8'));
+  const layout = options.layout ?? defaultComicLayout(panels);
+  const buffer = await renderComicStitch(comicDir, panels, layout, (panel, i) => options.names ? options.names(i) : stitchFileName(panel, i));
   const destination = join(comicDir, options.output ?? COMIC_FILE);
   writeFileAtomic(destination, buffer);
   if (options.layoutOutput) {
-    const layout: FullBackgroundLayout = { width: COMIC_WIDTH, height: COMIC_HEIGHT, panels: rects.map((r, i) => ({ panel: i + 1, x: r.left, y: r.top, width: r.width, height: r.height })) };
     writeFileAtomic(join(comicDir, options.layoutOutput), JSON.stringify(layout, null, 2) + '\n');
   }
   return destination;

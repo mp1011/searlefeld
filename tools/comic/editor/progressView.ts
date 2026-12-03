@@ -117,10 +117,12 @@ export function progressView(job: Job, recovery?: SaveRecovery): string {
   if (job.state === 'awaiting_review') return job.basic && job.generated ? basicGeneratedView(job) : candidateView(job);
   if (job.state === 'failed' && job.sizeMismatch) return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Review character for panel ${job.panel}</h1><p>${escape(job.comic)}</p>${sizeMismatchView(job)}${modeLine(job)}${promptsView(job)}`;
   const id = encodeURIComponent(job.id);
-  const title = job.kind !== 'panels' ? (job.kind === 'stitch' ? 'full comic' : `${job.kind} for panel ${job.panel}`) : 'panel descriptions';
+  const title = job.kind !== 'panels' ? (job.kind === 'stitch' || job.kind === 'full-detail' ? 'full comic' : `${job.kind} for panel ${job.panel}`) : 'panel descriptions';
+  const retry = job.kind === 'full-detail' ? `<a href="/comics/${encodeURIComponent(job.comic)}/full-detail">Choose panels again</a>`
+    : `<form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind !== 'panels' ? job.kind : 'panel descriptions'}</button></form>`;
   const status = job.state === 'running'
     ? spinnerBlock(job, job.onepass && !job.submittedPrompt ? 'Preparing the image prompt for review.' : 'Generation is running.')
     : recovery ? saveRecoveryView(job, recovery)
-    : `<p role="alert">${escape(job.error || 'Generation failed.')}</p><form method="post" action="/jobs/${id}/retry"><button>Retry ${job.kind !== 'panels' ? job.kind : 'panel descriptions'}</button></form>`;
+    : `<p role="alert">${escape(job.error || 'Generation failed.')}</p>${retry}`;
   return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Generating ${title}</h1><p>${escape(job.comic)}</p>${status}${job.state === 'failed' ? failureOutputView(job) : ''}${modeLine(job)}${promptsView(job)}`;
 }

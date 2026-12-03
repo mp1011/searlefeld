@@ -133,7 +133,7 @@ it('passes the user instructions and the existing crop to the agent when re-crop
   const settle = async () => { for (let i = 0; i < 400 && jobs.get('000_test').state === 'running'; i++) await new Promise(r => setTimeout(r, 5)); };
   submit({}); await settle();
   expect(prompts[0]).not.toContain('earlier crop');
-  jobs.accept('000_test');
+  await jobs.accept('000_test');
   submit({ instructions: 'zoom out a little' }); await settle();
   expect(prompts[1]).toContain('zoom out a little');
   expect(prompts[1]).toContain('An earlier crop used {"left":0.5,"top":0,"width":0.5}');

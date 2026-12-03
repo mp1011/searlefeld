@@ -1,63 +1,45 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { ALL_CHARACTERS_ARTIFACT } from '../navigation';
-import { CHARACTER_MEASUREMENTS_FILE } from './characterMeasurements';
+import { readFileSync } from 'node:fs';
+import { detailArtworkName, detailInputFiles, readSharedArtwork, replaceRegions } from '../detailStrip';
 import { basename, join } from 'node:path';
 import sharp from 'sharp';
 import { writeFileAtomic } from '../fsutil';
-import type { Panel } from '../panels';
+import { loadPanels, type Panel } from '../panels';
+import { characterFileName } from '../stages/character';
 import { COMIC_HEIGHT, COMIC_WIDTH, panelPixelSize } from '../stages/background';
-import { FULL_BACKGROUND_FILE, layoutPanels, type Rect } from '../stages/stitch';
+import { panelRect, readComicLayout, type Rect } from '../stages/stitch';
 import { characterJsonName } from './characterStore';
 import { PanelError } from './panelEditor';
 import { contextDigests } from './promptReview';
 
 export const fullComicSize = { width: COMIC_WIDTH, height: COMIC_HEIGHT };
-export interface FullComicEdit { source: string; rect: Rect }
+export interface FullComicEdit { source: string; basis?: string; rect: Rect; canvasSize?: { width: number; height: number } }
 
 const fullRegionName = (image: string): string => image.replace(/\.png$/i, '.full-region.png');
 
 const fitPanel = (image: Buffer, panel: Panel): Promise<Buffer> =>
   sharp(image).resize({ ...panelPixelSize(panel), fit: 'fill' }).png().toBuffer();
 
-/** Copy RGBA rows directly so transparent pixels replace the old pixels too. */
-export async function replaceRegions(canvas: Buffer | string, layers: { input: Buffer; rect: Rect }[]): Promise<Buffer> {
-  const { data, info } = await sharp(canvas).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  for (const { input, rect } of layers) {
-    const region = await sharp(input).toColourspace('srgb').ensureAlpha().raw().toBuffer();
-    const rowBytes = rect.width * info.channels;
-    for (let row = 0; row < rect.height; row++) {
-      const offset = ((rect.top + row) * info.width + rect.left) * info.channels;
-      region.copy(data, offset, row * rowBytes, (row + 1) * rowBytes);
-    }
-  }
-  return sharp(data, { raw: info }).png().toBuffer();
-}
-
-/** The shared strip: the latest successful artwork, or the clean full background before the first edit. */
-export const sharedArtworkPath = (dir: string): string =>
-  existsSync(join(dir, ALL_CHARACTERS_ARTIFACT)) ? join(dir, ALL_CHARACTERS_ARTIFACT) : join(dir, FULL_BACKGROUND_FILE);
-
-/** Snapshot the shared artwork as the edit target for one panel's request. */
+/** Snapshot the shared artwork and crop the panel from those same bytes. */
 export async function prepareFullComic(
-  dir: string, panels: Panel[], index: number, source: string, _panelSources: string[], watched: string[],
+  dir: string, panels: Panel[], index: number, source: string, basis: string, watched: string[],
 ): Promise<{ edit: FullComicEdit; context: Record<string, string | null> }> {
-  const rects = layoutPanels(panels, COMIC_WIDTH, COMIC_HEIGHT);
-  for (const [i, r] of rects.entries()) {
-    if (r.left < 0 || r.top < 0 || r.width <= 0 || r.height <= 0 || r.left + r.width > COMIC_WIDTH || r.top + r.height > COMIC_HEIGHT) {
-      throw new PanelError(`Panel ${i + 1} does not fit the full comic layout.`, 409);
-    }
-  }
-  const context = contextDigests(dir, [...watched, FULL_BACKGROUND_FILE, ALL_CHARACTERS_ARTIFACT, CHARACTER_MEASUREMENTS_FILE, ...panels.map((_, i) => characterJsonName(i))]);
-  const canvas = readFileSync(sharedArtworkPath(dir));
-  const { width, height } = await sharp(canvas).metadata();
-  if (width !== COMIC_WIDTH || height !== COMIC_HEIGHT) throw new PanelError('Regenerate the full background to match the comic canvas.', 409);
+  const layout = readComicLayout(dir, panels);
+  const fallback = detailArtworkName(dir) ? [] : panels.map((_, i) => characterFileName(i));
+  const context = contextDigests(dir, [...watched, ...detailInputFiles(), ...fallback, ...panels.map((_, i) => characterJsonName(i))]);
+  const canvas = await readSharedArtwork(dir, layout);
+  const rect = panelRect(layout.panels[index]);
+  const crop = await sharp(canvas).extract(rect).png().toBuffer();
   writeFileAtomic(source, canvas);
-  return { edit: { source, rect: rects[index] }, context: { ...context, ...contextDigests(dir, [basename(source)]) } };
+  writeFileAtomic(basis, crop);
+  return { edit: { source, basis, rect, canvasSize: { width: layout.width, height: layout.height } }, context: { ...context, ...contextDigests(dir, [basename(source), basename(basis)]) } };
 }
 
-/** Only the generated panel region is laid over the exact canvas used for the request. */
-export async function compositeFullComic(edit: FullComicEdit, generated: string): Promise<Buffer> {
-  const input = await sharp(generated).extract(edit.rect).png().toBuffer();
+/** Paste the generated panel over the exact canvas used for the request. */
+export async function compositeFullComic(edit: FullComicEdit, generated: string, resize: boolean): Promise<Buffer> {
+  const image = sharp(generated);
+  if (!edit.basis) image.extract(edit.rect);
+  else if (resize) image.resize(edit.rect.width, edit.rect.height, { fit: 'fill' });
+  const input = await image.png().toBuffer();
   return replaceRegions(edit.source, [{ input, rect: edit.rect }]);
 }
 
@@ -66,7 +48,8 @@ export async function compositeFullComic(edit: FullComicEdit, generated: string)
  * (other panels, gutters) stays as it is now. A result is stale if its rectangle changed since the request.
  */
 export async function prepareSharedArtwork(dir: string, edit: FullComicEdit, held: string): Promise<Buffer> {
-  const current = sharedArtworkPath(dir);
+  const { panels } = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
+  const current = await readSharedArtwork(dir, readComicLayout(dir, panels));
   const region = (image: Buffer | string) => sharp(image).extract(edit.rect).ensureAlpha().raw().toBuffer();
   const [now, before] = await Promise.all([region(current), region(edit.source)]);
   if (!now.equals(before)) throw new PanelError('This panel changed since the request. Discard the result and generate again.', 409);

@@ -9,6 +9,7 @@ import { KEY_COLOR_HEX, decodeStrict, keyAndComposite, transparentLike } from '.
 import { cliRequestFields } from '../cliRequest';
 import { readPending, reviewAndGenerate, type CliOperation, type CliOutcome } from '../cliReview';
 import { writeFileAtomic } from '../fsutil';
+import { preparePanelDetail, watchArtwork } from '../detailStrip';
 import { candidateTweakPrompt } from '../editor/tweak';
 import { enforceStyle, ensureStyle, stylePrompt } from './style';
 import type { StageContext, StageHandler } from './index';
@@ -90,6 +91,22 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
   const sheetPath = (sheet: string) => resolve(repoRoot, 'agent_docs', 'comic_notes', 'reference_images', sheet);
   const loadCurrent = () => loadPanels(readFileSync(join(ctx.comicDir, 'panels.json'), 'utf8'));
   const num = (index: number) => String(index).padStart(2, '0');
+  const saveComposite = async (index: number, layer: string, background: string, mask?: string) => {
+    const dir = ctx.comicDir;
+    const name = characterFileName(index);
+    const check = watchArtwork(dir, ['panels.json', backgroundFileName(index), name]);
+    const temp = join(dir, `${randomUUID()}.cli-composite.png`);
+    try {
+      await keyAndComposite(layer, background, temp, mask);
+      const bytes = readFileSync(temp);
+      const publishDetail = await preparePanelDetail(dir, index, bytes);
+      check();
+      publishDetail();
+      writeFileAtomic(join(dir, name), bytes);
+    } finally {
+      rmSync(temp, { force: true });
+    }
+  };
 
   /** Every image run waits for its own explicit review; a validated result is returned for publication. */
   const reviewed = async (key: string, build: () => Promise<CliOperation | undefined>): Promise<{ bytes: Buffer; complete: () => void } | string> => {
@@ -121,7 +138,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       // Mechanical: a transparent layer over the background, no image generation.
       rmSync(mask, { force: true });
       writeFileSync(destination, await transparentLike(readFileSync(background)));
-      await keyAndComposite(destination, background, composite);
+      await saveComposite(index, destination, background);
       return { ok: true, message: composite };
     }
     if (!panel.style) {
@@ -150,7 +167,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
     if (readPending(ctx.comicDir, restyleKey)) {
       const failure = await restyle();
       if (failure) return { ok: false, message: failure };
-      await keyAndComposite(destination, background, composite, hasForeground ? mask : undefined);
+      await saveComposite(index, destination, background, hasForeground ? mask : undefined);
       return { ok: true, message: composite };
     }
     if (hasForeground && (!existsSync(mask) || statSync(mask).mtimeMs < statSync(background).mtimeMs || existsSync(join(ctx.comicDir, 'cli-review', `${maskKey}.json`)))) {
@@ -189,7 +206,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       const correctionFailure = await restyle(failure);
       if (correctionFailure) return { ok: false, message: correctionFailure };
     }
-    await keyAndComposite(destination, background, composite, hasForeground ? mask : undefined);
+    await saveComposite(index, destination, background, hasForeground ? mask : undefined);
     return { ok: true, message: composite };
   };
 
@@ -219,7 +236,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       writeFileAtomic(layer, outcome.bytes);
       outcome.complete();
       const mask = join(ctx.comicDir, foregroundMaskFileName(index));
-      await keyAndComposite(layer, join(ctx.comicDir, backgroundFileName(index)), join(ctx.comicDir, characterFileName(index)), loadCurrent().panels[index].background.foreground?.trim() ? mask : undefined);
+      await saveComposite(index, layer, join(ctx.comicDir, backgroundFileName(index)), loadCurrent().panels[index].background.foreground?.trim() ? mask : undefined);
     },
     exists: (index) => !['mask', 'render', 'restyle'].some(step => readPending(ctx.comicDir, `${step}-${num(index)}`)) && existsSync(join(ctx.comicDir, characterFileName(index))),
   });

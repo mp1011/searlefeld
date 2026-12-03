@@ -2,11 +2,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import sharp from 'sharp';
 import type { Codex, RunHooks } from '../codex';
 import { UnreviewedImageLaunchError, withGenerationRules } from '../generationRules';
 import { panelsTemplate } from '../panels';
-import { panelPixelSize } from '../stages/background';
+import { COMIC_HEIGHT, COMIC_WIDTH, panelPixelSize } from '../stages/background';
+import { ALL_CHARACTERS_ARTIFACT } from '../navigation';
+import { generateReviewedImage } from '../reviewedImage';
 import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
 import { promptReviewView, type PreparedPrompt } from '../editor/promptReview';
@@ -464,22 +467,136 @@ it('stage 5 review uses the docked tabbed layout, other flows keep the old one',
   expect(f.calls).toHaveLength(2);
 });
 
-it('docked review shows one picked reference and puts available panel images in a third tab', async () => {
+it('docked review shows four reference buttons and puts available panel images in a third tab', async () => {
   const f = await fixture((r, _p, dir) => ({ ...r, attach: [join(dir, '00_identity.png')] }));
   for (const file of ['00_identity.png', '00_other.png']) writeFileSync(join(f.dir, file), f.png);
   const r = await start(f);
   const html = String(routeActions(f.jobs, 'GET', `/jobs/${f.comic}`).body);
   const refs = /<div class="tabpanel" role="tabpanel" id="review-refs"[^>]*>([\s\S]*?)<\/div>/.exec(html)![1];
-  const picker = /<select[^>]*data-reference-picker[^>]*>([\s\S]*?)<\/select>/.exec(refs);
-  expect(picker).not.toBeNull();
-  expect([...picker![1].matchAll(/<option\b/g)]).toHaveLength(r.inputs.length + 2);
-  const choices = [...refs.matchAll(/<section\b[^>]*data-reference-item[^>]*>/g)].map(m => m[0]);
-  expect(choices).toHaveLength(r.inputs.length + 2);
-  expect(choices.filter(tag => !/\shidden(?:\s|>)/.test(tag))).toHaveLength(1);
+  expect([...refs.matchAll(/<button[^>]*data-reference-slot[^>]*>([^<]+)<\/button>/g)].map(m => m[1]))
+    .toEqual(['Basis', 'Measurement', 'Character', 'Object']);
+  const buttons = [...refs.matchAll(/data-reference-slot="([^"]+)" aria-pressed="([^"]+)"/g)].map(([, slot, pressed]) => ({
+    slot, pressed, click: () => {}, getAttribute: () => slot,
+    addEventListener(_event: string, handler: () => void) { this.click = handler; },
+    setAttribute(_key: string, value: string) { this.pressed = value; },
+  }));
+  const rows = [...refs.matchAll(/data-reference-item="([^"]+)"( hidden)?/g)].map(([, slot, hidden]) => ({
+    slot, hidden: !!hidden, getAttribute: () => slot,
+  }));
+  const dock = {
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => selector === '[data-reference-slot]' ? buttons : selector === '[data-reference-item]' ? rows : [],
+  };
+  runInNewContext(String(routeActions(f.jobs, 'GET', '/assets/prompt-review.js').body), { document: { querySelector: () => dock } });
+  expect(rows.filter(row => !row.hidden).map(row => row.slot)).toEqual(['basis']);
+  for (const button of buttons.toReversed()) {
+    button.click();
+    expect(rows.filter(row => !row.hidden).map(row => row.slot)).toContain(button.slot);
+    expect(rows.filter(row => !row.hidden).every(row => row.slot === button.slot)).toBe(true);
+    expect(buttons.filter(other => other.pressed === 'true')).toEqual([button]);
+  }
   expect([...refs.matchAll(/name="path"/g)]).toHaveLength(r.inputs.length + 2);
   expect(refs).not.toContain('Available panel images');
   expect(html).toContain('aria-controls="review-available"');
   const available = /id="review-available"[^>]*>([\s\S]*?)<\/div>/.exec(html)![1];
   expect([...available.matchAll(/<img\b/g)]).toHaveLength(r.available!.length);
   expect(available).toContain('00_other.png');
+});
+
+it('refuses to launch an image request with six attachments', async () => {
+  const f = await fixture(), request = await start(f);
+  const launch = vi.fn();
+  await expect(generateReviewedImage(f.dir, { ...request, inputs: Array(6).fill(request.inputs[0]) }, launch, () => {}))
+    .rejects.toThrow('Use at most 5 reference images');
+  expect(launch).not.toHaveBeenCalled();
+  expect(existsSync(join(f.dir, 'logs', 'reviewed-images'))).toBe(false);
+});
+
+it('reviews and submits a Max render with a panel-sized measurement guide that preserves Roko’s placement outline', async () => {
+  const f = await fixture(r => ({ ...r, userInstruction: "Match Max's pose in Panel 1." }), '002_when_youre_ready');
+  const panelsPath = join(f.dir, 'panels.json');
+  const panels = JSON.parse(readFileSync(panelsPath, 'utf8'));
+  panels.panels[0].characters = [
+    { character: 'max', action: 'plays a handheld game', mood: 'focused', dialogue: '' },
+    { character: 'roko', action: 'sits beside Max', mood: 'relaxed', dialogue: '' },
+  ];
+  panels.generation_rules = ['character', 'objects'].map(group => `agent_docs/comic_notes/reference_images/${group}/sample`).join('\n');
+  writeFileSync(panelsPath, JSON.stringify(panels));
+  const canvas = (background: string) => sharp({ create: { width: COMIC_WIDTH, height: COMIC_HEIGHT, channels: 3, background } }).png().toBuffer();
+  const latest = await canvas('green'), measurement = await canvas('pink');
+  const output = await canvas('yellow');
+  writeFileSync(join(f.dir, 'full_background.png'), await canvas('white'));
+  writeFileSync(join(f.dir, ALL_CHARACTERS_ARTIFACT), latest);
+  writeFileSync(join(f.dir, 'character_measurements.png'), measurement);
+  const characterDir = join(f.root, 'agent_docs/comic_notes/reference_images/character');
+  for (const name of ['max', 'roko']) {
+    mkdirSync(join(characterDir, name), { recursive: true });
+    for (const pose of ['sitting', 'standing']) {
+      writeFileSync(join(characterDir, name, `${name}-measure-${pose}.png`), f.png);
+    }
+  }
+  writeFileSync(join(characterDir, 'character_sizes.json'), JSON.stringify({
+    characters: { max: { standingCm: 180 }, roko: { standingCm: 200 } },
+  }));
+  writeFileSync(join(f.dir, '00_measure.json'), JSON.stringify({
+    updated: 'test',
+    characters: ['max', 'roko'].map((name, i) => ({
+      name, pose: 'sitting', anchor: { x: 45 + i * 80, y: 100 },
+      box: { x: 20 + i * 80, y: 20, w: 50, h: 80 }, heightPx: 80,
+    })),
+  }));
+  f.jobs = new EditorJobs(f.root, { ...f.codex, async runNonInteractive(dir, prompt, hooks) {
+    const result = await f.codex.runNonInteractive(dir, prompt, hooks);
+    if (hooks?.generates) writeFileSync(hooks.generates, output);
+    return result;
+  } });
+  for (const group of ['character', 'objects']) {
+    const folder = join(f.root, 'agent_docs/comic_notes/reference_images', group, 'sample');
+    mkdirSync(folder, { recursive: true });
+    for (const [index, background] of ['red', 'lime', 'blue'].entries()) {
+      await sharp({ create: { width: 20, height: 20, channels: 3, background } }).png().toFile(join(folder, `${index}.png`));
+    }
+  }
+  const request = await start(f);
+  expect(request.prompt).toContain('max is the only character to add');
+  expect(request.prompt).toContain('Keep every other character visible in the Panel Basis Image in the complete output scene');
+  expect(request.prompt).toContain('Do not add roko if absent from the Panel Basis Image');
+  expect(request.prompt).toContain('Full Comic: supplies continuity across panels');
+  expect(request.prompt).toContain('The Panel Basis Image determines which characters are present');
+  expect(request.prompt).toContain('Background: the full opaque scene.');
+  expect(request.prompt).not.toMatch(/\bdraws? only\b|\bdo not draw\b/i);
+  expect(request.inputs.map(input => input.role.split(':')[0])).toEqual([
+    'Panel Basis Image', 'Full Comic', 'Character Measurement', 'Character Reference', 'Object Reference',
+  ]);
+  const review = String(routeActions(f.jobs, 'GET', `/jobs/${f.comic}`).body);
+  expect(review).toContain(escape(request.prompt));
+  const basis = await sharp(request.inputs[0].path).stats();
+  expect(basis.channels.slice(0, 3).map(channel => channel.mean)).toEqual([0, 128, 0]);
+  expect([...review.matchAll(/<button[^>]*data-reference-slot[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual([
+    'Panel Basis Image', 'Full Comic', 'Character Measurement', 'Character Reference', 'Object Reference',
+  ]);
+  expect(readFileSync(request.inputs[1].path)).toEqual(latest);
+  const { width, height } = await sharp(request.inputs[0].path).metadata();
+  const guide = await sharp(request.inputs[2].path).raw().toBuffer({ resolveWithObject: true });
+  expect(guide.info).toMatchObject({ width, height });
+  expect(request.prompt).toContain('Character Measurement: single-panel placement guide');
+  const guidePixel = (x: number, y: number) => {
+    const offset = (y * width + x) * guide.info.channels;
+    return [...guide.data.subarray(offset, offset + 3)];
+  };
+  expect(guidePixel(40, 50)[0]).toBeGreaterThan(100); // Max's filled silhouette.
+  expect(guidePixel(120, 50)).toEqual([0, 0, 255]); // The inside of Roko's box stays clear.
+  expect(guidePixel(100, 19)[1]).toBeGreaterThan(100); // Roko's cyan dashed outline.
+  for (const input of request.inputs.slice(3)) {
+    const pixels = await sharp(input.path).stats();
+    expect(pixels.channels.slice(0, 3).every(channel => channel.min === 0 && channel.max === 255)).toBe(true);
+    expect(input.role).toMatch(/tile 3/i);
+  }
+  expect(post(f, 'submit', request.revision).status).toBe(303);
+  await expect.poll(() => f.calls.filter(call => call.generates).length).toBe(1);
+  const command = f.calls.find(call => call.generates)!.prompt;
+  const submitted = JSON.parse(command.slice(command.indexOf('{\n')));
+  expect(submitted.prompt).toBe(request.prompt);
+  expect(submitted.attach).toEqual(request.inputs.map(({ path, role }) => ({ path, role })));
+  await expect.poll(() => f.jobs.get(f.comic).generated).toBeDefined();
 });

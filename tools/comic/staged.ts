@@ -8,12 +8,14 @@ export interface Staged {
   /** Final file names (relative to the comic folder), stored under `dir` while held. */
   files: string[];
   /** Comic-folder files whose digest must be unchanged at publication. */
-  inputs: { name: string; digest: string }[];
+  inputs: { name: string; digest: string | null }[];
 }
 export interface StagedTemp { files: { name: string; temp: string }[]; inputs: Staged['inputs'] }
 
-export const inputDigests = (comicDir: string, names: string[]): Staged['inputs'] =>
-  [...names.map(name => ({ name, digest: fileDigest(join(comicDir, name)) })), { name: EPOCH_INPUT, digest: String(navigationEpoch(comicDir)) }];
+export const inputDigests = (comicDir: string, names: string[], optional: string[] = []): Staged['inputs'] =>
+  [...names.map(name => ({ name, digest: fileDigest(join(comicDir, name)) })),
+    ...optional.map(name => ({ name, digest: existsSync(join(comicDir, name)) ? fileDigest(join(comicDir, name)) : null })),
+    { name: EPOCH_INPUT, digest: String(navigationEpoch(comicDir)) }];
 
 /** Candidate folder for a held result. */
 export const candidateDir = (comicDir: string, kind: string, panel: number): string => join(comicDir, '.candidates', `${kind}-${panel}`);
@@ -33,7 +35,7 @@ export function assertInputsUnchanged(comicDir: string, inputs: Staged['inputs']
       continue;
     }
     const path = join(comicDir, input.name);
-    if (!existsSync(path) || fileDigest(path) !== input.digest) throw new Error(`${input.name} changed since generation. Reject this image and generate again.`);
+    if ((existsSync(path) ? fileDigest(path) : null) !== input.digest) throw new Error(`${input.name} changed since generation. Reject this image and generate again.`);
   }
 }
 

@@ -6,7 +6,7 @@ import { submitPreparedPrompt } from './promptReviewAgent';
 export async function settle(jobs: EditorJobs, id: string): Promise<void> {
   await submitPreparedPrompt(jobs, id);
   await expect.poll(() => jobs.get(id).state).not.toBe('running');
-  if (jobs.get(id).state === 'awaiting_review') jobs.accept(id);
+  if (jobs.get(id).state === 'awaiting_review') await jobs.accept(id);
   const held = jobs.get(id).generated;
   if (held && held.actual.width === held.expected.width && held.actual.height === held.expected.height) await jobs.settleGenerated(id, 'accept');
   expect(jobs.get(id).state).toBe('succeeded');

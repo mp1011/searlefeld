@@ -1,0 +1,17 @@
+{
+  "characters": [
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "approved",
+      "fullComicAcceptedAt": 1796004976343,
+      "approvedImage": "01_character_roko_onepass.png",
+      "approvedAt": 1796005010041
+    },
+    {
+      "layerOrder": 0,
+      "prompt": "",
+      "stage": "render"
+    }
+  ]
+}

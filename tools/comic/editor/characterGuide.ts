@@ -28,7 +28,7 @@ function measuredLines(record: MeasureRecord | undefined, name: string, size: { 
   const others = record.characters.filter(c => c !== mine);
   return [
     `Measured size and placement (pixel coordinates in the ${size.width}x${size.height} image): ${name} is ${mine.pose}; their whole figure must fit the box ${box(mine)}, so they are ${Math.round(mine.heightPx)} px tall in total, with their feet at (${Math.round(mine.anchor.x)}, ${Math.round(mine.anchor.y)}).`,
-    others.length ? `Other characters in this panel, for relative scale only (do not draw them unless they are already in the image): ${others.map(c => `${c.name} (${c.pose}) ${box(c)}`).join('; ')}.` : '',
+    others.length ? `Other character measurements for relative scale (these boxes do not establish presence in the source image): ${others.map(c => `${c.name} (${c.pose}) ${box(c)}`).join('; ')}.` : '',
   ];
 }
 

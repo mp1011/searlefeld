@@ -10,17 +10,21 @@ import { writeFileAtomic, fileDigest } from '../fsutil';
 import { readStatus } from '../status';
 import { confined } from './app';
 import { sceneRecord } from '../uiCharacter';
-import { inputDigests, type StagedTemp } from '../staged';
+import { assertInputsUnchanged, inputDigests, type StagedTemp } from '../staged';
 import { contextDigests } from './promptReview';
 import type { OnepassPlan } from './characterOnepass';
 import { availablePanelImages, panelRequestFields, renderImagePrompt } from './panelRequest';
 import { characterReference } from '../stages/character_references';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { join as joinPath } from 'node:path';
+import { preparePanelDetail } from '../detailStrip';
 /** Browser operation: generates and publishes immediately. */
 export async function generateCharacterScene(root: string, dir: string, i: number, codex: Codex): Promise<void> {
   const staged = await stageCharacterScene(root, dir, i, codex);
   try {
+    const publishDetail = await preparePanelDetail(dir, i, readFileSync(staged.files[0].temp));
+    assertInputsUnchanged(dir, staged.inputs);
+    publishDetail();
     for (const f of staged.files) renameSync(f.temp, join(dir, f.name));
     writeCharacterRecord(dir, i);
   } finally { for (const f of staged.files) rmSync(f.temp, { force: true }); }
