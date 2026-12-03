@@ -96,15 +96,17 @@ it('scene render: failed generation fails the job, publishes nothing, and a retr
   expect(job.promptReview!.flow).toBe('scene');
 });
 
-it('scene render: wrong-sized output is rejected before a candidate is held', async () => {
+it('scene render: wrong-sized output is resized to the panel before publication', async () => {
   const f = await fixture();
   f.jobs.background(ID, 1, 'character');
   const job = await waitState(f, 'awaiting_prompt_review');
   f.state.wrongSize = true;
   f.jobs.submitPromptReview(ID, job.promptReview!.request.revision);
-  await waitState(f, 'failed');
-  expect(f.jobs.get(ID).error).toContain('dimensions');
-  expect(existsSync(sceneFile(f))).toBe(false);
+  await waitState(f, 'succeeded');
+  expect(f.state.generated).toHaveLength(1);
+  const { data, info } = await sharp(sceneFile(f)).raw().toBuffer({ resolveWithObject: true });
+  expect(info).toMatchObject({ width: 2400, height: 2400 });
+  expect(data[0]).toBe(9);
 });
 
 it('scene render: an empty cast stays mechanical with no review or generation', async () => {

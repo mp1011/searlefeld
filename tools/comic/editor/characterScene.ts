@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import type { Codex } from '../codex';
 import { loadPanels } from '../panels';
 import { characterFileName, characterScenePrompt } from '../stages/character';
@@ -46,7 +47,6 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
   const digest = fileDigest(background);
   const destination = join(dir, `${randomUUID()}.character.png`);
   try {
-    let bytes: Buffer;
     if (panel.characters.some(c => c.character.trim())) {
       const references = join(root, 'agent_docs/comic_notes/reference_images');
       const prompt = characterScenePrompt(panel, background, destination, sheet => {
@@ -56,18 +56,21 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
       }, existsSync(join(dir, characterFileName(i))) ? join(dir, characterFileName(i)) : undefined);
       const result = await codex.runNonInteractive(dir, prompt, { generates: destination });
       if (result.exitCode !== 0) throw new Error(`Character generation failed (exit ${result.exitCode}): ${result.output}`);
-      bytes = readFileSync(destination);
-    } else { bytes = readFileSync(background); writeFileSync(destination, bytes); }
-    await assertSceneSize(bytes, background, panel);
+    } else { writeFileSync(destination, readFileSync(background)); }
+    await fitSceneToPanel(destination, background, panel);
     if (readFileSync(join(dir, 'panels.json'), 'utf8') !== text || fileDigest(background) !== digest) throw new Error('Character inputs changed during generation. Retry.');
     return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', `${String(i).padStart(2, '0')}_background.png`]) };
   } catch (error) { rmSync(destination, { force: true }); throw error; }
 }
 
-async function assertSceneSize(bytes: Buffer, background: string, panel: Parameters<typeof panelPixelSize>[0]): Promise<void> {
+async function fitSceneToPanel(destination: string, background: string, panel: Parameters<typeof panelPixelSize>[0]): Promise<void> {
+  const bytes = readFileSync(destination);
   const image = await decodeStrict(bytes), bg = await decodeStrict(readFileSync(background));
-  const size = panelPixelSize(panel);
-  if (image.width !== bg.width || image.height !== bg.height || image.width !== size.width || image.height !== size.height) throw new Error('Character scene dimensions must match the panel and background.');
+  const { width, height } = panelPixelSize(panel);
+  if (bg.width !== width || bg.height !== height) throw new Error('Character scene background dimensions must match the panel.');
+  if (image.width === width && image.height === height) return;
+  const resized = await sharp(bytes).resize(width, height, { fit: 'fill' }).png().toBuffer();
+  writeFileAtomic(destination, resized);
 }
 
 /** Prepares a reviewable full-scene request; nothing is generated or published. Empty casts stay mechanical and are not prepared. */
@@ -104,6 +107,6 @@ export async function finishCharacterScene(dir: string, i: number, destination: 
   if (!panel) throw new Error('Panel no longer exists');
   const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
   if (!existsSync(destination)) throw new Error('The reviewed generation did not write the scene.');
-  await assertSceneSize(readFileSync(destination), join(dir, backgroundName), panel);
+  await fitSceneToPanel(destination, join(dir, backgroundName), panel);
   return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', backgroundName]) };
 }

@@ -19,6 +19,9 @@ import type { EditorResponse } from './app';
 /** A panel character that has a size config entry and both silhouettes, in panel order. */
 export interface Measurable { name: string; size: CharacterSize }
 
+export const hasMeasureSilhouettes = (root: string, size: CharacterSize): boolean =>
+  POSES.every(pose => existsSync(silhouettePath(root, size, pose)));
+
 /** Splits the panel's characters into measurable ones and the names that are skipped (no size config entry or no silhouette). */
 export function splitMeasurable(root: string, characters: { character: string }[]): { measurable: Measurable[]; skipped: string[] } {
   let sizes: CharacterSize[] = [];
@@ -26,7 +29,7 @@ export function splitMeasurable(root: string, characters: { character: string }[
   const measurable: Measurable[] = [], skipped: string[] = [];
   for (const c of characters) {
     const size = sizes.find(s => s.slug === characterSizeSlug(c.character));
-    if (size && POSES.every(p => existsSync(silhouettePath(root, size, p)))) measurable.push({ name: c.character, size }); else skipped.push(c.character);
+    if (size && hasMeasureSilhouettes(root, size)) measurable.push({ name: c.character, size }); else skipped.push(c.character);
   }
   return { measurable, skipped };
 }
@@ -92,6 +95,24 @@ const urlOf = (root: string, size: CharacterSize, pose: Pose): string => {
   return `/assets/references/${silhouetteRef(size, pose).split('/').map(encodeURIComponent).join('/')}?v=${Math.floor(statSync(file).mtimeMs)}`;
 };
 
+export function measurementCharacter(root: string, size: CharacterSize, name: string) {
+  return {
+    name,
+    cm: Object.fromEntries(POSES.map(p => [p, heightCm(size, p)])),
+    url: Object.fromEntries(POSES.map(p => [p, urlOf(root, size, p)])),
+  };
+}
+
+export function measurementStage(background: string, alt: string, readOnly = false): string {
+  const touch = readOnly ? '' : ';touch-action:none';
+  const maxHeight = readOnly ? '280px' : 'calc(100vh - 260px)';
+  return `<div style="position:relative;display:inline-block;max-width:100%${touch}"><img data-ms-image src="${escape(background)}" alt="${escape(alt)}" style="display:block;max-width:100%;max-height:${maxHeight};width:auto"><svg data-ms-svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;left:0;top:0;width:100%;height:100%"></svg></div>`;
+}
+
+export function measurementFields(index: number, anchor: Pt): string {
+  return `<input type="hidden" name="x${index}" data-ms-x="${index}" value="${anchor.x}"><input type="hidden" name="y${index}" data-ms-y="${index}" value="${anchor.y}">`;
+}
+
 /** The measurement controls are shared by the comic stage and the standalone editor. */
 export function measureView(root: string, comic: string, panelNumber: number, embedded = false): string {
   const c = context(root, comic, panelNumber);
@@ -107,13 +128,13 @@ export function measureView(root: string, comic: string, panelNumber: number, em
   const warn = isCalibrated(c.scale) ? '' : `<p role="alert" data-estimated>Estimated scale: the source has no vertical reference. Add one on its ${link} page for accurate sizes.</p>`;
   const start = initialAnchors(measurable.length, c.panelSize, saved);
   const config = { scale: c.scale, size: c.panelSize, chars: measurable.map((m, i) => ({
-    name: m.name, cm: Object.fromEntries(POSES.map(p => [p, heightCm(m.size, p)])), url: Object.fromEntries(POSES.map(p => [p, urlOf(root, m.size, p)])), pose: start[i].pose, anchor: start[i].anchor })) };
+    ...measurementCharacter(root, m.size, m.name), ...start[i] })) };
   const bg = `/assets/comics/${encodeURIComponent(comic)}/${backgroundFileName(c.index)}?v=${Math.floor(statSync(join(c.dir, backgroundFileName(c.index))).mtimeMs)}`;
-  const fields = measurable.map((m, i) => `<label>${escape(m.name)}<select name="pose${i}" data-ms-pose="${i}">${POSES.map(p => `<option value="${p}"${p === start[i].pose ? ' selected' : ''}>${p}</option>`).join('')}</select></label><input type="hidden" name="x${i}" data-ms-x="${i}" value="${start[i].anchor.x}"><input type="hidden" name="y${i}" data-ms-y="${i}" value="${start[i].anchor.y}">`).join('');
+  const fields = measurable.map((m, i) => `<label>${escape(m.name)}<select name="pose${i}" data-ms-pose="${i}">${POSES.map(p => `<option value="${p}"${p === start[i].pose ? ' selected' : ''}>${p}</option>`).join('')}</select></label>${measurementFields(i, start[i].anchor)}`).join('');
   const returnStage = embedded ? `<input type="hidden" name="stage" value="${CHARACTER_MEASUREMENT_VIEW}">` : '';
   const cancel = embedded ? '' : ` <a role="button" href="${back}">Cancel</a>`;
   return `<script src="/assets/measure.js" defer></script>${head}<p>${saved ? `Measured ${escape(saved.updated)}.` : 'Not measured.'} Drag each silhouette to where the character stands.</p>${warn}`
-    + `<div data-measure data-config="${escape(JSON.stringify(config))}"><div style="position:relative;display:inline-block;max-width:100%;touch-action:none"><img data-ms-image src="${escape(bg)}" alt="Panel background" style="display:block;max-width:100%;max-height:calc(100vh - 260px);width:auto"><svg data-ms-svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;left:0;top:0;width:100%;height:100%"></svg></div>`
+    + `<div data-measure data-config="${escape(JSON.stringify(config))}">${measurementStage(bg, 'Panel background')}`
     + `<form method="post" action="/comics/${encodeURIComponent(comic)}/measure"><input type="hidden" name="panel" value="${panelNumber}">${returnStage}${fields}<button>Commit positions</button>${cancel}</form></div>`;
 }
 
@@ -122,36 +143,88 @@ export const MEASURE_SCRIPT = `(function () {
   ${FLOOR_MATH}
   var NS = 'http://www.w3.org/2000/svg';
   function init(root) {
-    var cfg = JSON.parse(root.getAttribute('data-config')), img = root.querySelector('[data-ms-image]'), svg = root.querySelector('[data-ms-svg]');
-    var W = cfg.size.width, H = cfg.size.height, aspects = {}, drag = -1;
+    var cfg = JSON.parse(root.getAttribute('data-config')), svg = root.querySelector('[data-ms-svg]');
+    var character = root.querySelector('[data-ms-character]'), layer = root.querySelector('[data-ms-layer]');
+    var W = cfg.size.width, H = cfg.size.height, aspects = {}, drag = -1, pointerId;
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    function preloadImage(url) {
+      var im = new Image(); im.onload = function () { aspects[url] = im.naturalWidth / im.naturalHeight; draw(); }; im.src = url;
+    }
+    function preload(c) {
+      Object.values(c.url).forEach(preloadImage);
+    }
     cfg.chars.forEach(function (c, i) {
-      ['standing', 'sitting'].forEach(function (p) { var im = new Image(); im.onload = function () { aspects[i + p] = im.naturalWidth / im.naturalHeight; draw(); }; im.src = c.url[p]; });
-      root.querySelector('[data-ms-pose="' + i + '"]').addEventListener('change', function (e) { c.pose = e.target.value; draw(); });
+      if (!character && c.url) preload(c);
+      var pose = root.querySelector('[data-ms-pose="' + i + '"]');
+      if (pose) pose.addEventListener('change', function (e) { c.pose = e.target.value; draw(); });
     });
+    if (character) {
+      Object.values(cfg.characters).forEach(preload);
+      character.addEventListener('change', draw);
+    }
+    if (cfg.cutout) preloadImage(cfg.cutout.url);
+    if (layer) layer.addEventListener('change', draw);
+    var form = root.querySelector('[data-ms-pose-form]');
+    if (form) {
+      var status = root.querySelector('[data-ms-generation-status]');
+      var generate = root.querySelector('[data-ms-generate]');
+      var pending = false;
+      form.addEventListener('submit', function (e) {
+        if (pending) { e.preventDefault(); return; }
+        if (e.submitter === generate) {
+          pending = true;
+          status.textContent = 'Generating pose…';
+        }
+      });
+      window.addEventListener('pageshow', function () {
+        pending = false;
+        status.textContent = '';
+      });
+    }
     function draw() {
       svg.innerHTML = '';
+      var order = stackKey(layer ? Number(layer.value) : cfg.layerOrder);
       var u = Math.max(W / 600, 1);
       cfg.chars.forEach(function (c, i) {
-        var a = aspects[i + c.pose]; if (!a) return;
-        var b = silhouetteBox(cfg.scale, c.anchor, c.cm[c.pose], a);
-        root.querySelector('[data-ms-x="' + i + '"]').value = Math.round(c.anchor.x * 10) / 10;
-        root.querySelector('[data-ms-y="' + i + '"]').value = Math.round(c.anchor.y * 10) / 10;
+        var identity = character && Object.hasOwn(cfg.characters, character.value) ? cfg.characters[character.value] : c;
+        if (!identity.url) return;
+        var cutout = cfg.cutout && (!character || character.value === cfg.cutout.character) && aspects[cfg.cutout.url];
+        var url = cutout ? cfg.cutout.url : identity.url[c.pose], a = aspects[url]; if (!a) return;
+        var b = silhouetteBox(cfg.scale, c.anchor, identity.cm[c.pose], a);
         var im = document.createElementNS(NS, 'image');
         ['x', 'y', 'width', 'height'].forEach(function (k) { im.setAttribute(k, b[k]); });
-        im.setAttribute('href', c.url[c.pose]); im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('opacity', '0.8'); im.style.cursor = 'grab';
-        im.addEventListener('pointerdown', function (e) { e.preventDefault(); drag = i; svg.setPointerCapture(e.pointerId); });
+        im.setAttribute('href', url); im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('opacity', cutout ? '1' : '0.8');
         svg.appendChild(im);
+        if (cfg.readOnly) return;
+        im.style.cursor = 'grab';
+        im.addEventListener('pointerdown', function (e) {
+          if (drag >= 0) return;
+          e.preventDefault(); drag = i; pointerId = e.pointerId; svg.setPointerCapture(pointerId);
+        });
         var t = document.createElementNS(NS, 'text');
         t.setAttribute('x', b.anchor.x); t.setAttribute('y', b.anchor.y + 16 * u); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#fff'); t.setAttribute('stroke', '#000'); t.setAttribute('stroke-width', 0.6 * u); t.setAttribute('font-size', 13 * u); t.setAttribute('pointer-events', 'none');
-        t.textContent = c.name + ' · ' + Math.round(b.height) + ' px'; svg.appendChild(t);
+        t.textContent = identity.name + ' · ' + Math.round(b.height) + ' px'; svg.appendChild(t);
+      });
+      (cfg.layers || []).forEach(function (l) {
+        if (l.order <= order) return;
+        var im = document.createElementNS(NS, 'image');
+        im.setAttribute('width', W); im.setAttribute('height', H); im.setAttribute('href', l.url);
+        im.setAttribute('pointer-events', 'none'); svg.appendChild(im);
       });
     }
     svg.addEventListener('pointermove', function (e) {
-      if (drag < 0) return; var r = svg.getBoundingClientRect();
-      cfg.chars[drag].anchor = { x: Math.min(Math.max((e.clientX - r.left) / r.width * W, 0), W), y: Math.min(Math.max((e.clientY - r.top) / r.height * H, 0), H) }; draw();
+      if (drag < 0 || e.pointerId !== pointerId) return;
+      var r = svg.getBoundingClientRect();
+      function coordinate(offset, displayed, actual) {
+        return Math.round(Math.min(Math.max(offset / displayed * actual, 0), actual) * 10) / 10;
+      }
+      var anchor = { x: coordinate(e.clientX - r.left, r.width, W), y: coordinate(e.clientY - r.top, r.height, H) };
+      cfg.chars[drag].anchor = anchor;
+      root.querySelector('[data-ms-x="' + drag + '"]').value = anchor.x;
+      root.querySelector('[data-ms-y="' + drag + '"]').value = anchor.y;
+      draw();
     });
-    svg.addEventListener('pointerup', function () { drag = -1; });
+    svg.addEventListener('lostpointercapture', function (e) { if (e.pointerId === pointerId) drag = -1; });
     draw();
   }
   document.addEventListener('DOMContentLoaded', function () { document.querySelectorAll('[data-measure]').forEach(init); });

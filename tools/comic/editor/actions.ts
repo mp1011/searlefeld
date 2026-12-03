@@ -29,9 +29,11 @@ import { COMIC_SRC_DIR } from '../scaffold';
 import { promptReviewView } from './promptReview';
 import { cancelCliReview, cliReviewView, saveCliReview } from '../cliReview';
 import { routeFullDetailSelection } from './fullDetailSelection';
+import { routePoseEditor } from './poseEditor';
 
 export async function routeEditorRequest(jobs: EditorJobs, method: string, path: string, body = ''): Promise<EditorResponse> {
-  return await routeFullDetailSelection(jobs, method, path, body)
+  return await routePoseEditor(jobs.root, jobs.codex, method, path, body)
+    ?? await routeFullDetailSelection(jobs, method, path, body)
     ?? await routeCropAction(jobs, method, path, body)
     ?? routeActions(jobs, method, path, body);
 }

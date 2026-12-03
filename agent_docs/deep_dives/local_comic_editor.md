@@ -485,6 +485,36 @@ Reference characters on the page can be resized with the yellow top-right grip (
 - Form fields per measurable character index `i`: `pose{i}`, `x{i}`, `y{i}`. Commit writes `NN_measure.json` (0-based `NN`, like the background files) via `tools/comic/measureStore.ts`: name, pose, anchor, box `{x,y,w,h}`, `heightPx`. An anchor on or above the horizon is a 400 naming the character; no scale file is a 409 and the view disables commit; an uncalibrated scale shows an "estimated" warning only.
 - `readMeasure` returns undefined if the file is corrupt or its character list differs from the panel's current measurable list. Re-saving a crop in the editor keeps `NN_measure.json`. Committing positions again recalculates the guide using the current crop scale.
 
+## Pose Editor
+
+Open **Pose Editor** from Image Creator and choose a measured location image.
+Its collection shows saved poses and an **Add Pose** action. Choose one character
+with standing and sitting silhouettes, a reference stance, and a layer. Drag the
+silhouette, enter a name and description, and save. The preview uses Character
+Measurement’s depth calculations and draws layers above the selected layer in
+front of the character.
+
+Each background stores its poses in an adjacent `<image filename>.poses.json`
+sidecar. Anchors use source-image pixels. A UUID identifies each pose, so reopening
+a card and changing its name updates that record. Opening **Add Pose** starts a
+new record, and resubmitting the same new-pose form keeps the original record.
+
+**Generate** submits the current description, stance, position, and layer directly
+with the background and character references. **Use Existing Pose Image as
+Context** attaches the visible cutout when one exists. The current image stays
+visible while the request runs. A usable transparent PNG replaces it as soon as
+generation finishes. A failed request returns the submitted fields and the prior
+cutout so the user can retry.
+
+`poseGeneration.ts` publishes the PNG under `reference_images/location_poses/`
+using a key derived from the background, pose UUID, and character. Generation
+updates that PNG immediately. Dragging the cutout updates its anchor and size
+in the preview using the same measurement controls as the silhouette. **Save
+Pose** records the placement and layer in the background sidecar. Reopening
+restores the saved placement and loads the same cutout. Route tests use a
+recording generator and sample the composited pixels, including where the
+background shows through and where the foreground layer covers the cutout.
+
 ## Measured render context (character_scale 06)
 - `tools/comic/editor/characterGuide.ts`: with a committed `NN_measure.json`, `preparePlacement` writes `NN_character_<slug>_guide.png` (background + tinted silhouette of the character, dashed outlines for the others) and returns a prompt clause (box, px height, other boxes, guide role). `onepassPrompt` takes it as a trailing `placement` argument; the tweak prompt passes it too so tweaks keep the size.
 - Gate: `jobs.characterJob` (onepass) calls `requireMeasured` → 409 pointing to Measure for measurable characters in unmeasured panels. Characters outside the sizes config render as before.

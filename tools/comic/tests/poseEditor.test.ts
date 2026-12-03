@@ -1,0 +1,363 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import sharp from 'sharp';
+import { afterEach, expect, it } from 'vitest';
+import { REFERENCE_DIR } from '../characterSizes';
+import { scaleSidecar, silhouetteBox, type FloorScale } from '../floorScale';
+import { routeEditorRequest } from '../editor/actions';
+import { EditorJobs } from '../editor/jobs';
+import type { Codex } from '../codex';
+import type { Generation } from './cliReviewCodex';
+
+const roots: string[] = [];
+afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
+
+const room = 'apartment/nested/room & desk.png';
+const other = 'other.jpg';
+const scale: FloorScale = {
+  source: room, origin: 'human', updated: '', widthCm: 200, depthCm: 200,
+  quad: [{ x: 70, y: 85 }, { x: 130, y: 85 }, { x: 185, y: 155 }, { x: 15, y: 155 }],
+};
+
+async function fixture(codex = {} as Codex) {
+  const root = mkdtempSync(join(tmpdir(), 'pose-editor-'));
+  roots.push(root);
+  const write = (path: string, data: Buffer | object) => {
+    const file = join(root, REFERENCE_DIR, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data));
+  };
+  const background = sharp({ create: { width: 200, height: 160, channels: 3, background: 'grey' } });
+  const png = await background.clone().png().toBuffer();
+  write(`location/${room}`, png);
+  write(`location/${other}`, await background.jpeg().toBuffer());
+  write('location/unmeasured.png', png);
+  for (const source of [room, other]) write(`location/${scaleSidecar(source)}`, { ...scale, source });
+  write('character/character_sizes.json', { characters: { Max: { standingCm: 185, sittingCm: 130 }, Roko: { standingCm: 195, sittingCm: 135 } } });
+  const silhouette = await sharp({ create: { width: 10, height: 20, channels: 4, background: 'blue' } }).png().toBuffer();
+  for (const slug of ['max', 'roko']) {
+    for (const stance of ['standing', 'sitting']) write(`character/${slug}/${slug}-measure-${stance}.png`, silhouette);
+    for (const kind of ['turnaround', 'expressions']) write(`character/${slug}/${slug}-${kind}-v1.png`, silhouette);
+  }
+  write('character/cast-height-reference-front-v2.png', silhouette);
+  const foreground = await sharp(Buffer.from(
+    '<svg width="200" height="160"><rect y="142" width="200" height="18" fill="yellow"/></svg>')).png().toBuffer();
+  for (const [slug, name, order] of [['stool', 'Stool', 1], ['desk', 'Desk', 2]] as const) {
+    const layer = `location_layers/${room.slice(0, -4)}/${slug}`;
+    write(`${layer}.png`, foreground);
+    write(`${layer}.json`, { source: room, name, order });
+  }
+  const request = (method: string, path: string, fields?: Record<string, string>) =>
+    routeEditorRequest(new EditorJobs(root, codex), method, path, new URLSearchParams(fields).toString());
+  return { request, get: async (path: string) => String((await request('GET', path)).body) };
+}
+
+const collection = (source: string) => `/pose-editor?source=${encodeURIComponent(source)}`;
+const pathOf = (html: string, pattern: RegExp) => html.match(pattern)?.[1]?.replaceAll('&amp;', '&') ?? '';
+const addLink = (html: string) => pathOf(html, /href="([^"]+)">Add Pose<\/a>/);
+const formAction = (html: string) => pathOf(html, /<form method="post" action="([^"]+)"/);
+const placement = { name: 'Reading & notes', character: 'roko', stance: 'sitting', layerOrder: '1', x0: '123.4', y0: '145.6', description: 'Looks toward the window.\nOne hand on the desk.' };
+
+/** Runs the served measurement script with a scaled viewport and observable SVG and form fields. */
+function preview(script: string, html: string, fields?: typeof placement) {
+  type Event = { pointerId?: number; clientX?: number; clientY?: number; preventDefault?: () => void; target?: Element };
+  class Element {
+    value = '';
+    style = {};
+    children: Element[] = [];
+    attributes: Record<string, string> = {};
+    listeners: Record<string, (event: Event) => void> = {};
+    set innerHTML(_value: string) { this.children = []; }
+    appendChild(child: Element) { this.children.push(child); }
+    setAttribute(name: string, value: unknown) { this.attributes[name] = String(value); }
+    addEventListener(name: string, listener: (event: Event) => void) { this.listeners[name] = listener; }
+    setPointerCapture(_id: number) {}
+    getBoundingClientRect() { return { left: 10, top: 20, width: 100, height: 80 }; }
+  }
+  const svg = new Element(), x = new Element(), y = new Element();
+  x.value = html.match(/name="x0"[^>]*value="([^"]+)"/)?.[1] ?? '';
+  y.value = html.match(/name="y0"[^>]*value="([^"]+)"/)?.[1] ?? '';
+  const control = (value: string) => Object.assign(new Element(), { value });
+  const selected = (name: string) => html.match(new RegExp(`<select name="${name}"[^>]*>(.*?)</select>`))![1]
+    .match(/value="([^"]+)" selected/)![1];
+  const selectors = new Map([['[data-ms-svg]', svg], ['[data-ms-x="0"]', x], ['[data-ms-y="0"]', y]]);
+  if (html.includes('<form method="post"')) {
+    selectors.set('[data-ms-character]', control(fields?.character ?? selected('character')));
+    selectors.set('[data-ms-layer]', control(fields?.layerOrder ?? selected('layerOrder')));
+    selectors.set('[data-ms-pose="0"]', control(fields?.stance ?? selected('stance')));
+  }
+  const config = html.match(/data-config="([^"]+)"/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  expect(config).toBeTruthy();
+  const doc = {
+    addEventListener: (_event: string, init: () => void) => init(),
+    querySelectorAll: () => [{ getAttribute: () => config, querySelector: (selector: string) => selectors.get(selector) }],
+    createElementNS: () => new Element(),
+  };
+  runInNewContext(script, { document: doc, Image: class {
+    naturalWidth = 10;
+    naturalHeight = 20;
+    onload?: () => void;
+    set src(_value: string) { this.onload?.(); }
+  } });
+  const stance = selectors.get('[data-ms-pose="0"]');
+  stance?.listeners.change({ target: stance });
+  const position = () => ({ x0: String(x.value), y0: String(y.value) });
+  const drag = (clientX = 71.7, clientY = 92.8) => {
+    svg.children[0].listeners.pointerdown({ pointerId: 1, preventDefault() {} });
+    svg.listeners.pointermove({ pointerId: 1, clientX, clientY });
+    const moved = position();
+    svg.listeners.lostpointercapture({ pointerId: 1 });
+    return moved;
+  };
+  return {
+    drag,
+    position,
+    silhouette: () => svg.children[0].attributes,
+    foreground: () => svg.children[2]?.attributes.href,
+    images: () => svg.children.filter(child => child.attributes.href).map(child => child.attributes),
+  };
+}
+
+it('links from Image Creator and lists only measured backgrounds, including nested paths', async () => {
+  const { get, request } = await fixture();
+  expect(await get('/')).toContain('href="/pose-editor">Pose Editor</a>');
+  const catalog = await get('/pose-editor');
+  expect(catalog).toContain(`href="${collection(room)}"`);
+  expect(catalog).toContain(`href="${collection(other)}"`);
+  expect(catalog).not.toContain('unmeasured.png');
+  expect((await request('GET', collection('unmeasured.png'))).status).toBe(404);
+  expect(await get(collection(other))).toContain('Add Pose');
+});
+
+it('shows the saved character and foreground in the pose card, using generated artwork when available', async () => {
+  const cutout = await sharp(Buffer.from('<svg width="10" height="20"><rect width="5" height="20" fill="red"/></svg>')).png().toBuffer();
+  const codex = {
+    async runNonInteractive(_dir: string, prompt: string) {
+      const input = JSON.parse(prompt.slice(prompt.indexOf('{\n'))) as Generation['request'];
+      writeFileSync(input.destination, cutout);
+      return { exitCode: 0, output: '' };
+    },
+  } as Codex;
+  const { get, request } = await fixture(codex);
+  const list = collection(room);
+  const draft = await get(addLink(await get(list)));
+  await request('POST', formAction(draft), placement);
+  const script = await get('/assets/measure.js');
+  const catalog = await get(list);
+  const card = pathOf(catalog, /href="([^"]+)">Reading &amp; notes<\/a>/);
+  const renderCard = (html: string) => preview(script, html.match(/<article>.*?<\/article>/s)?.[0] ?? '');
+  const editor = await get(card);
+  const fallback = renderCard(catalog).images();
+  expect(fallback).toEqual(preview(script, editor).images());
+  expect(fallback[0].href).toContain('roko-measure-sitting.png');
+  expect(fallback[1].href).toContain('/desk.png');
+
+  const generate = pathOf(editor, /formaction="([^"]+)">Generate<\/button>/);
+  expect((await request('POST', generate, placement)).status).toBe(200);
+  const generated = renderCard(await get(list)).images();
+  expect(generated).toEqual(preview(script, await get(card)).images());
+  expect((await request('GET', generated[0].href)).body).toEqual(cutout);
+});
+
+it('previews a generated cutout at different depths and only restores saved placements', async () => {
+  const cutout = await sharp(Buffer.from('<svg width="10" height="20"><rect width="5" height="20" fill="red"/></svg>')).png().toBuffer();
+  let generations = 0;
+  const codex = {
+    async runNonInteractive(_dir: string, prompt: string) {
+      generations++;
+      const input = JSON.parse(prompt.slice(prompt.indexOf('{\n'))) as Generation['request'];
+      writeFileSync(input.destination, cutout);
+      return { exitCode: 0, output: '' };
+    },
+  } as Codex;
+  const { get, request } = await fixture(codex);
+  const list = collection(room);
+  const draft = await get(addLink(await get(list)));
+  const precise = { ...placement, x0: '123.456', y0: '145.678' };
+  expect((await request('POST', formAction(draft), precise)).status).toBe(303);
+  const card = pathOf(await get(list), /href="([^"]+)">Reading &amp; notes<\/a>/);
+  const editor = await get(card);
+  const generate = pathOf(editor, /formaction="([^"]+)">Generate<\/button>/);
+  expect((await request('POST', generate, precise)).status).toBe(200);
+  const script = await get('/assets/measure.js');
+  const render = (html: string) => preview(script, html);
+  const opened = await get(card);
+  const previewed = render(opened);
+  const original = previewed.silhouette();
+  const { href } = original;
+  expect((await request('GET', href)).body).toEqual(cutout);
+  expect((await request('POST', formAction(opened), { ...placement, ...previewed.position() })).status).toBe(303);
+  expect(render(await get(card)).silhouette()).toEqual(original);
+
+  const checkPlacement = ({ x0, y0 }: ReturnType<typeof previewed.position>) => {
+    const expected = silhouetteBox(scale, { x: Number(x0), y: Number(y0) }, 135, 0.5);
+    const actual = previewed.silhouette();
+    for (const key of ['x', 'y', 'width', 'height'] as const) expect(Number(actual[key])).toBeCloseTo(expected[key]);
+    expect(actual.href).toBe(href);
+    expect(previewed.foreground()).toContain('/desk.png');
+    return actual;
+  };
+  const far = previewed.drag(55, 65);
+  expect(far).toEqual({ x0: '90', y0: '90' });
+  const farImage = checkPlacement(far);
+  expect((await request('POST', formAction(opened), { ...placement, ...far })).status).toBe(303);
+
+  const near = previewed.drag();
+  expect(near).toEqual({ x0: placement.x0, y0: placement.y0 });
+  const nearImage = checkPlacement(near);
+  expect(Number(nearImage.height)).toBeGreaterThan(Number(farImage.height));
+  const reopened = await get(card);
+  expect(render(reopened).silhouette()).toEqual(farImage);
+  expect(render(reopened).foreground()).toBe(previewed.foreground());
+
+  const afterReopen = render(reopened);
+  expect(afterReopen.drag()).toEqual(near);
+  expect((await request('POST', formAction(reopened), { ...placement, ...afterReopen.position() })).status).toBe(303);
+  const saved = render(await get(card));
+  expect(saved.silhouette()).toEqual(nearImage);
+  expect(saved.foreground()).toBe(previewed.foreground());
+  expect((await request('GET', saved.silhouette().href)).body).toEqual(cutout);
+  expect(generations).toBe(1);
+});
+
+it('reopens the saved placement, keeps identity on rename, and scopes cards to their background', async () => {
+  const { get, request } = await fixture();
+  const list = collection(room);
+  const empty = await get(list);
+  expect(empty).toContain('No saved poses');
+  const draft = await get(addLink(empty));
+  const script = await get('/assets/measure.js');
+  const draftPreview = preview(script, draft, placement);
+  const initialHeight = draftPreview.silhouette().height;
+  const anchor = draftPreview.drag();
+  expect(anchor).toEqual({ x0: placement.x0, y0: placement.y0 });
+  expect(draftPreview.silhouette().height).not.toBe(initialHeight);
+  expect(draftPreview.foreground()).toContain('/desk.png');
+  const first = await request('POST', formAction(draft), { ...placement, ...anchor });
+  expect(first).toMatchObject({ status: 303, location: list });
+  expect(await request('POST', formAction(draft), placement)).toMatchObject({ status: 303, location: list });
+  const firstList = await get(list);
+  const card = pathOf(firstList, /href="([^"]+)">Reading &amp; notes<\/a>/);
+  expect(card).toBeTruthy();
+  expect(firstList.match(/>Reading &amp; notes<\/a>/g)).toHaveLength(1);
+  const reopened = await get(card);
+  expect(reopened).toContain('value="Reading &amp; notes"');
+  for (const option of ['roko', 'sitting', '1']) expect(reopened).toContain(`value="${option}" selected`);
+  expect(reopened).toContain(`>\n${placement.description}</textarea>`);
+  expect(reopened).toMatch(/name="x0"[^>]*value="123\.4"/);
+  expect(reopened).toMatch(/name="y0"[^>]*value="145\.6"/);
+  const reopenedPreview = preview(script, reopened, placement);
+  expect(reopenedPreview.silhouette()).toEqual(draftPreview.silhouette());
+  expect(reopenedPreview.foreground()).toBe(draftPreview.foreground());
+  const second = await get(addLink(firstList));
+  expect(await request('POST', formAction(second), { ...placement, name: 'Waiting', character: 'max', stance: 'standing', x0: '90' })).toMatchObject({ status: 303, location: list });
+  expect(await request('POST', formAction(reopened), { ...placement, name: 'Reading again' })).toMatchObject({ status: 303, location: list });
+  const renamed = await get(list);
+  expect(pathOf(renamed, /href="([^"]+)">Reading again<\/a>/)).toBe(card);
+  expect(renamed).not.toContain('Reading &amp; notes');
+  const waiting = await get(pathOf(renamed, /href="([^"]+)">Waiting<\/a>/));
+  expect(waiting).toContain('value="max" selected');
+  expect(waiting).toMatch(/name="x0"[^>]*value="90"/);
+  const otherList = await get(collection(other));
+  expect(otherList).toContain('No saved poses');
+  expect((await request('GET', card.replace(encodeURIComponent(room), other))).status).toBe(404);
+});
+
+it('generates directly, keeps artwork through failure, and reopens the successful refinement', async () => {
+  const calls: Generation['request'][] = [];
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const cutout = (colour: string) => sharp(Buffer.from(
+    `<svg width="10" height="20"><rect width="5" height="20" fill="${colour}"/></svg>`)).png().toBuffer();
+  const first = await cutout('red'), replacement = await cutout('lime');
+  const opaque = await sharp(first).flatten({ background: '#fff' }).png().toBuffer();
+  const codex = {
+    async runNonInteractive(_dir: string, prompt: string) {
+      expect(prompt).toMatch(/^GENERATE IMAGE\./);
+      const input = JSON.parse(prompt.slice(prompt.indexOf('{\n'))) as Generation['request'];
+      calls.push(input);
+      if (calls.length === 2) {
+        started.resolve();
+        await pending.promise;
+        throw new Error('Generator unavailable');
+      }
+      writeFileSync(input.destination, [first, undefined, replacement, opaque][calls.length - 1]!);
+      return { exitCode: 0, output: '' };
+    },
+  } as Codex;
+  const { get, request } = await fixture(codex);
+  const list = collection(room);
+  const draft = await get(addLink(await get(list)));
+  await request('POST', formAction(draft), placement);
+  const card = pathOf(await get(list), /href="([^"]+)">Reading &amp; notes<\/a>/);
+  const editor = await get(card);
+  const generate = (html: string) => pathOf(html, /formaction="([^"]+)">Generate<\/button>/);
+  const script = await get('/assets/measure.js');
+  const render = (html: string) => preview(script, html, placement);
+  const generateAction = generate(editor);
+  expect(generateAction).toBeTruthy();
+  const fields = { ...placement, description: 'Latest description: look over the left shoulder.' };
+  const generated = await request('POST', generateAction, { ...fields, useExisting: '1' });
+  expect(generated.status).toBe(200);
+  const generatedHtml = String(generated.body);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].inputs.map(image => basename(image.path))).toEqual([
+    basename(room), 'roko-turnaround-v1.png', 'roko-expressions-v1.png', 'cast-height-reference-front-v2.png',
+  ]);
+  expect(calls[0].options).toMatchObject({ transparent_background: true });
+  for (const detail of ['Roko', 'sitting', '123.4', '145.6', 'layer order 1', 'viewing angle', 'transparent PNG', 'only Roko', fields.description]) {
+    expect(calls[0].prompt).toContain(detail);
+  }
+  const drawn = render(generatedHtml);
+  const { href, x, y, width, height } = drawn.silhouette();
+  expect(drawn.foreground()).toContain('/desk.png');
+  expect(Number(x) + Number(width) / 2).toBeCloseTo(Number(placement.x0));
+  expect(Number(y) + Number(height)).toBeCloseTo(Number(placement.y0));
+  expect(drawn.silhouette().opacity).toBe('1');
+  expect((await request('GET', href)).body).toEqual(first);
+  const backgroundUrl = pathOf(generatedHtml, /data-ms-image src="([^"]+)"/);
+  const images = [{ href: backgroundUrl, width: '200', height: '160', x: '0', y: '0', opacity: '1' }, ...drawn.images()];
+  const embedded = await Promise.all(images.map(async image => {
+    const body = (await request('GET', image.href)).body as Buffer;
+    return `<image x="${image.x ?? 0}" y="${image.y ?? 0}" width="${image.width}" height="${image.height}" opacity="${image.opacity ?? 1}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${body.toString('base64')}"/>`;
+  }));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="160">${embedded.join('')}</svg>`;
+  const composite = await sharp(Buffer.from(svg)).removeAlpha().raw().toBuffer();
+  const pixel = (x: number, y: number) => {
+    const offset = (Math.round(y) * 200 + Math.round(x)) * 3;
+    return [...composite.subarray(offset, offset + 3)];
+  };
+  const paintedX = Number(x) + Number(width) / 4, clearX = Number(x) + Number(width) * 0.75;
+  const middleY = Number(y) + Number(height) / 2;
+  expect(pixel(paintedX, middleY)).toEqual([255, 0, 0]);
+  expect(pixel(clearX, middleY)).toEqual([128, 128, 128]);
+  expect(pixel(paintedX, 143)).toEqual([255, 255, 0]);
+
+  const revised = { ...fields, description: 'Tilt the head a little higher.' };
+  const running = request('POST', generate(generatedHtml), { ...revised, useExisting: '1' });
+  await started.promise;
+  expect(calls[1].inputs.slice(0, -1)).toEqual(calls[0].inputs);
+  expect(calls[1].inputs.at(-1)?.role).toMatch(/existing pose/i);
+  expect(calls[1].prompt).toContain(revised.description);
+  expect((await request('GET', render(await get(card)).silhouette().href)).body).toEqual(first);
+  expect((await request('POST', generate(generatedHtml), revised)).status).toBe(409);
+  expect(calls).toHaveLength(2);
+  pending.resolve();
+  const failed = await running;
+  expect(String(failed.body)).toContain('Generator unavailable');
+  expect((await request('GET', render(String(failed.body)).silhouette().href)).body).toEqual(first);
+  const retried = await request('POST', generate(String(failed.body)), revised);
+  expect(retried.status).toBe(200);
+  expect(calls[2].inputs).toEqual(calls[0].inputs);
+  const retriedHtml = String(retried.body);
+  expect((await request('GET', render(retriedHtml).silhouette().href)).body).toEqual(replacement);
+  const rejected = await request('POST', generate(retriedHtml), revised);
+  const rejectedHtml = String(rejected.body);
+  expect(rejected.status).toBe(409);
+  expect(rejectedHtml).toContain('must contain visible artwork and transparent pixels');
+  expect((await request('GET', render(rejectedHtml).silhouette().href)).body).toEqual(replacement);
+  expect(await request('POST', formAction(rejectedHtml), revised)).toMatchObject({ status: 303, location: list });
+  expect((await request('GET', render(await get(card)).silhouette().href)).body).toEqual(replacement);
+});
