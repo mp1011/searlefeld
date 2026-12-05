@@ -1,10 +1,8 @@
 {
   "id": "002_when_youre_ready",
   "comic": "002_when_youre_ready",
-  "kind": "speech",
-  "panel": 5,
+  "kind": "stitch",
   "source": "agent_docs/comic_notes/situations/when_youre_ready.md",
   "state": "succeeded",
-  "prompts": [],
-  "resolution": "accepted"
+  "prompts": []
 }
