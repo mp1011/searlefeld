@@ -1,0 +1,31 @@
+{
+  "stage": 5,
+  "completed": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "accepted": {
+    "3": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "4": [
+      1,
+      0,
+      2,
+      3
+    ]
+  },
+  "editorSelection": {
+    "stage": 4,
+    "panel": 4
+  },
+  "navigation": {
+    "stage": 4,
+    "epoch": 1
+  }
+}

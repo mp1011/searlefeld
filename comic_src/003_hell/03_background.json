@@ -1,0 +1,12 @@
+{
+  "source": "city_park/park-bench-wide.png",
+  "region": {
+    "x": 278,
+    "y": 0,
+    "width": 938,
+    "height": 938
+  },
+  "blur": {
+    "_base": 0
+  }
+}

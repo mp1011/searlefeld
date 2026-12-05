@@ -1,0 +1,13 @@
+{
+  "source": "city_park/park-bench-wide.png",
+  "name": "armrest",
+  "order": 1,
+  "region": {
+    "x": 457,
+    "y": 384,
+    "width": 258,
+    "height": 410
+  },
+  "prompt": "bench armrest",
+  "created": "2026-12-05T22:06:45.753Z"
+}

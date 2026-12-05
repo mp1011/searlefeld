@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/december_2026/pose_editor/01_create_and_reopen.md
   - plans/december_2026/pose_editor/02_generate_and_refine.md

@@ -131,6 +131,20 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
       if (F.hasRef.value === '1') s.verticalRef = { base: { x: num('rbx'), y: num('rby') }, top: { x: num('rtx'), y: num('rty') }, heightCm: num('rcm'), label: F.rlabel.value };
       return s;
     }
+    var previewBaseline = scale();
+    function regionPreviewFactor(s) {
+      // Use the geometric mean of the dimension ratios so uniformly doubling the region halves the preview.
+      var areaRatio = (previewBaseline.widthCm / s.widthCm) * (previewBaseline.depthCm / s.depthCm);
+      return areaRatio > 0 && isFinite(areaRatio) ? Math.sqrt(areaRatio) : 1;
+    }
+    function referenceBox(s, r) {
+      var factor = regionPreviewFactor(s);
+      // The estimated scale already responds to width. Cancel that part before applying both dimensions.
+      var automaticFactor = isCalibrated(s) ? factor : factor * s.widthCm / previewBaseline.widthCm;
+      var natural = silhouetteBox(s, r.anchor, r.cm, r.aspect);
+      var height = r.heightPx > 0 ? r.heightPx * factor : natural.height * automaticFactor;
+      return { box: sizedBox(s, r.anchor, r.cm, r.aspect, height), predictedHeight: natural.height * automaticFactor };
+    }
     function el(name, attrs, parent) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
     var handles = [], refs = [];
     var layerEls = []; root.querySelectorAll('[data-layer-order]').forEach(function (li) { layerEls.push({ order: Number(li.getAttribute('data-layer-order')), url: li.getAttribute('data-layer-url') }); });
@@ -199,12 +213,12 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
       stack.forEach(function (item) {
         if (item.layer) { el('image', { href: item.layer.url, x: 0, y: 0, width: W, height: H, preserveAspectRatio: 'none', opacity: 0.5, 'pointer-events': 'none' }); return; }
         var r = item.ref;
-        var b = sizedBox(s, r.anchor, r.cm, r.aspect, r.heightPx);
+        var preview = referenceBox(s, r), b = preview.box;
         if (!(b.height > 0)) return;
         var im = el('image', { href: r.url, x: b.x, y: b.y, width: b.width, height: b.height, preserveAspectRatio: 'none', opacity: 0.8, style: 'cursor:grab' });
         im.addEventListener('pointerdown', function (e) { e.preventDefault(); drag = { ref: r }; svg.setPointerCapture(e.pointerId); });
         var t = el('text', { x: b.anchor.x, y: b.anchor.y + 16 * u, 'text-anchor': 'middle', fill: '#fff', stroke: '#000', 'stroke-width': 0.6 * u, 'font-size': 13 * u, 'pointer-events': 'none' });
-        t.textContent = r.name + ' · ' + Math.round(b.height) + ' px · scale ×' + scaleFactor(s, r.anchor, r.cm, b.height).toFixed(2) + (isCalibrated(s) ? '' : ' (estimated)');
+        t.textContent = r.name + ' · ' + Math.round(b.height) + ' px · scale ×' + (b.height / preview.predictedHeight).toFixed(2) + (isCalibrated(s) ? '' : ' (estimated)');
         var grip = el('rect', { x: b.x + b.width - 6 * u, y: b.y - 6 * u, width: 12 * u, height: 12 * u, fill: '#ffeb00', stroke: '#000', 'stroke-width': u, style: 'cursor:ns-resize' });
         grip.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); drag = { ref: r, resize: true, anchor: b.anchor }; svg.setPointerCapture(e.pointerId); });
       });
@@ -220,7 +234,7 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
       var b = svg.getBoundingClientRect();
       return { x: Math.min(Math.max((e.clientX - b.left) / b.width * img.naturalWidth, 0), img.naturalWidth), y: Math.min(Math.max((e.clientY - b.top) / b.height * img.naturalHeight, 0), img.naturalHeight) };
     }
-    svg.addEventListener('pointermove', function (e) { if (!drag) return; if (drag.resize) drag.ref.heightPx = resizeHeightPx(drag.anchor, toImage(e)); else if (drag.ref) drag.ref.anchor = toImage(e); else setPt(drag.kx, drag.ky, toImage(e)); draw(); });
+    svg.addEventListener('pointermove', function (e) { if (!drag) return; if (drag.resize) drag.ref.heightPx = resizeHeightPx(drag.anchor, toImage(e)) / regionPreviewFactor(scale()); else if (drag.ref) drag.ref.anchor = toImage(e); else setPt(drag.kx, drag.ky, toImage(e)); draw(); });
     svg.addEventListener('pointerup', function () { drag = null; });
     function setRef(on) { F.hasRef.value = on ? '1' : '0'; refBox.hidden = !on; addBtn.hidden = on; if (on && F.rbx.value === '') defaultRef(); draw(); }
     addBtn.addEventListener('click', function () { setRef(true); });
@@ -229,7 +243,7 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
     fitBtn.addEventListener('click', function () {
       var s = scale(), obs = [], used = [];
       fitDraft.hidden = true; fitMsg.textContent = '';
-      refs.forEach(function (r) { if (r.pose !== 'standing') return; used.push(r); obs.push({ anchor: r.anchor, heightCm: r.cm, heightPx: sizedBox(s, r.anchor, r.cm, r.aspect, r.heightPx).height }); });
+      refs.forEach(function (r) { if (r.pose !== 'standing') return; used.push(r); obs.push({ anchor: r.anchor, heightCm: r.cm, heightPx: referenceBox(s, r).box.height }); });
       if (!obs.length) { fitMsg.textContent = 'Add at least one standing reference character first.'; return; }
       var bad = validateScale(s); if (bad) { fitMsg.textContent = 'Fix the floor first: ' + bad; return; }
       var res = fitFloor(s, obs);
@@ -242,6 +256,9 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
         setPt('rbx', 'rby', sc.verticalRef.base); setPt('rtx', 'rty', sc.verticalRef.top);
         F.rcm.value = Math.round(sc.verticalRef.heightCm * 100) / 100; F.rlabel.value = sc.verticalRef.label;
       }
+      var factor = regionPreviewFactor(s);
+      refs.forEach(function (r) { if (r.heightPx > 0) r.heightPx *= factor; });
+      previewBaseline = scale();
       fitDraft.hidden = false;
       fitMsg.textContent = 'Mismatch per character: ' + used.map(function (r, i) { return r.name + ' ' + (res.residuals[i] * 100).toFixed(1) + '%'; }).join(', ');
       draw();

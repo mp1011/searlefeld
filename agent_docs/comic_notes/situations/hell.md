@@ -1,15 +1,19 @@
 # Scene, park bench. Roko is setting next to a Christian evangelist
 
-Roko: So you're saying any human who hasn't heard of Jesus will be fine, but if they hear about Jesus, and then refuse to follow him, they'll be tortured forever?
+Panel 1: Wide Establishing shot of a park bench. Roko is sitting there, next to a Christian Evangalist (CA)
 
-CA: Indeed, a rejection of the Lord's salvation must be punished most severely.
+Roko: So you're telling me that anyone who hears of Jesus, but doesn't follow him, will suffer for eternity?
 
-Roko (with a look of relief): Finally! I have someone I can relate to.
+Panel 2: Closer shot of the park bench
+
+CA: Indeed, to refuse the Lord's salvation is to be tortured for all time.
+
+Panel 3: 
+Roko (with a look of relief): I relate to that SO MUCH.
 
 CA: That's wonderful. Will you be accepting the Lord Jesus Chr-
 
-Roko (unintentionally cutting him off): So the fire and brimstone, what fuel source are you using, and what would you say is the average consumption per day? Also, are you certain brimstone is the most thermodynamically appropriate material? I think if we switch to-
+Panel 4:
+Roko (unintentionally cutting him off): So the fire and brimstone, what volume of fuel do you go through in a week? I suspect if we switch to induction heating we can reduce thermodynamic spillage and increase our Agony Per BTU by up to 15%, if you're willing to consider-
 
-CA: The hellfire may simply be a metaphor for the separation from God's warmth
-
-Roko: Meta-4! Understood, I'm not familair with that product of theirs.
+CA (look of defeat): This happens every single time I try to save a robot.

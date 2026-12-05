@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 subtask_of: plans/december_2026/pose_editor/plan.md
 plan_order:
   - plans/december_2026/pose_editor/04_integrate_into_comic_editor/01_choose_and_position_poses.md

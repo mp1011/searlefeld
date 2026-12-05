@@ -1,0 +1,8 @@
+{
+  "id": "full-background/003_hell",
+  "comic": "003_hell",
+  "kind": "full-background",
+  "source": "agent_docs/comic_notes/situations/hell.md",
+  "state": "succeeded",
+  "prompts": []
+}

@@ -1,0 +1,106 @@
+{
+  "source": "agent_docs/comic_notes/situations/hell.md",
+  "title": "Agony Per BTU",
+  "panels": [
+    {
+      "width": 60,
+      "height": 50,
+      "row": 0,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench-wide.png",
+        "description": "Wide establishing shot of a park bench. Roko sits on the left beside Harold, a Christian evangelist, on the right; leave room above them for dialogue.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Sits on the bench, turned toward Harold with an inquisitive gesture.",
+          "mood": "Curious and attentive",
+          "dialogue": "So you're telling me that anyone who hears of Jesus, but doesn't follow him, will suffer for eternity?"
+        },
+        {
+          "character": "harold",
+          "action": "Sits beside Roko, holding a small Bible and listening.",
+          "mood": "Earnest",
+          "dialogue": ""
+        }
+      ]
+    },
+    {
+      "width": 40,
+      "height": 50,
+      "row": 0,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench.png",
+        "description": "Closer two-shot of the same park bench, with Roko on the left and Harold on the right.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Listens closely to Harold.",
+          "mood": "Attentive",
+          "dialogue": ""
+        },
+        {
+          "character": "harold",
+          "action": "Explains with a solemn, open-handed gesture, Bible in his other hand.",
+          "mood": "Solemn and sincere",
+          "dialogue": "Indeed, to refuse the Lord's salvation is to be tortured for all time."
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 50,
+      "row": 1,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench.png",
+        "description": "Medium two-shot on the same bench, maintaining Roko left and Harold right.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Lights up and leans toward Harold in sudden recognition.",
+          "mood": "Profoundly relieved",
+          "dialogue": "I relate to that SO MUCH."
+        },
+        {
+          "character": "harold",
+          "action": "Turns eagerly toward Roko, raising a hopeful hand as he begins his invitation.",
+          "mood": "Hopeful",
+          "dialogue": "That's wonderful. Will you be accepting the Lord Jesus Chr—"
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 50,
+      "row": 1,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench.png",
+        "description": "Medium two-shot on the same bench. Leave generous space above the characters for Roko's long speech and Harold's reply.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Unintentionally talks over Harold, gesturing enthusiastically as if calculating engineering improvements.",
+          "mood": "Excited and absorbed",
+          "dialogue": "So the fire and brimstone, what volume of fuel do you go through in a week? I suspect if we switch to induction heating we can reduce thermodynamic spillage and increase our Agony Per BTU by up to 15%, if you're willing to consider—"
+        },
+        {
+          "character": "harold",
+          "action": "Slumps on the bench, Bible resting in his lap.",
+          "mood": "Defeated",
+          "dialogue": "This happens every single time I try to save a robot."
+        }
+      ]
+    }
+  ]
+}

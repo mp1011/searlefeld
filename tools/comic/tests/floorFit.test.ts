@@ -1,4 +1,6 @@
+import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
+import { FLOOR_SCALE_SCRIPT } from '../editor/floorScale';
 import { fitFloor, resizeHeightPx, scaleFactor, silhouetteBox, sizedBox, type FloorScale } from '../floorScale';
 
 type Q = FloorScale['quad'];
@@ -8,6 +10,84 @@ const make = (quad: Q, over: Partial<FloorScale> = {}): FloorScale => ({ source:
 // Horizon is y=200; k = 150 / (100 * 300) px per cm per px of horizon distance.
 const truth = make(trapezoid, { verticalRef: { base: { x: 300, y: 500 }, top: { x: 300, y: 350 }, heightCm: 100, label: 'x' } });
 const observe = (anchors: number[], cm = 180) => anchors.map(y => ({ anchor: { x: 300, y }, heightCm: cm, heightPx: silhouetteBox(truth, { x: 300, y }, cm, 1).height }));
+
+function measurementPreview() {
+  type Pointer = { clientY: number; clientX: number; pointerId: number; preventDefault(): void; stopPropagation(): void };
+  class Element {
+    children: Element[] = [];
+    listeners: Record<string, (event?: Pointer) => void> = {};
+    constructor(public tag = '', public value = '', public attributes: Record<string, string> = {}) {}
+    set innerHTML(_value: string) { this.children = []; }
+    appendChild(child: Element) { this.children.push(child); }
+    getAttribute(name: string) { return this.attributes[name]; }
+    setAttribute(name: string, value: unknown) { this.attributes[name] = String(value); }
+    removeAttribute(name: string) { delete this.attributes[name]; }
+    cloneNode() { return new Element(this.tag, this.value, { ...this.attributes }); }
+    addEventListener(name: string, listener: (event?: Pointer) => void) { this.listeners[name] = listener; }
+    setPointerCapture() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 600 }; }
+  }
+  const fields = {
+    q0x: '250', q0y: '300', q1x: '350', q1y: '300', q2x: '450', q2y: '500', q3x: '150', q3y: '500',
+    widthCm: '200', depthCm: '150', hasRef: '1', rbx: '300', rby: '500', rtx: '300', rty: '350', rcm: '100', rlabel: 'bench',
+  };
+  const inputs = Object.entries(fields).map(([name, value]) => new Element('input', value, { 'data-fs': name }));
+  const svg = new Element('svg'), addCharacter = new Element('button');
+  const option = new Element('option', 'cast|standing', { 'data-url': '/cast.png', 'data-name': 'Cast', 'data-cm': '180' });
+  const selectors = new Map([
+    ['[data-floor-image]', { complete: true, naturalWidth: 600, naturalHeight: 600 }],
+    ['[data-floor-svg]', svg], ['[data-ref-add]', addCharacter],
+    ['[data-ref-select]', { options: [option], selectedIndex: 0 }], ['[data-ref-layer]', new Element('select', '0')],
+  ]);
+  const root = {
+    querySelector: (selector: string) => selectors.get(selector) ?? new Element(),
+    querySelectorAll: (selector: string) => selector === '[data-fs]' ? inputs : [],
+    getAttribute: () => '50',
+  };
+  runInNewContext(FLOOR_SCALE_SCRIPT, {
+    document: {
+      addEventListener: (_name: string, init: () => void) => init(),
+      querySelectorAll: () => [root],
+      createElement: (tag: string) => new Element(tag),
+      createElementNS: (_namespace: string, tag: string) => new Element(tag),
+      createTextNode: () => new Element(),
+    },
+    Image: class {
+      naturalWidth = 10;
+      naturalHeight = 20;
+      onload?: () => void;
+      set src(_value: string) { this.onload?.(); }
+    },
+  });
+  addCharacter.listeners.click();
+  addCharacter.listeners.click();
+  return {
+    heights: () => svg.children.filter(child => child.tag === 'image').map(child => Number(child.attributes.height)),
+    resizeFirst: () => {
+      const pointer = { clientX: 300, clientY: 120, pointerId: 1, preventDefault() {}, stopPropagation() {} };
+      svg.children.find(child => child.tag === 'rect')!.listeners.pointerdown(pointer);
+      svg.listeners.pointermove(pointer);
+      svg.listeners.pointerup();
+    },
+    edit: (name: 'widthCm' | 'depthCm' | 'rcm', value: string) => {
+      const field = inputs.find(input => input.getAttribute('data-fs') === name)!;
+      field.value = value;
+      field.listeners.input();
+    },
+  };
+}
+
+it('resizes both automatic and manually sized references as the region dimensions change', () => {
+  const preview = measurementPreview();
+  preview.resizeFirst();
+  expect(preview.heights()).toEqual([280, 180]);
+  preview.edit('widthCm', '800');
+  expect(preview.heights()).toEqual([140, 90]);
+  preview.edit('depthCm', '600');
+  expect(preview.heights()).toEqual([70, 45]);
+  preview.edit('rcm', '200');
+  expect(preview.heights()).toEqual([70, 22.5]);
+});
 
 it('scaleFactor is 1 at the predicted height and 2 when doubled', () => {
   const p = { x: 300, y: 400 }, h = silhouetteBox(truth, p, 180, 1).height;

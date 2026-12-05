@@ -1,0 +1,13 @@
+{
+  "source": "city_park/park-bench.png",
+  "name": "left armrest",
+  "order": 1,
+  "region": {
+    "x": 269,
+    "y": 323,
+    "width": 237,
+    "height": 573
+  },
+  "prompt": "left armrest",
+  "created": "2026-12-05T22:11:12.574Z"
+}

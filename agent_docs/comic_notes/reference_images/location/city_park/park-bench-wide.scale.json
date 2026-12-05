@@ -1,0 +1,37 @@
+{
+  "source": "city_park/park-bench-wide.png",
+  "quad": [
+    {
+      "x": 702.3,
+      "y": 822.8
+    },
+    {
+      "x": 571.5,
+      "y": 775.4
+    },
+    {
+      "x": 323.4,
+      "y": 814
+    },
+    {
+      "x": 450.6,
+      "y": 865.1
+    }
+  ],
+  "widthCm": 35,
+  "depthCm": 35,
+  "origin": "human",
+  "updated": "2026-12-05T22:16:54.602Z",
+  "verticalRef": {
+    "base": {
+      "x": 661.2,
+      "y": 760.4
+    },
+    "top": {
+      "x": 662.4,
+      "y": 634.6
+    },
+    "heightCm": 45,
+    "label": "bench"
+  }
+}
