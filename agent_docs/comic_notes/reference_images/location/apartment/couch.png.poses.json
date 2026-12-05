@@ -1,0 +1,26 @@
+[
+  {
+    "id": "3acf8c2f-7623-42bd-899d-4bf8562b5559",
+    "name": "sitting",
+    "character": "roko",
+    "stance": "sitting",
+    "layerOrder": 2,
+    "anchor": {
+      "x": 649.5,
+      "y": 684.8
+    },
+    "description": "sitting on the couch, slightly hunched forward"
+  },
+  {
+    "id": "889f3ebe-5aca-481e-82c3-c6635562de70",
+    "name": "sitting",
+    "character": "max",
+    "stance": "sitting",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 825.9,
+      "y": 747.6
+    },
+    "description": "sitting on couch, feet on floor, leaning back"
+  }
+]

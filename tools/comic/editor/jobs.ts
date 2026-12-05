@@ -1,4 +1,5 @@
 import { requireMeasured } from './characterGuide';
+import { placementFileName } from '../navigation';
 import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
 import { stitchComic, COMIC_FILE, readComicLayout } from '../stages/stitch';
@@ -21,7 +22,7 @@ import { loadPanels, type Panels } from '../panels';
 import { prepareFullDetailRequest } from './fullDetailRequest';
 import { recoverFullDetailPublish } from './fullDetailPublish';
 import type { FullDetailSelection } from './fullDetailSelection';
-import { confined } from './app';
+import { confined, confinedFile } from './app';
 import { PanelError, assertValidLayout, commitPanels } from './panelEditor';
 import { parseSuggestions, suggestPositionsPrompt } from '../stages/suggestBubbles';
 import { loadFont } from '../stages/bubbles';
@@ -420,7 +421,9 @@ The previous image is unchanged.`; return; }
     const panels = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
     if (!Number.isInteger(panel) || !panels.panels[panel - 1]) throw new PanelError('Choose a valid panel.', 400);
     if (!Number.isInteger(character) || !panels.panels[panel - 1].characters[character]) throw new PanelError('Choose a valid character.', 400);
-    if (mode === 'onepass') requireMeasured(this.root, dir, comic, panel, panels.panels[panel - 1].characters, panels.panels[panel - 1].characters[character].character);
+    if (mode === 'onepass' && !confinedFile(dir, placementFileName(panel - 1))) {
+      requireMeasured(this.root, dir, comic, panel, panels.panels[panel - 1].characters, panels.panels[panel - 1].characters[character].character);
+    }
     const previous = this.jobs.get(comic);
     if (previous?.[mode]?.character === character && previous.panel === panel && ['running', 'awaiting_prompt_review'].includes(previous.state)) return { ...previous };
     if (this.busy) throw new PanelError('Editor busy: wait for the current generation job.', 409);
@@ -568,8 +571,9 @@ The previous image is unchanged.`; return; }
           await publishGeneratedScene(dir, job.panel - 1, job.generated, choice, assertCurrent);
           writeCharacterRecord(dir, job.panel - 1);
         } else {
-          if (job.tweakImage) await resolveTweakMismatch(this.root, job.comic, job.panel, job.generated.character, choice);
-          else await resolveOnepassMismatch(this.root, job.comic, job.panel, job.generated.character, choice, job.basic ? assertCurrent : undefined);
+          const check = job.basic || review.plan.request?.committedPlacement ? assertCurrent : undefined;
+          if (job.tweakImage) await resolveTweakMismatch(this.root, job.comic, job.panel, job.generated.character, choice, check);
+          else await resolveOnepassMismatch(this.root, job.comic, job.panel, job.generated.character, choice, check);
         }
       }
       dropGenerated(this.root, job); delete job.promptReview;
@@ -775,7 +779,9 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       return this.exec(job, cwd, prompt, base);
     } };
     const castPanel = job.kind === 'character' && !job.referenceCrop ? (() => { try { return loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[job.panel! - 1]; } catch { return undefined; } })() : undefined;
-    const sceneReview = !!castPanel && castPanel.style !== 'sketch' && castPanel.characters.some(c => c.character.trim());
+    const sceneReview = !!castPanel && castPanel.style !== 'sketch' && (
+      !!confinedFile(dir, placementFileName(job.panel! - 1)) || castPanel.characters.some(c => c.character.trim())
+    );
     if (job.onepass || job.tweakImage || job.extract || sceneReview) {
       job.promptReview = await prepareCharacterPrompt(this.root, job, (prompt, label, hooks) => this.reviewRun(job, prompt, label, hooks));
       job.state = 'awaiting_prompt_review'; return;

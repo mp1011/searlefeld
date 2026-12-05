@@ -27,7 +27,6 @@ import { AUTOSUBMIT_SCRIPT } from './characterMain';
 import { PROMPT_REVIEW_SCRIPT } from './promptReview';
 import { stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { comparisonOptions, libraryOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
-import { MEASUREMENTS_ARTIFACT } from '../navigation';
 
 export interface Comic {
   name: string;
@@ -79,7 +78,7 @@ export function confinedFile(root: string, name: string): string | undefined {
   return path && statSync(path, { throwIfNoEntry: false })?.isFile() ? path : undefined;
 }
 export function fullDetailReady(dir: string): boolean {
-  return !!(confinedFile(dir, FULL_BACKGROUND_FILE) && confinedFile(dir, MEASUREMENTS_ARTIFACT));
+  return !!confinedFile(dir, FULL_BACKGROUND_FILE);
 }
 export const assetUrl = (name: string, file: string) => `/assets/comics/${encodeURIComponent(name)}/${encodeURIComponent(file)}`;
 function readComic(root: string, name: string): Comic {

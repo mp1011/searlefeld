@@ -45,7 +45,7 @@ describe('comic-wide navigation', () => {
 
   it('unlocks Speech after the first Panel Detail artifact', () => {
     const { dir, touch } = fixture();
-    touch('00_background.png', '01_background.png', 'full_background.png', 'character_measurements.png');
+    touch('00_background.png', '01_background.png', 'full_background.png', '00_character_placement.png', '01_character_placement.png');
     for (let i = 0; i < 4; i++) advanceStage(dir);
     expect(currentStage(dir)).toBe(5);
     expect(canAdvance(dir).ok).toBe(false);
@@ -55,7 +55,7 @@ describe('comic-wide navigation', () => {
 
   it('returns to any earlier stage and advances again with the saved files and approvals intact', () => {
     const { root, dir, touch } = fixture();
-    const artifacts = ['00_background.png', '01_background.png', 'full_background.png', 'character_measurements.png', '00_measure.json', 'all_characters.png', 'full_comic.png', '00_speech.png', '.candidates/held.png'];
+    const artifacts = ['00_background.png', '01_background.png', 'full_background.png', '00_character_placement.png', '01_character_placement.png', 'character_measurements.png', '00_measure.json', 'all_characters.png', 'full_comic.png', '00_speech.png', '.candidates/held.png'];
     mkdirSync(join(dir, '.candidates'));
     touch(...artifacts);
     const accepted = { '3': [0, 1], '4': [0, 1], '5': [0, 1], '6': [0, 1] };
@@ -110,7 +110,7 @@ describe('navigation in the editor', () => {
     const stages = /<nav[^>]*aria-label="Comic stages"[^>]*>(.*?)<\/nav>/.exec(html)?.[1];
     expect(stages).toContain('data-state="completed"');
     expect(stages).toContain('data-state="active" aria-current="step">3. Full Background');
-    expect(stages).toContain('data-state="upcoming">4. Character Measurement');
+    expect(stages).toContain('data-state="upcoming">4. Place Characters');
     expect(html).not.toContain('aria-label="Phase"');
     expect(readFileSync(join(dir, 'status.json'), 'utf8')).toBe(before);
     expect(existsSync(join(dir, 'full_background.png'))).toBe(true);
@@ -144,13 +144,13 @@ describe('navigation in the editor', () => {
     expect(full.location).toBe('/comics/000_test?panel=2&stage=7');
     expect(String(routeActions(jobs, 'GET', full.location!).body)).toContain('Generate Full Background');
     touch('full_background.png');
-    const measure = post('next');
-    expect(String(routeActions(jobs, 'GET', measure.location!).body)).toContain('Measure Characters');
+    const placement = post('next');
+    expect(String(routeActions(jobs, 'GET', placement.location!).body)).toContain('Place Characters · Panel 2');
     expect(post('1').location).toBe('/comics/000_test?panel=2&stage=3');
     expect(currentStage(dir)).toBe(1);
   });
 
-  it('opens measurement controls directly when the stage is inferred from an older workspace', () => {
+  it('opens Place Characters directly when the stage is inferred from an older workspace', () => {
     const { root, dir, touch } = fixture();
     writeFileSync(join(dir, 'status.json'), JSON.stringify({
       stage: 5, completed: [1, 2, 3, 4], editorSelection: { stage: 5, panel: 2 },
@@ -158,8 +158,8 @@ describe('navigation in the editor', () => {
     touch('00_background.png', '01_background.png', 'full_background.png');
     expect(currentStage(dir)).toBe(4);
     const page = (query = '') => String(routeEditor(root, `/comics/000_test${query}`).body);
-    expect(page()).toContain('Measure Characters · Panel 2');
+    expect(page()).toContain('Place Characters · Panel 2');
     expect(page()).not.toContain('data-region="prompt"');
-    expect(page('?panel=1&stage=8')).toContain('Measure Characters · Panel 1');
+    expect(page('?panel=1&stage=8')).toContain('Place Characters · Panel 1');
   });
 });

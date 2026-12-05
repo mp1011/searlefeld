@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { placementFileName } from '../navigation';
+import { confinedFile } from './app';
 import { measureHref, savedMeasure, splitMeasurable } from './characterMeasure';
 import { measuredEntry } from './characterGuide';
 import { readCharacterRecord, renderImageName } from './characterStore';
@@ -27,7 +29,9 @@ export function characterPromptPanel(s: PromptPanelState): string {
     if (real.stage !== 'render') return '';
     const file = renderImageName(s.comicDir, panel, name, real.image);
     has = existsSync(join(s.comicDir, file));
-    needMeasure = splitMeasurable(s.root, s.characters).measurable.some(m => m.name === name) && !measuredEntry(savedMeasure(s.root, s.comicDir, panel, s.characters), name);
+    needMeasure = !confinedFile(s.comicDir, placementFileName(panel))
+      && splitMeasurable(s.root, s.characters).measurable.some(m => m.name === name)
+      && !measuredEntry(savedMeasure(s.root, s.comicDir, panel, s.characters), name);
   } else has = !!s.sceneImage;
   const ids = `<input type="hidden" name="panel" value="${s.panelNumber}">${index >= 0 ? `<input type="hidden" name="character" value="${index}">` : ''}`;
   const link = needMeasure ? ` <a href="${measureHref(s.comicName, s.panelNumber)}" data-needs-measure>Measure panel ${s.panelNumber} first</a>` : '';

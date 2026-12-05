@@ -182,7 +182,9 @@ function settleNavigation(dir: string, panelCount: number): number | undefined {
   const status = readStatus(dir);
   if (status.navigation) return status.navigation.stage;
   let stage = 1;
-  while (stage < LAST_NAV_STAGE && stageComplete(dir, stage)) stage++;
+  // Converted legacy workspaces can resume with the measurement strip recovered by conversion.
+  while (stage < LAST_NAV_STAGE && (stageComplete(dir, stage) ||
+    (stage === 4 && existsSync(join(dir, MEASUREMENTS_ARTIFACT))))) stage++;
   // Speech only becomes the working stage once every panel has been through Panel Detail (a finished legacy strip).
   const finished = existsSync(join(dir, FULL_COMIC_ARTIFACT)) && panelCount > 0;
   if (stage === LAST_NAV_STAGE && !finished) stage = LAST_NAV_STAGE - 1;

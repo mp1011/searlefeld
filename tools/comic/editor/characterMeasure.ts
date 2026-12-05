@@ -145,16 +145,22 @@ export const MEASURE_SCRIPT = `(function () {
   function init(root) {
     var cfg = JSON.parse(root.getAttribute('data-config')), svg = root.querySelector('[data-ms-svg]');
     var character = root.querySelector('[data-ms-character]'), layer = root.querySelector('[data-ms-layer]');
-    var W = cfg.size.width, H = cfg.size.height, aspects = {}, drag = -1, pointerId;
+    var W = cfg.size.width, H = cfg.size.height, images = {}, drag = -1, pointerId, grab;
+    var crop = cfg.crop;
+    var choices = cfg.chars.map(function (_, i) { return root.querySelector('[data-ms-select="' + i + '"]'); });
+    var positions = root.querySelector('[data-ms-positions]');
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    if (crop) svg.setAttribute('preserveAspectRatio', 'none');
     function preloadImage(url) {
-      var im = new Image(); im.onload = function () { aspects[url] = im.naturalWidth / im.naturalHeight; draw(); }; im.src = url;
+      var im = new Image(); im.onload = function () { images[url] = { width: im.naturalWidth, height: im.naturalHeight }; draw(); }; im.src = url;
     }
     function preload(c) {
       Object.values(c.url).forEach(preloadImage);
     }
     cfg.chars.forEach(function (c, i) {
       if (!character && c.url) preload(c);
+      if (c.artwork) preloadImage(c.artwork);
+      if (choices[i]) choices[i].addEventListener('change', draw);
       var pose = root.querySelector('[data-ms-pose="' + i + '"]');
       if (pose) pose.addEventListener('change', function (e) { c.pose = e.target.value; draw(); });
     });
@@ -163,6 +169,7 @@ export const MEASURE_SCRIPT = `(function () {
       character.addEventListener('change', draw);
     }
     if (cfg.cutout) preloadImage(cfg.cutout.url);
+    if (crop) cfg.layers.forEach(function (l) { preloadImage(l.url); });
     if (layer) layer.addEventListener('change', draw);
     var form = root.querySelector('[data-ms-pose-form]');
     if (form) {
@@ -182,50 +189,89 @@ export const MEASURE_SCRIPT = `(function () {
       });
     }
     function draw() {
+      if (positions) {
+        positions.value = JSON.stringify(cfg.chars.flatMap(function (c, i) {
+          return choices[i].checked ? [{ id: c.id, anchor: c.anchor }] : [];
+        }));
+      }
       svg.innerHTML = '';
       var order = stackKey(layer ? Number(layer.value) : cfg.layerOrder);
       var u = Math.max(W / 600, 1);
+      var stack = [];
+      var backmost = Infinity;
       cfg.chars.forEach(function (c, i) {
+        if (crop && (!cfg.scale || !choices[i].checked || !c.heightCm)) return;
         var identity = character && Object.hasOwn(cfg.characters, character.value) ? cfg.characters[character.value] : c;
-        if (!identity.url) return;
-        var cutout = cfg.cutout && (!character || character.value === cfg.cutout.character) && aspects[cfg.cutout.url];
-        var url = cutout ? cfg.cutout.url : identity.url[c.pose], a = aspects[url]; if (!a) return;
-        var b = silhouetteBox(cfg.scale, c.anchor, identity.cm[c.pose], a);
+        var cutout = c.artwork || (cfg.cutout && (!character || character.value === cfg.cutout.character) && images[cfg.cutout.url] && cfg.cutout.url);
+        var url = cutout || (identity.url && identity.url[c.pose]), size = images[url]; if (!size) return;
+        var aspect = size.width / size.height * (crop ? crop.kx / crop.ky : 1);
+        var b = silhouetteBox(cfg.scale, c.anchor, c.heightCm || identity.cm[c.pose], aspect);
+        var depth = crop ? stackKey(c.layerOrder) : order;
+        backmost = Math.min(backmost, depth);
         var im = document.createElementNS(NS, 'image');
         ['x', 'y', 'width', 'height'].forEach(function (k) { im.setAttribute(k, b[k]); });
         im.setAttribute('href', url); im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('opacity', cutout ? '1' : '0.8');
-        svg.appendChild(im);
+        stack.push({ depth: depth, node: im });
         if (cfg.readOnly) return;
         im.style.cursor = 'grab';
         im.addEventListener('pointerdown', function (e) {
           if (drag >= 0) return;
-          e.preventDefault(); drag = i; pointerId = e.pointerId; svg.setPointerCapture(pointerId);
+          e.preventDefault(); drag = i; pointerId = e.pointerId;
+          if (crop) {
+            var point = pointerPosition(e);
+            grab = { x: b.anchor.x - point.x, y: b.anchor.y - point.y };
+          }
+          svg.setPointerCapture(pointerId);
         });
         var t = document.createElementNS(NS, 'text');
         t.setAttribute('x', b.anchor.x); t.setAttribute('y', b.anchor.y + 16 * u); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#fff'); t.setAttribute('stroke', '#000'); t.setAttribute('stroke-width', 0.6 * u); t.setAttribute('font-size', 13 * u); t.setAttribute('pointer-events', 'none');
-        t.textContent = identity.name + ' · ' + Math.round(b.height) + ' px'; svg.appendChild(t);
+        t.textContent = identity.name + ' · ' + Math.round(b.height) + ' px';
+        stack.push({ depth: depth, node: t });
       });
-      (cfg.layers || []).forEach(function (l) {
-        if (l.order <= order) return;
+      (cfg.layers || []).forEach(function (l, i) {
+        if (l.order <= (crop ? backmost : order)) return;
+        var size = images[l.url];
+        if (crop && !size) return;
         var im = document.createElementNS(NS, 'image');
-        im.setAttribute('width', W); im.setAttribute('height', H); im.setAttribute('href', l.url);
-        im.setAttribute('pointer-events', 'none'); svg.appendChild(im);
+        im.setAttribute('width', crop ? size.width * crop.kx : W);
+        im.setAttribute('height', crop ? size.height * crop.ky : H);
+        im.setAttribute('href', l.url);
+        if (crop) {
+          im.setAttribute('x', -crop.x * crop.kx); im.setAttribute('y', -crop.y * crop.ky);
+          im.setAttribute('preserveAspectRatio', 'none');
+          if (l.blur > 0) {
+            var filter = document.createElementNS(NS, 'filter'), blur = document.createElementNS(NS, 'feGaussianBlur');
+            var id = 'panel-layer-blur-' + i;
+            filter.setAttribute('id', id); filter.setAttribute('color-interpolation-filters', 'sRGB');
+            blur.setAttribute('stdDeviation', (l.blur * crop.kx) + ' ' + (l.blur * crop.ky));
+            filter.appendChild(blur); svg.appendChild(filter); im.setAttribute('filter', 'url(#' + id + ')');
+          }
+        }
+        im.setAttribute('pointer-events', 'none');
+        stack.push({ depth: crop ? l.order : Infinity, node: im });
       });
+      stack.sort(function (a, b) { return a.depth - b.depth; });
+      stack.forEach(function (item) { svg.appendChild(item.node); });
+    }
+    function pointerPosition(e) {
+      var r = svg.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
     }
     svg.addEventListener('pointermove', function (e) {
       if (drag < 0 || e.pointerId !== pointerId) return;
-      var r = svg.getBoundingClientRect();
-      function coordinate(offset, displayed, actual) {
-        return Math.round(Math.min(Math.max(offset / displayed * actual, 0), actual) * 10) / 10;
-      }
-      var anchor = { x: coordinate(e.clientX - r.left, r.width, W), y: coordinate(e.clientY - r.top, r.height, H) };
+      function coordinate(value, limit) { return Math.min(limit, Math.max(0, Math.round(value * 10) / 10)); }
+      var point = pointerPosition(e);
+      var anchor = { x: coordinate(point.x + (grab ? grab.x : 0), W), y: coordinate(point.y + (grab ? grab.y : 0), H) };
       cfg.chars[drag].anchor = anchor;
-      root.querySelector('[data-ms-x="' + drag + '"]').value = anchor.x;
-      root.querySelector('[data-ms-y="' + drag + '"]').value = anchor.y;
+      if (!crop) {
+        root.querySelector('[data-ms-x="' + drag + '"]').value = anchor.x;
+        root.querySelector('[data-ms-y="' + drag + '"]').value = anchor.y;
+      }
       draw();
     });
     svg.addEventListener('lostpointercapture', function (e) { if (e.pointerId === pointerId) drag = -1; });
     draw();
+    if (positions) root.querySelector('[data-ms-commit]').disabled = false;
   }
   document.addEventListener('DOMContentLoaded', function () { document.querySelectorAll('[data-measure]').forEach(init); });
 })();`;

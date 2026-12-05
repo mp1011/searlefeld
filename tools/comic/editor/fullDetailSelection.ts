@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { placementFileName } from '../navigation';
 import { loadPanels, type Panel } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { characterFileName } from '../stages/character';
@@ -13,7 +14,7 @@ import { PanelError, revision } from './panelEditor';
 import { escape, page } from './views';
 
 type Choice = 'keep' | 'regenerate' | 'generate';
-interface PanelChoice { panel: number; choice: Choice; fixed: boolean; thumbnail?: string }
+interface PanelChoice { panel: number; choice: Choice; fixed: boolean; thumbnail?: string; needsPlacement?: boolean }
 export interface FullDetailSelection { panel: number; choice: Choice }
 const labels: Record<Choice, string> = { keep: 'Keep', regenerate: 'Regenerate', generate: 'Generate' };
 const field = (panel: number) => `panel.${panel}`;
@@ -45,17 +46,19 @@ async function panelChoices(dir: string, name: string, panels: Panel[], base: st
     const artFile = lettered && speech ? speechFile : detail ? detailFile : speech ? speechFile : undefined;
     const thumbnail = artFile ? assetUrl(name, artFile) : await sharedCrop(i) ? `${base}?thumbnail=${panel}` : undefined;
     if (lettered) return { panel, thumbnail, choice: 'keep', fixed: true };
-    if (!thumbnail) return { panel, choice: 'generate', fixed: true };
+    const needsPlacement = !confinedFile(dir, placementFileName(i));
+    if (!thumbnail) return { panel, choice: 'generate', fixed: true, needsPlacement };
     const keep = approved ? approved.includes(i) : status.completed.includes(5);
-    return { panel, thumbnail, choice: keep ? 'keep' : 'regenerate', fixed: false };
+    return { panel, thumbnail, choice: keep || needsPlacement ? 'keep' : 'regenerate', fixed: false, needsPlacement };
   }));
 }
 
-function card({ panel, choice, fixed, thumbnail }: PanelChoice): string {
+function card({ panel, choice, fixed, thumbnail, needsPlacement }: PanelChoice): string {
   const control = fixed ? (choice === 'keep' ? '<p>Keep · Lettered</p>' : '<p>Generate · No saved artwork</p>')
     : `<label>Artwork for panel ${panel}<select name="${field(panel)}">${(['keep', 'regenerate'] as const).map(option =>
-      `<option value="${option}"${choice === option ? ' selected' : ''}>${labels[option]}</option>`).join('')}</select></label>`;
-  return `<fieldset><legend>Panel ${panel}</legend>${thumbnail ? `<img src="${escape(thumbnail)}" alt="Saved artwork for panel ${panel}" data-zoom>` : ''}${control}</fieldset>`;
+      `<option value="${option}"${choice === option ? ' selected' : ''}${option === 'regenerate' && needsPlacement ? ' disabled' : ''}>${labels[option]}</option>`).join('')}</select></label>`;
+  const notice = needsPlacement ? '<p>Commit positions in Place Characters to generate detail for this panel.</p>' : '';
+  return `<fieldset><legend>Panel ${panel}</legend>${thumbnail ? `<img src="${escape(thumbnail)}" alt="Saved artwork for panel ${panel}" data-zoom>` : ''}${control}${notice}</fieldset>`;
 }
 
 function confirmSelection(panels: PanelChoice[], form: URLSearchParams): FullDetailSelection[] {
@@ -84,7 +87,7 @@ export async function routeFullDetailSelection(
     const dir = confined(join(jobs.root, COMIC_SRC_DIR), name);
     const panelsFile = dir && confinedFile(dir, 'panels.json');
     if (!dir || !panelsFile || !confinedFile(dir, 'status.json')) throw new PanelError('Comic not found.', 404);
-    if (!fullDetailReady(dir)) throw new PanelError('Generate the full comic background and character measurements first.', 409);
+    if (!fullDetailReady(dir)) throw new PanelError('Generate the full comic background first.', 409);
     const text = readFileSync(panelsFile, 'utf8');
     const form = new URLSearchParams(body);
     const comic = loadPanels(text);
@@ -106,7 +109,7 @@ export async function routeFullDetailSelection(
     }
     return html(200, title, `<header class="topbar"><nav><a href="${comicUrl}?stage=7">← Full Comic</a></nav><h1>${escape(comicTitle.trim() || name)}</h1></header>
       <section><h2>${title}</h2><form method="post" action="${base}/prepare"><input type="hidden" name="revision" value="${version}">
-      <div class="detail-choices">${choices.map(card).join('')}</div><button>Continue</button></form></section>`);
+      <div class="detail-choices">${choices.map(card).join('')}</div><button${choices.some(choice => choice.fixed && choice.needsPlacement) ? ' disabled' : ''}>Continue</button></form></section>`);
   } catch (error) {
     return html(error instanceof PanelError ? error.status : 422, title,
       `<p role="alert">${escape((error as Error).message)}</p><a href="${escape(base)}">Reopen panel selection</a>`);

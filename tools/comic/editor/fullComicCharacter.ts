@@ -19,16 +19,16 @@ const fullRegionName = (image: string): string => image.replace(/\.png$/i, '.ful
 const fitPanel = (image: Buffer, panel: Panel): Promise<Buffer> =>
   sharp(image).resize({ ...panelPixelSize(panel), fit: 'fill' }).png().toBuffer();
 
-/** Snapshot the shared artwork and crop the panel from those same bytes. */
+/** Snapshot the shared artwork for continuity and later publication. */
 export async function prepareFullComic(
-  dir: string, panels: Panel[], index: number, source: string, basis: string, watched: string[],
+  dir: string, panels: Panel[], index: number, source: string, basis: string, watched: string[], placement?: string,
 ): Promise<{ edit: FullComicEdit; context: Record<string, string | null> }> {
   const layout = readComicLayout(dir, panels);
   const fallback = detailArtworkName(dir) ? [] : panels.map((_, i) => characterFileName(i));
   const context = contextDigests(dir, [...watched, ...detailInputFiles(), ...fallback, ...panels.map((_, i) => characterJsonName(i))]);
   const canvas = await readSharedArtwork(dir, layout);
   const rect = panelRect(layout.panels[index]);
-  const crop = await sharp(canvas).extract(rect).png().toBuffer();
+  const crop = placement ? readFileSync(placement) : await sharp(canvas).extract(rect).png().toBuffer();
   writeFileAtomic(source, canvas);
   writeFileAtomic(basis, crop);
   return { edit: { source, basis, rect, canvasSize: { width: layout.width, height: layout.height } }, context: { ...context, ...contextDigests(dir, [basename(source), basename(basis)]) } };

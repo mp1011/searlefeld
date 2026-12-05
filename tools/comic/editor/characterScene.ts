@@ -9,7 +9,8 @@ import { panelPixelSize } from '../stages/background';
 import { decodeStrict } from '../stages/layers';
 import { writeFileAtomic, fileDigest } from '../fsutil';
 import { readStatus } from '../status';
-import { confined } from './app';
+import { confined, confinedFile } from './app';
+import { placementFileName } from '../navigation';
 import { sceneRecord } from '../uiCharacter';
 import { assertInputsUnchanged, inputDigests, type StagedTemp } from '../staged';
 import { contextDigests } from './promptReview';
@@ -45,6 +46,8 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
   const background = confined(dir, `${String(i).padStart(2, '0')}_background.png`);
   if (!background) throw new Error('Generate a background first.');
   const digest = fileDigest(background);
+  const placementName = placementFileName(i);
+  const inputs = inputDigests(dir, ['panels.json', `${String(i).padStart(2, '0')}_background.png`], [placementName]);
   const destination = join(dir, `${randomUUID()}.character.png`);
   try {
     if (panel.characters.some(c => c.character.trim())) {
@@ -56,10 +59,10 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
       }, existsSync(join(dir, characterFileName(i))) ? join(dir, characterFileName(i)) : undefined);
       const result = await codex.runNonInteractive(dir, prompt, { generates: destination });
       if (result.exitCode !== 0) throw new Error(`Character generation failed (exit ${result.exitCode}): ${result.output}`);
-    } else { writeFileSync(destination, readFileSync(background)); }
+    } else { writeFileSync(destination, readFileSync(confinedFile(dir, placementName) ?? background)); }
     await fitSceneToPanel(destination, background, panel);
     if (readFileSync(join(dir, 'panels.json'), 'utf8') !== text || fileDigest(background) !== digest) throw new Error('Character inputs changed during generation. Retry.');
-    return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', `${String(i).padStart(2, '0')}_background.png`]) };
+    return { files: [{ name: characterFileName(i), temp: destination }], inputs };
   } catch (error) { rmSync(destination, { force: true }); throw error; }
 }
 
@@ -73,8 +76,8 @@ async function fitSceneToPanel(destination: string, background: string, panel: P
   writeFileAtomic(destination, resized);
 }
 
-/** Prepares a reviewable full-scene request; nothing is generated or published. Empty casts stay mechanical and are not prepared. */
-export function prepareCharacterScene(root: string, comic: string, panelNumber: number, instructions = ''): OnepassPlan {
+/** Prepares a reviewable full-scene request from the committed placement or the legacy background. */
+export function prepareCharacterScene(root: string, comic: string, panelNumber: number, instructions = '', usePrevious = true): OnepassPlan {
   const dir = confined(joinPath(root, COMIC_SRC_DIR), comic);
   if (!dir) throw new Error('Comic not found.');
   const i = panelNumber - 1, text = readFileSync(join(dir, 'panels.json'), 'utf8');
@@ -88,8 +91,13 @@ export function prepareCharacterScene(root: string, comic: string, panelNumber: 
   const destination = join(dir, `${randomUUID()}.character.png`);
   const references = join(root, 'agent_docs/comic_notes/reference_images');
   // Instructions on an existing scene revise it, so it is attached as the previous image; otherwise it is only available as context.
-  const revising = !!(previous && instructions.trim());
-  const inputs: OnepassPlan['inputs'] = [{ path: background, role: 'scene: retain this background, its objects and shadows' }];
+  const revising = !!(usePrevious && previous && instructions.trim());
+  const placementName = placementFileName(i);
+  const placement = confinedFile(dir, placementName);
+  const inputs: OnepassPlan['inputs'] = [placement
+    ? { path: placement, role: 'Background with Characters: committed placement and intended composition' }
+    : { path: background, role: 'scene: retain this background, its objects and shadows' }];
+  if (placement) inputs.push({ path: background, role: 'Background without Characters: clean background' });
   if (revising && previous) inputs.push({ path: previous, role: 'previous image' });
   for (const c of panel.characters.filter(c => c.character.trim())) {
     const sheet = characterReference(c.character)?.sheet;
@@ -98,7 +106,8 @@ export function prepareCharacterScene(root: string, comic: string, panelNumber: 
     if (!inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
   }
   const request = panelRequestFields(dir, panelNumber, revising ? 'tweak' : 'render', 'scene', instructions);
-  return { prompt: renderImagePrompt(request), destination, temporaryInputs: [], inputs, request, available: availablePanelImages(dir, inputs), context: contextDigests(dir, ['panels.json', 'status.json', backgroundName, characterFileName(i)]) };
+  if (placement) request.committedPlacement = true;
+  return { prompt: renderImagePrompt(request), destination, temporaryInputs: [], inputs, request, available: availablePanelImages(dir, inputs), context: contextDigests(dir, ['panels.json', 'status.json', backgroundName, placementName, characterFileName(i)]) };
 }
 
 /** Validates a reviewed scene render and returns it as a held, unpublished candidate. */
@@ -108,5 +117,5 @@ export async function finishCharacterScene(dir: string, i: number, destination: 
   const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
   if (!existsSync(destination)) throw new Error('The reviewed generation did not write the scene.');
   await fitSceneToPanel(destination, join(dir, backgroundName), panel);
-  return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', backgroundName]) };
+  return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', backgroundName], [placementFileName(i)]) };
 }

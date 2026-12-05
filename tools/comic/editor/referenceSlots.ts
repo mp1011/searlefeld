@@ -11,6 +11,12 @@ export const REFERENCE_SLOTS = [
   { id: 'object', button: 'Object', role: 'Object Reference' },
 ] as const;
 
+export const DETAIL_REFERENCE_SLOTS = [
+  { id: 'basis', button: 'Background with Characters', role: 'Background with Characters' },
+  { id: 'clean-background', button: 'Background without Characters', role: 'Background without Characters' },
+  ...REFERENCE_SLOTS.slice(2),
+] as const;
+
 export const PANEL_REFERENCE_SLOTS = [
   { id: 'basis', button: 'Panel Basis Image', role: 'Panel Basis Image' },
   { id: 'full-comic', button: 'Full Comic', role: 'Full Comic' },
@@ -22,7 +28,7 @@ export const emptySlotRole = (role: string): string => `${role}: supplemental im
 export function referenceSlot(image: RequestImage, index?: number) {
   if (index === 0) return 'basis';
   const role = image.role.toLowerCase();
-  return [...REFERENCE_SLOTS, ...PANEL_REFERENCE_SLOTS].find(slot => role.startsWith(`${slot.role.toLowerCase()}:`))?.id
+  return [...DETAIL_REFERENCE_SLOTS, ...REFERENCE_SLOTS, ...PANEL_REFERENCE_SLOTS].find(slot => role.startsWith(`${slot.role.toLowerCase()}:`))?.id
     ?? (/character measurements|placement guide/.test(role) ? 'measurement'
       : /identity reference|expression reference|cast scale/i.test(role) || /[/\\]reference_images[/\\]character[/\\]/i.test(image.path) ? 'character' : 'object');
 }

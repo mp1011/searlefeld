@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { panelsTemplate } from '../panels';
+import { placementFileName } from '../navigation';
 import { characterFileName } from '../stages/character';
 import { speechFileName, speechLayerFileName } from '../stages/speech';
 import { readStatus } from '../status';
@@ -38,12 +39,17 @@ async function fixture(count = 5, render?: (dir: string) => Promise<Buffer>) {
   const [art, speech, empty] = await Promise.all([image('green'), image('white'), image('transparent')]);
   const add = (name: string, bytes = art) => writeFileSync(join(dir, name), bytes);
   const prerequisites = () => {
-    add('full_background.png', speech); add('character_measurements.png', empty);
+    add('full_background.png', speech);
+    comic.panels.forEach((_, i) => add(placementFileName(i)));
     add('full_background.json', Buffer.from(JSON.stringify({ width: 8, height: 8, panels: comic.panels.map((_, i) => ({
       panel: i + 1, x: i, y: 1, width: 1, height: 6,
     })) })));
   };
-  const launcher = reviewCodex(() => render?.(dir) ?? renderedPage());
+  let submittedBasis: Buffer | undefined;
+  const launcher = reviewCodex(() => {
+    submittedBasis = readFileSync(launcher.generated.at(-1)!.inputs[0].path);
+    return render?.(dir) ?? renderedPage();
+  });
   const jobs = new EditorJobs(root, launcher.codex);
   const get = (path: string) => routeEditorRequest(jobs, 'GET', path);
   const post = (fields: Record<string, string>) => routeEditorRequest(jobs, 'POST', prepare, new URLSearchParams(fields).toString());
@@ -54,7 +60,7 @@ async function fixture(count = 5, render?: (dir: string) => Promise<Buffer>) {
   };
   const reviewPost = (action: string, fields: Record<string, string>) =>
     routeEditorRequest(jobs, 'POST', `/jobs/000_test/prompt/${action}`, new URLSearchParams(fields).toString());
-  return { root, dir, comic, jobs, add, empty, speech, prerequisites, get, post, snapshot, reference, reviewPost, ...launcher };
+  return { root, dir, comic, jobs, add, empty, speech, prerequisites, get, post, snapshot, reference, reviewPost, submittedBasis: () => submittedBasis, ...launcher };
 }
 
 const card = (html: string, panel: number) => html.match(/<fieldset>[\s\S]*?<\/fieldset>/g)![panel - 1];
@@ -73,15 +79,18 @@ async function submit(f: Awaited<ReturnType<typeof fixture>>, choices: Record<st
   expect(await f.reviewPost('submit', { revision: request.revision })).toMatchObject({ status: 303 });
 }
 
-it.each(['full_background.png', 'character_measurements.png'])('requires both inputs when only %s is present', async file => {
+it('requires a full background and a placement for each panel being generated', async () => {
   const f = await fixture();
-  f.add(file);
+  f.add(placementFileName(0));
   expect(String((await f.get(`${base}?stage=7`)).body)).toContain('<button disabled>Generate Character Detail</button>');
   expect((await f.get(selection)).status).toBe(409);
   expect((await f.post({})).status).toBe(409);
   f.prerequisites();
+  rmSync(join(f.dir, placementFileName(1)));
   expect(String((await f.get(`${base}?stage=7`)).body)).toContain('<button>Generate Character Detail</button>');
-  expect((await f.get(selection)).status).toBe(200);
+  const page = await f.get(selection);
+  expect(page.status).toBe(200);
+  expect(await f.post({ revision: revision(String(page.body)) })).toMatchObject({ status: 409, body: expect.stringContaining('Commit positions for panel 2') });
 });
 
 it('shows the saved artwork and defaults, then carries changed and forced choices to the next step', async () => {
@@ -125,6 +134,8 @@ it('allows Continue when the selection keeps every panel', async () => {
   f.prerequisites();
   f.add(characterFileName(0));
   f.add(characterFileName(1));
+  rmSync(join(f.dir, placementFileName(0)));
+  rmSync(join(f.dir, placementFileName(1)));
   f.add(speechFileName(1), f.speech);
   f.add(speechLayerFileName(1), f.speech);
   const html = String((await f.get(selection)).body);
@@ -192,6 +203,9 @@ it('reviews the exact speech-free strip references and submits the edited prompt
   f.add('panels.json', Buffer.from(JSON.stringify(f.comic)));
   f.add(characterFileName(0));
   f.add(characterFileName(1), await image('red'));
+  f.add(placementFileName(0), await image('blue'));
+  rmSync(join(f.dir, placementFileName(1)));
+  f.add(placementFileName(2), await image('orange'));
   f.add(speechFileName(1), await image('black'));
   f.reference('character/roko/roko-turnaround-v1.png', await image('yellow'));
   f.reference('character/roko/roko-expressions-v1.png', await image('blue'));
@@ -204,9 +218,13 @@ it('reviews the exact speech-free strip references and submits the edited prompt
   await expect.poll(() => f.jobs.get('000_test').state).toBe('awaiting_prompt_review');
   const { request } = new EditorJobs(f.root, f.codex).get('000_test').promptReview!;
   expect(request.prompt).toMatch(/^Return one PNG at 8 × 8 pixels, depicting a full comic page with backgrounds and characters, but no dialogue\./);
-  expect(request.prompt).toMatch(/Image #1, Comic Background:[^\n]*\n[^\n]*panel sizes[^\n]*camera framing/i);
-  expect(request.prompt).toMatch(/foreground objects occluding them[\s\S]*contact shadows[\s\S]*couch cushion compressing or creasing[\s\S]*keep the original pixels/i);
-  expect(request.prompt).toMatch(/Image #2, Character Measurement:[^\n]*\n[^\n]*position and scale[^\n]*pose/);
+  expect(request.prompt).toMatch(/Image #1, Background with Characters:[^\n]*\n[^\n]*position[^\n]*size/i);
+  expect(request.prompt).toMatch(/Image #2, Background without Characters:[^\n]*\n[^\n]*shadows[^\n]*couch/i);
+  expect(request.prompt).toMatch(/panel description[^\n]*pose/i);
+  expect(request.prompt).toMatch(/couch.*position.*size/i);
+  expect(request.prompt).toMatch(/each character.*position.*size/i);
+  expect(request.prompt).toMatch(/preserve[\s\S]*background[\s\S]*shadows[\s\S]*couch/i);
+  expect(request.prompt).not.toMatch(/measurement|placement guide/i);
   expect(request.prompt).toContain('Image #3, Character Reference: 2 columns, read left to right and top to bottom.');
   expect(request.prompt).toContain('Image #4, Object Reference: 2 columns, read left to right and top to bottom.');
   expect(request.prompt).toMatch(/# Reference Images[\s\S]*# Panels in reading order[\s\S]*COMIC-WIDE GENERATION RULES[^\n]*\nUse the exact lamp/);
@@ -228,8 +246,10 @@ it('reviews the exact speech-free strip references and submits the edited prompt
   const pixel = async (body: Buffer | string, x: number, y: number) =>
     [...await sharp(body).extract({ left: x, top: y, width: 1, height: 1 }).removeAlpha().raw().toBuffer()];
   expect(await pixel(previews[0].body, 1, 1)).toEqual([255, 0, 0]);
-  for (const [x, y] of [[0, 1], [2, 1], [3, 1], [1, 0], [7, 7]]) expect(await pixel(previews[0].body, x, y)).toEqual([255, 255, 255]);
-  expect(previews[1].body).toEqual(f.empty);
+  expect(await pixel(previews[0].body, 0, 1)).toEqual([0, 0, 255]);
+  expect(await pixel(previews[0].body, 3, 1)).toEqual([255, 165, 0]);
+  for (const [x, y] of [[2, 1], [1, 0], [7, 7]]) expect(await pixel(previews[0].body, x, y)).toEqual([255, 255, 255]);
+  expect(await pixel(previews[1].body, 1, 1)).toEqual([255, 255, 255]);
   expect(await pixel(previews[2].body, 600, 600)).toEqual([255, 255, 0]);
   expect(await pixel(previews[2].body, 1800, 600)).toEqual([0, 0, 255]);
   expect(await pixel(previews[2].body, 600, 1800)).toEqual([0, 255, 0]);
@@ -246,6 +266,7 @@ it('reviews the exact speech-free strip references and submits the edited prompt
   expect(f.generated).toHaveLength(1);
   expect(f.generated[0].prompt).toBe(prompt);
   expect(f.generated[0].inputs).toEqual(request.inputs.map(({ path, role }) => ({ path, role })));
+  expect(f.submittedBasis()).toEqual(previews[0].body);
   const result = await f.get(pending.location!);
   expect(result).toMatchObject({ status: 303, location: `${base}?panel=0&stage=7` });
   const resultPage = String((await f.get(result.location!)).body);
@@ -288,6 +309,24 @@ it('keeps a concurrent panel edit and publishes nothing from the stale run', asy
   await vi.waitFor(() => expect(f.jobs.get('000_test').state).toBe('failed'));
   expect(f.jobs.get('000_test').error).toMatch(/changed/);
   expect(readFileSync(join(f.dir, characterFileName(0)))).toEqual(edited);
+  expect(readFileSync(join(f.dir, 'status.json'))).toEqual(before);
+  expect(readdirSync(f.dir)).not.toContain('full_detail.png');
+  expect(readdirSync(f.dir)).not.toContain(characterFileName(1));
+});
+
+it('rejects a full-comic result when a generated panel placement changes during generation', async () => {
+  const replacement = await image('orange');
+  const f = await fixture(2, async dir => {
+    writeFileSync(join(dir, placementFileName(1)), replacement);
+    return image('blue');
+  });
+  f.prerequisites();
+  f.add(characterFileName(0));
+  const before = readFileSync(join(f.dir, 'status.json'));
+  await submit(f, { 'panel.1': 'keep' });
+  await vi.waitFor(() => expect(f.jobs.get('000_test').state).toBe('failed'));
+  expect(f.jobs.get('000_test').error).toMatch(/placement.*changed/i);
+  expect(f.generated).toHaveLength(1);
   expect(readFileSync(join(f.dir, 'status.json'))).toEqual(before);
   expect(readdirSync(f.dir)).not.toContain('full_detail.png');
   expect(readdirSync(f.dir)).not.toContain(characterFileName(1));

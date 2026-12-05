@@ -29,7 +29,7 @@ interface Background { source: string; file: string; scale: FloorScale }
 const collection = (source: string) => `${BASE}?source=${encodeURIComponent(source)}`;
 const editLink = (source: string, id: string) => `${collection(source)}&pose=${id}`;
 
-function measuredBackground(root: string, source: string): Background | undefined {
+export function measuredBackground(root: string, source: string): Background | undefined {
   const file = confinedFile(join(root, LOCATION_DIR), source);
   const scale = file && readScale(root, source);
   try {
@@ -37,7 +37,7 @@ function measuredBackground(root: string, source: string): Background | undefine
   } catch { /* malformed scale sidecar */ }
 }
 
-function readPoses(file: string): SavedPose[] {
+export function readPoses(file: string): SavedPose[] {
   try {
     const poses: SavedPose[] = JSON.parse(readFileSync(file, 'utf8'));
     if (!Array.isArray(poses)) throw new Error('Invalid pose collection.');
@@ -85,17 +85,17 @@ function poseCharacters(root: string) {
   } catch { return []; }
 }
 
-function poseLayers(root: string, source: string) {
+export function poseLayers(root: string, source: string) {
   return listLayers(root, source).flatMap(layer => {
     const file = confinedFile(join(root, REFERENCE_DIR), layer.image);
-    return file ? [{ name: layer.name, order: layer.order, url: referenceUrl(layer.image, statSync(file).mtimeMs) }] : [];
+    return file ? [{ slug: layer.slug, name: layer.name, order: layer.order, ref: layer.image, url: referenceUrl(layer.image, statSync(file).mtimeMs) }] : [];
   });
 }
 
-function poseArtwork(root: string, source: string, id: string, character: string) {
+export function poseArtwork(root: string, source: string, id: string, character: string) {
   const ref = poseCutoutRef(source, id, character);
   const file = confinedFile(join(root, REFERENCE_DIR), ref);
-  return file ? { character, url: referenceUrl(ref, statSync(file).mtimeMs) } : undefined;
+  return file ? { character, ref, url: referenceUrl(ref, statSync(file).mtimeMs) } : undefined;
 }
 
 const option = (value: string | number, label: string, current: string | number) =>

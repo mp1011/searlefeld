@@ -5,7 +5,7 @@ import { confined } from './app';
 import { PanelError } from './panelEditor';
 import { escape } from './views';
 import { generatedControls, generatedImagesView, type GeneratedImage } from './characterGenerated';
-import { emptySlotRole, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSlot } from './referenceSlots';
+import { DETAIL_REFERENCE_SLOTS, emptySlotRole, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSlot } from './referenceSlots';
 
 export interface PromptInput { path: string; role: string; digest?: string; error?: string }
 export interface PreparedPrompt {
@@ -174,7 +174,7 @@ export function promptReviewView(request: PreparedPrompt, comic: string, root: s
   if (opts.layout === 'docked') {
     const group = (id: string, item: string) => `<section data-reference-item="${id}"${id === 'basis' ? '' : ' hidden'}>${item}</section>`;
     const slots = request.inputs.map(referenceSlot);
-    const definitions = slots.includes('full-comic') ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS;
+    const definitions = slots.includes('clean-background') ? DETAIL_REFERENCE_SLOTS : slots.includes('full-comic') ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS;
     const empty = definitions.filter(({ id }) => !slots.includes(id));
     const references = `<nav aria-label="Reference image slots">${definitions.map(({ id, button }) => `<button type="button" data-reference-slot="${id}" aria-pressed="${id === 'basis'}">${button}</button>`).join('')}</nav>`
       + inputItems.map((item, i) => group(slots[i], item)).join('')

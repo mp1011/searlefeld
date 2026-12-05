@@ -34,13 +34,13 @@
           "mood": "Curious",
           "character": "roko",
           "action": "Turns to Max while holding his game controller.",
-          "dialogue": "Have you ever thought about turning me into paperclips?"
+          "dialogue": "Hey Max, have you ever thought about turning ME into paperclips?"
         },
         {
           "mood": "Delighted",
           "character": "max",
           "action": "Turns eagerly toward Roko, holding her controller.",
-          "dialogue": "Oh yes, you'll make the CUTEST paperclips!"
+          "dialogue": "Oh yes, you'll make the CUTEST paperclips!\r\n\r\nWhen you're ready of course."
         }
       ],
       "height": 33,
@@ -52,7 +52,60 @@
         "description": "Same apartment couch, closer on the pair as they play.",
         "mode": "generate"
       },
-      "row": 1
+      "row": 1,
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 33,
+            "y": 20,
+            "width": 529,
+            "height": 133
+          },
+          "tail": {
+            "x": 562,
+            "y": 153
+          },
+          "mouth": {
+            "x": 598,
+            "y": 306
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 795,
+            "y": 110,
+            "width": 488,
+            "height": 121
+          },
+          "tail": {
+            "x": 963,
+            "y": 231
+          },
+          "mouth": {
+            "x": 836,
+            "y": 327
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 965,
+            "y": 476,
+            "width": 350,
+            "height": 120
+          },
+          "tail": {
+            "x": 965,
+            "y": 476
+          },
+          "mouth": {
+            "x": 836,
+            "y": 327
+          }
+        }
+      ]
     },
     {
       "characters": [
@@ -86,13 +139,13 @@
           "mood": "Excited",
           "character": "max",
           "action": "Leans excitedly toward Roko, controller still in hand.",
-          "dialogue": "Oh my god are you ready to get turned into paperclips?"
+          "dialogue": "Oh my god, are you ready to get turned into paperclips?"
         },
         {
           "mood": "Matter-of-fact",
           "character": "roko",
           "action": "Keeps playing and glances at Max.",
-          "dialogue": "No Max I have things to do"
+          "dialogue": "No Max, I still have things to do"
         }
       ],
       "height": 34,
@@ -104,7 +157,43 @@
         "description": "Same couch; Max turns abruptly toward Roko.",
         "mode": "generate"
       },
-      "row": 2
+      "row": 2,
+      "bubbles": [
+        {
+          "speaker": "max",
+          "box": {
+            "x": 581,
+            "y": 79,
+            "width": 570,
+            "height": 178
+          },
+          "tail": {
+            "x": 691,
+            "y": 257
+          },
+          "mouth": {
+            "x": 554,
+            "y": 361
+          }
+        },
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 377,
+            "y": 618,
+            "width": 688,
+            "height": 120
+          },
+          "tail": {
+            "x": 447,
+            "y": 618
+          },
+          "mouth": {
+            "x": 419,
+            "y": 347
+          }
+        }
+      ]
     },
     {
       "characters": [
@@ -112,7 +201,7 @@
           "mood": "Cheerful and supportive",
           "character": "max",
           "action": "Smiles reassuringly at Roko, accepting the delay.",
-          "dialogue": "That's okay! Just tell me when you're ready."
+          "dialogue": "That's okay! Just tell me when you want to reach your full potential."
         },
         {
           "mood": "Relaxed",
@@ -129,7 +218,26 @@
         "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
         "description": "Same couch; both remain seated with their controllers."
       },
-      "row": 2
+      "row": 2,
+      "bubbles": [
+        {
+          "speaker": "max",
+          "box": {
+            "x": 579,
+            "y": 446,
+            "width": 596,
+            "height": 186
+          },
+          "tail": {
+            "x": 700,
+            "y": 446
+          },
+          "mouth": {
+            "x": 625,
+            "y": 306
+          }
+        }
+      ]
     }
   ],
   "generation_rules": "Reference for the handheld video game: `agent_docs\\comic_notes\\reference_images\\objects\\kraqn_game_console`"

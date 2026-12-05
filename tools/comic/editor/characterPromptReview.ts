@@ -16,6 +16,7 @@ import { PanelError } from './panelEditor';
 import { copyFileSync, existsSync } from 'node:fs';
 import { loadPanels } from '../panels';
 import { characterFileName } from '../stages/character';
+import { placementFileName } from '../navigation';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { characterReference } from '../stages/character_references';
 import { availablePanelImages, panelRequestFields, renderImagePrompt } from './panelRequest';
@@ -23,11 +24,11 @@ import { prepareCharacterScene, finishCharacterScene } from './characterScene';
 import type { StagedTemp } from '../staged';
 import type { Job } from './jobs';
 import { finishCandidate, isCandidateFlow, prepareCandidatePlan, type CandidateFlow } from './candidateReview';
-import { confined } from './app';
+import { confined, confinedFile } from './app';
 import { readStatus } from '../status';
 import { readCharacterRecord, renderImageName } from './characterStore';
 import { FULL_BACKGROUND_FILE } from '../stages/stitch';
-import { emptySlotRole, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSheet, referenceSlot } from './referenceSlots';
+import { emptySlotRole, DETAIL_REFERENCE_SLOTS, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSheet, referenceSlot } from './referenceSlots';
 import { publishFullDetail } from './fullDetailPublish';
 
 /** `scene`: full-scene render held for acceptance; `candidate`: tweak of the held candidate, which stays in place until a generation succeeds. */
@@ -79,12 +80,18 @@ export function cleanPromptReview(plan: OnepassPlan, keepDestination = false): v
 export function assertReviewContext(root: string, job: Job, plan: OnepassPlan): void {
   const current = contextDigests(join(root, COMIC_SRC_DIR, job.comic), Object.keys(plan.context));
   if (JSON.stringify(current) !== JSON.stringify(plan.context)) {
-    throw new PanelError(job.basic ? 'The panel or source image changed. Generate again using the current panel.' : 'The scene, character or measurement changed. Cancel and prepare the image prompt again.', 409);
+    if (Object.keys(current).some(name => name.endsWith('_character_placement.png') && current[name] !== plan.context[name])) {
+      throw new PanelError('The committed placement changed. Prepare a new image request.', 409);
+    }
+    if (job.kind === 'full-detail') throw new PanelError('The comic inputs changed. Choose panels again.', 409);
+    if (job.basic || plan.request?.committedPlacement) throw new PanelError('The panel or source image changed. Prepare a new image request.', 409);
+    throw new PanelError('The scene, character or measurement changed. Cancel and prepare the image prompt again.', 409);
   }
 }
 
 async function prepareReferenceSlots(root: string, dir: string, plan: OnepassPlan, request: PreparedPrompt): Promise<PreparedPrompt> {
-  if (!plan.fullComic && request.inputs.length <= MAX_REFERENCE_IMAGES) return request;
+  const detail = !!plan.request?.committedPlacement && plan.request.subject === 'scene';
+  if (!detail && !plan.fullComic && request.inputs.length <= MAX_REFERENCE_IMAGES) return request;
   const effective = panelPrompt(root, { plan, request });
   const seen = new Set<string>();
   const unique = effective.request.inputs.filter(({ path }) => {
@@ -94,16 +101,18 @@ async function prepareReferenceSlots(root: string, dir: string, plan: OnepassPla
   });
   const inputs = [];
   const isolated = !!plan.fullComic?.basis;
-  for (const slot of isolated ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS) {
+  for (const slot of detail ? DETAIL_REFERENCE_SLOTS : isolated ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS) {
     const sources = unique.filter((image, index) => referenceSlot(image, index) === slot.id);
     if (!sources.length) continue;
-    const sheet = await referenceSheet(dir, sources, slot.role, plan.temporaryInputs);
+    const sheet = detail && (slot.id === 'basis' || slot.id === 'clean-background') ? sources[0] : await referenceSheet(dir, sources, slot.role, plan.temporaryInputs);
     inputs.push(promptInput(root, dir, sheet.path, sheet.role));
   }
   const roles = inputs.map(({ role }, i) => `- Image ${i + 1}, ${role}`).join('\n');
-  const basis = isolated ? 'Panel Basis Image' : 'Basis Image';
+  const basis = detail ? 'Background with Characters' : isolated || plan.request?.committedPlacement ? 'Panel Basis Image' : 'Basis Image';
+  const measurement = !plan.request?.committedPlacement && inputs.some((input, index) => referenceSlot(input, index) === 'measurement')
+    ? ' Use the Measurement image only for positioning and scale.' : '';
   return { ...request, inputs, referenceSlots: true, missingReferences: effective.missing,
-    prompt: `${request.prompt}\n\n# Reference images\n${roles}\nUse the ${basis} as the edit target. When attached, use the Measurement image only for positioning and scale. Each tile in a reference sheet is a separate source.` };
+    prompt: `${request.prompt}\n\n# Reference images\n${roles}\nUse the ${basis} as the edit target.${measurement} Each tile in a reference sheet is a separate source.` };
 }
 
 /** Builds a direct image request from the form and the currently displayed panel or character image. */
@@ -134,14 +143,17 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
   if (job.basic?.context && !previous) throw new PanelError('Generate an image before using it as context.', 409);
   const text = job.onepass?.tweak ?? job.instructions ?? '';
   const rules = readGenerationRules(dir);
-  if (job.onepass && existsSync(join(dir, FULL_BACKGROUND_FILE))) {
-    const plan = await prepareOnepass(root, job.comic, job.panel!, job.onepass.character, text, previous ? { current: previous } : undefined, true);
+  const placement = confinedFile(dir, placementFileName(i));
+  if (placement || (job.onepass && existsSync(join(dir, FULL_BACKGROUND_FILE)))) {
+    const plan = job.onepass
+      ? await prepareOnepass(root, job.comic, job.panel!, job.onepass.character, text, previous ? { current: previous } : undefined, true)
+      : prepareCharacterScene(root, job.comic, job.panel!, text, !!previous);
     try {
       addLibraryReferences(root, plan.inputs, text, 'user instruction');
       addLibraryReferences(root, plan.inputs, rules, 'comic rules');
       const request = await prepareReferenceSlots(root, dir, plan, preparedPrompt(root, dir, { prompt: plan.prompt, inputs: plan.inputs, destination: plan.destination, options: {}, unresolved: [] }, plan.destination));
       assertReviewContext(root, job, plan);
-      return { flow: 'basic', plan, request, target: plan.fullComic?.source };
+      return { flow: 'basic', plan, request, target: plan.fullComic?.source ?? target };
     } catch (error) { cleanPromptReview(plan); throw error; }
   }
   const { width, height } = panelPixelSize(panel);
@@ -249,10 +261,13 @@ export function editCharacterPrompt(root: string, job: Job, form: URLSearchParam
     || referenceSlot({ path: paths[1], role: roles[1].trim() }) !== 'full-comic'
   )) throw new PanelError('Keep Panel Basis Image and Full Comic as the first two image inputs.', 422);
   if (full && !full.basis && paths[0]?.trim() !== full.source) throw new PanelError('Keep the full comic canvas as the first image input.', 422);
+  if (review.plan.request?.committedPlacement && paths[0]?.trim() !== review.plan.inputs[0].path) {
+    throw new PanelError('Keep the committed placement as the first image input.', 422);
+  }
   let options: unknown;
   try { options = JSON.parse(form.get('options') ?? '{}'); } catch { throw new PanelError('Generation options must be valid JSON.', 422); }
   const inputs = paths.map((path, i) => ({ path: path.trim(), role: roles[i].trim() })).filter(({ path, role }) =>
-    path || (role && !(review.request.referenceSlots && (full?.basis ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS).some(slot => emptySlotRole(slot.role) === role))));
+    path || (role && !(review.request.referenceSlots && (review.plan.request?.committedPlacement && review.plan.request.subject === 'scene' ? DETAIL_REFERENCE_SLOTS : full?.basis ? PANEL_REFERENCE_SLOTS : REFERENCE_SLOTS).some(slot => emptySlotRole(slot.role) === role))));
   const request = preparedPrompt(root, join(root, COMIC_SRC_DIR, job.comic), {
     prompt: form.get('prompt'), inputs, options,
     destination: review.request.destination, ...(review.request.available ? { available: review.request.available } : {}), unresolved: (form.get('unresolved') ?? '').split(/\r?\n/).map(s => s.trim()).filter(Boolean),

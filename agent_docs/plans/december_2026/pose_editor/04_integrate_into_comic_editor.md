@@ -1,6 +1,10 @@
 ---
-status: In Progress
+status: Ready for Review
 subtask_of: plans/december_2026/pose_editor/plan.md
+plan_order:
+  - plans/december_2026/pose_editor/04_integrate_into_comic_editor/01_choose_and_position_poses.md
+  - plans/december_2026/pose_editor/04_integrate_into_comic_editor/02_commit_panel_placement.md
+  - plans/december_2026/pose_editor/04_integrate_into_comic_editor/03_generate_detail_from_placement.md
 ---
 
 # GOAL

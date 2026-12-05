@@ -6,8 +6,11 @@ import sharp from 'sharp';
 import { characterReference } from '../stages/character_references';
 import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
+import { placementFileName } from '../navigation';
+import { routeEditorRequest } from '../editor/actions';
 import type { Codex } from '../codex';
 import { withPreparedPrompt } from './promptReviewAgent';
+import { reviewCodex } from './sketchReviewCodex';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })));
@@ -44,6 +47,65 @@ const files = (f: F) => readdirSync(f.dir).filter(n => n !== 'editor-job.json').
 
 
 const sceneFile = (f: F) => join(f.dir, '00_background_and_character.png');
+
+it.each([
+  { generation: 'advanced', scriptedCast: true },
+  { generation: 'basic', scriptedCast: true },
+  { generation: 'advanced', scriptedCast: false },
+])('uses the committed placement for $generation whole-panel generation (scripted cast: $scriptedCast)', async ({ generation, scriptedCast }) => {
+  const f = await fixture(scriptedCast);
+  const placement = await solid(123);
+  writeFileSync(join(f.dir, placementFileName(0)), placement);
+  let submittedBasis: Buffer | undefined;
+  const launcher = reviewCodex(async () => {
+    submittedBasis = readFileSync(launcher.generated[0].inputs[0].path);
+    return f.bg;
+  });
+  f.jobs = new EditorJobs(f.root, launcher.codex);
+  const form = new URLSearchParams({ panel: '1', generation });
+  expect(await routeEditorRequest(f.jobs, 'POST', `/comics/${ID}/character-generate`, form.toString())).toMatchObject({ status: 303 });
+  if (generation === 'advanced') {
+    await expect.poll(() => f.jobs.get(ID).state, { timeout: 15000 }).not.toBe('running');
+    const job = f.jobs.get(ID);
+    expect(job.state).toBe('awaiting_prompt_review');
+    const { request } = job.promptReview!;
+    expect(readFileSync(request.inputs[0].path)).toEqual(placement);
+    expect(readFileSync(request.inputs[1].path)).toEqual(f.bg);
+    const page = await routeEditorRequest(f.jobs, 'GET', '/jobs/' + ID);
+    expect(String(page.body)).toContain('data-reference-slot="basis"');
+    expect(String(page.body)).toContain('data-reference-slot="clean-background"');
+    f.jobs.submitPromptReview(ID, request.revision);
+    await waitState(f, 'succeeded');
+  } else {
+    await waitState(f, 'awaiting_review');
+    await f.jobs.settleGenerated(ID, 'accept');
+  }
+  expect(launcher.generated[0].inputs[0].role).toMatch(/placement/i);
+  expect(submittedBasis).toEqual(placement);
+  expect(launcher.generated[0].prompt).toMatch(/panel description.*pose/i);
+  expect(launcher.generated[0].prompt).toMatch(/couch.*position.*size/i);
+  expect(launcher.generated[0].prompt).toMatch(/each character.*position.*size/i);
+  expect(launcher.generated[0].prompt).not.toMatch(/measurement|placement guide/i);
+  expect(readFileSync(sceneFile(f))).toEqual(f.bg);
+});
+
+it('blocks publication when the placement is recommitted after preparing the whole-panel request', async () => {
+  const f = await fixture();
+  const path = join(f.dir, placementFileName(0));
+  writeFileSync(path, await solid(123));
+  const replacement = await solid(222);
+  const launcher = reviewCodex(async () => {
+    writeFileSync(path, replacement);
+    return f.bg;
+  });
+  f.jobs = new EditorJobs(f.root, launcher.codex);
+  f.jobs.background(ID, 1, 'character');
+  const { request } = (await waitState(f, 'awaiting_prompt_review')).promptReview!;
+  f.jobs.submitPromptReview(ID, request.revision);
+  expect((await waitState(f, 'failed')).error).toMatch(/placement.*changed/i);
+  expect(launcher.generated).toHaveLength(1);
+  expect(existsSync(sceneFile(f))).toBe(false);
+});
 
 it('scene render: prepares for review with no generation, then submit publishes only after generation', async () => {
   const f = await fixture();

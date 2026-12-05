@@ -29,6 +29,7 @@ export interface ImageRequestFields {
   imageHeight: number;
   /** Location of the isolated panel within the full-comic reference. */
   panelBounds?: { left: number; top: number; width: number; height: number };
+  committedPlacement?: boolean;
   characters: RequestCharacter[];
   otherCharacters: RequestBox[];
   /** Set for a single-character render/tweak, even if the panel has no other listed characters. */
@@ -60,8 +61,10 @@ const rounded = (n: number) => Math.round(n);
 
 const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 const characterTarget = (f: ImageRequestFields) => (f.operation === 'render' || f.operation === 'tweak') && f.excludedCharacters !== undefined && f.characters.length === 1 ? f.characters[0].name : undefined;
-const basisImage = (f: ImageRequestFields) => f.panelBounds ? 'Panel Basis Image' : 'Scene image';
-const characterChange = (f: ImageRequestFields) => f.operation === 'tweak' ? 'revise' : 'add';
+const basisImage = (f: ImageRequestFields) => f.committedPlacement && f.subject === 'scene' ? 'Background with Characters' : f.panelBounds || f.committedPlacement ? 'Panel Basis Image' : 'Scene image';
+const characterChange = (f: ImageRequestFields) => f.operation === 'tweak' ? 'revise' : f.committedPlacement ? 'refine or complete' : 'add';
+export const detailComposition = 'Treat Background with Characters as the authoritative composition, not a loose suggestion. Keep the couch and all other background objects at exactly the same position, size, shape, and perspective as in that image; do not move, resize, crop, or reframe them. Keep each character at the same position and size as in that image, including their scale relative to the couch, other characters, and panel edges. Do not enlarge, shrink, or relocate them. Use the panel description to determine each pose while retaining those positions and scale. Use Background without Characters to restore areas revealed by pose changes; preserve it except for contact shadows and couch depressions from seated characters.';
+export const placementComposition = 'Match the visible pose, position, and scale of the characters as the intended composition. Use the written action to fill in details consistent with that composition.';
 
 /** Outranks every other section: the panel text, the user instruction and attached panel images all describe the whole panel. */
 function scopeSection(f: ImageRequestFields): string[] {
@@ -71,7 +74,8 @@ function scopeSection(f: ImageRequestFields): string[] {
   const basis = basisImage(f);
   const others = list((f.excludedCharacters ?? []).filter(name => name.trim()));
   const absent = others ? ` Do not add ${others} if absent from the ${basis}.` : '';
-  const cast = target ? `${target} is the only character to ${characterChange(f)}. Keep every other character visible in the ${basis} in the complete output scene, preserving their appearance, pose, position and props. Do not introduce any other characters.${absent} Use the ${basis} to determine who is already present. Panel descriptions, placement guides and reference images do not establish presence. This scope overrides the User Instruction and all sections below.` : '';
+  const presence = f.committedPlacement ? 'Use the Panel Basis Image to determine which other characters are present.' : `Use the ${basis} to determine who is already present. Panel descriptions, placement guides and reference images do not establish presence.`;
+  const cast = target ? `${target} is the only character to ${characterChange(f)}. Keep every other character visible in the ${basis} in the complete output scene, preserving their appearance, pose, position and props. Do not introduce any other characters.${absent} ${presence} This scope overrides the User Instruction and all sections below.` : '';
   return limits || cast ? [`# Scope\n${[limits, cast].filter(Boolean).join('\n\n')}`] : [];
 }
 
@@ -94,8 +98,10 @@ function attachmentRoles(f: ImageRequestFields): string {
   const cast = characterTarget(f);
   const sceneRole = cast ? 'supplies the existing cast, scene, camera angle, perspective and environment.' : 'supplies the current camera angle, perspective and environment.';
   return ['# Attached Images',
-    f.panelBounds ? `- Panel Basis Image: ${sceneRole}\n- Full Comic: supplies continuity across panels.` : `- Scene: ${sceneRole}`,
-    ...(f.operation === 'tweak' && !f.panelBounds ? ['- Previous image: supplies the starting character; it does not fix the pose or camera angle.'] : []),
+    f.committedPlacement && !cast && !f.panelBounds ? '- Background with Characters: use character position and size. Background without Characters: preserve this clean background, including when repositioning characters.' : f.committedPlacement ? '- Panel Basis Image: the committed placement supplies the intended composition, including the scene and visible characters.' : f.panelBounds ? `- Panel Basis Image: ${sceneRole}` : `- Scene: ${sceneRole}`,
+    ...(f.panelBounds ? ['- Full Comic: supplies continuity across panels.'] : []),
+    ...(f.operation === 'tweak' && (f.committedPlacement || !f.panelBounds)
+      ? [f.committedPlacement ? '- Previous image: supplies the appearance to revise.' : '- Previous image: supplies the starting character; it does not fix the pose or camera angle.'] : []),
     ...(f.placement ? [`- ${f.panelBounds ? 'Character Measurement: single-panel placement guide. It supplies' : 'Placement guide: supplies'} position and scale only, not appearance.`] : []),
     "- Identity references: supply the character's design (face, proportions, colours), not pose.",
     '- Earlier panels, when attached: supply continuity (props, design, setting), not camera angle or body orientation, unless the User Instruction explicitly asks to match a pose.',
@@ -148,20 +154,22 @@ export function renderImagePrompt(f: ImageRequestFields): string {
   ];
   if (f.otherCharacters.length) out.push(`## Other character measurements\nThese boxes guide relative scale. The ${basis} determines which characters are present.\n${f.otherCharacters.map(o => `- ${o.name} (${o.posture}): box ${box(o)}.`).join('\n')}`);
   const composition: string[] = [];
+  if (f.committedPlacement) composition.push(!target && !f.panelBounds ? detailComposition : placementComposition);
   if (f.placement) composition.push(`${f.placement.name} is ${f.placement.posture}. Their whole figure must fit the box ${box(f.placement)}, so they are ${rounded(f.placement.height)} px tall in total, with their feet at (${rounded(f.placement.feetX)}, ${rounded(f.placement.feetY)}). The ${f.panelBounds ? 'Character Measurement image' : 'attached placement guide'} shows the selected character as a translucent silhouette and other measured characters as outlined boxes. Use it only for position and size, not appearance; do not copy the silhouette or outlines into the image.`);
   if (f.frontLayers.length) composition.push(`## In front of the character\nThese parts of the scene sit in front of the character and must partly hide them where they overlap. Each is attached as a transparent layer of the same scene:\n${f.frontLayers.map(l => `- ${l.label} (layer ${l.order})`).join('\n')}`);
   if (f.operation === 'render' || (f.subject && f.subject !== 'scene')) {
-    const integration = target ? `Integrate the ${f.operation === 'tweak' ? 'revised' : 'new'} ${target} into the ${basis}` : 'Draw the character into the attached scene image';
-    composition.push(`## Keep the scene unchanged\n${integration} as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, colours, lighting and ${target ? 'other characters' : 'any characters'} already present exactly as they are.`);
+    const integration = f.committedPlacement ? `Refine ${target ?? 'the characters'} in the ${basis}` : target ? `Integrate the ${f.operation === 'tweak' ? 'revised' : 'new'} ${target} into the ${basis}` : 'Draw the character into the attached scene image';
+    const preserve = !target && f.committedPlacement ? 'colours and lighting' : `colours, lighting and ${target ? 'other characters' : 'any characters'} already present`;
+    composition.push(`## Keep the scene unchanged\n${integration} as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, ${preserve} exactly as they are.`);
   }
   if (composition.length) out.push(`# Composition\n${composition.join('\n\n')}`);
   if (f.operation === 'tweak') out.push(target
-    ? `# Revision\nStart with ${target} as shown in the ${f.panelBounds ? basis : 'previous image'}. Apply the **User Instruction** to ${target} and return the complete scene based on the ${basis}. Follow **Scope** for all other characters.`
+    ? `# Revision\nStart with ${target} as shown in the ${f.panelBounds && !f.committedPlacement ? basis : 'previous image'}. Apply the **User Instruction** to ${target} and return the complete scene based on the ${basis}. Follow **Scope** for all other characters.`
     : `# Revision\nThe attached ${f.panelBounds ? 'Panel Basis Image' : 'previous image'} is the current version of this panel's ${f.subject || 'image'}. Produce a revised version of it: keep what it shows except what the **User Instruction** changes, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
   if (f.operation === 'render' || f.operation === 'tweak') out.push(attachmentRoles(f));
   out.push(`# General Instructions\n${generalRules(f).join('\n')}`);
   out.push(`# User Instruction\n${f.userInstruction.trim() || 'None. Follow the sections above.'}`);
-  out.push(`# Output\n- ${f.imageWidth}x${f.imageHeight} px PNG, the same size as the scene image.\n- Background: the full opaque scene.\n- One image only. Do not generate variants or a second attempt.`);
+  out.push(`# Output\n- ${f.imageWidth}x${f.imageHeight} px PNG${f.committedPlacement ? '' : ', the same size as the scene image'}.\n- Background: the full opaque scene.\n- One image only. Do not generate variants or a second attempt.`);
   return out.join('\n\n');
 }
 

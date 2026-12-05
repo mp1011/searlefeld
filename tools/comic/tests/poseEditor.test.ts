@@ -1,15 +1,18 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import sharp from 'sharp';
 import { afterEach, expect, it } from 'vitest';
 import { REFERENCE_DIR } from '../characterSizes';
-import { scaleSidecar, silhouetteBox, type FloorScale } from '../floorScale';
+import { cropScale, scaleSidecar, silhouetteBox, type FloorScale } from '../floorScale';
 import { routeEditorRequest } from '../editor/actions';
 import { EditorJobs } from '../editor/jobs';
 import type { Codex } from '../codex';
 import type { Generation } from './cliReviewCodex';
+import { panelsTemplate } from '../panels';
+import { poseCutoutRef } from '../editor/poseGeneration';
+import { panelPixelSize } from '../stages/background';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
@@ -51,8 +54,81 @@ async function fixture(codex = {} as Codex) {
   }
   const request = (method: string, path: string, fields?: Record<string, string>) =>
     routeEditorRequest(new EditorJobs(root, codex), method, path, new URLSearchParams(fields).toString());
-  return { request, get: async (path: string) => String((await request('GET', path)).body) };
+  return { root, write, png, request, get: async (path: string) => String((await request('GET', path)).body) };
 }
+
+it('selects generated poses from each crop source and drags them independently in panel space', async () => {
+  const { root, write, png, request, get } = await fixture();
+  const dir = join(root, 'comic_src/000_test');
+  mkdirSync(dir, { recursive: true });
+  const template = panelsTemplate('scene.md');
+  template.panels = [room, other, 'unmeasured.png'].map((_, column) => ({
+    ...template.panels[0], width: 25, height: 25, row: 0, column, characters: [],
+  }));
+  writeFileSync(join(dir, 'panels.json'), JSON.stringify(template));
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [1, 2, 3], navigation: { stage: 3, epoch: 0 } }));
+  writeFileSync(join(dir, 'full_background.png'), png);
+  const region = { x: 20, y: 10, width: 140, height: 140 };
+  const size = panelPixelSize(template.panels[0]);
+  const cropped = await sharp(png).extract({ left: region.x, top: region.y, width: region.width, height: region.height })
+    .resize(size.width, size.height).png().toBuffer();
+  for (const [i, source] of [room, other, 'unmeasured.png'].entries()) {
+    writeFileSync(join(dir, `0${i}_background.png`), cropped);
+    writeFileSync(join(dir, `0${i}_background.json`), JSON.stringify({ source, region, blur: {} }));
+  }
+  const library = `location/${room}.poses.json`;
+  const pose = { character: 'roko', stance: 'sitting', layerOrder: 1, anchor: { x: 110, y: 130 }, description: '' };
+  const reading = { ...pose, name: 'Reading & notes', id: 'f83348f0-6168-4aaa-a0ed-65a0b3e36a00' };
+  const standing = { ...pose, name: 'Standing aside', id: 'f83348f0-6168-4aaa-a0ed-65a0b3e36a01', layerOrder: 0, anchor: { x: 55, y: 125 } };
+  const draft = { ...pose, name: 'Draft without art', id: 'f83348f0-6168-4aaa-a0ed-65a0b3e36a02' };
+  const otherPose = { ...pose, name: 'Other room only', id: 'f83348f0-6168-4aaa-a0ed-65a0b3e36a03' };
+  write(library, [reading, standing, draft]);
+  write(`location/${other}.poses.json`, [otherPose]);
+  for (const [item, background] of [[reading, 'red'], [standing, 'green']] as const) {
+    const cutout = await sharp({ create: { width: 10, height: 20, channels: 4, background } }).png().toBuffer();
+    write(poseCutoutRef(room, item.id, item.character), cutout);
+  }
+  write(poseCutoutRef(other, otherPose.id, otherPose.character), png);
+
+  const open = await request('POST', '/comics/000_test/navigate', { to: 'next', panel: '1' });
+  expect(open.status).toBe(303);
+  const first = await get(open.location!);
+  expect(first).toContain('aria-current="step">4. Place Characters');
+  expect(first).toContain('<h2>Place Characters · Panel 1</h2>');
+  expect(first).toContain('Reading &amp; notes');
+  expect(first).toContain('Standing aside');
+  expect(first).not.toContain('Draft without art');
+  expect(first).not.toContain('Other room only');
+  const stage = preview(String((await request('GET', '/assets/measure.js')).body), first);
+  expect(stage.images()).toEqual([]);
+  stage.select(0, true);
+  stage.select(1, true);
+  const [back, foreground, front] = stage.images();
+  expect(back.href).toContain(poseCutoutRef(room, reading.id, reading.character));
+  expect(foreground.href).toContain('/desk.png');
+  expect(front.href).toContain(poseCutoutRef(room, standing.id, standing.character));
+  const k = size.width / region.width;
+  expect(Number(foreground.x)).toBeCloseTo(-region.x * k);
+  expect(Number(foreground.y)).toBeCloseTo(-region.y * k);
+  expect(Number(foreground.width)).toBeCloseTo(200 * k);
+  expect(Number(foreground.height)).toBeCloseTo(160 * k);
+  const box = silhouetteBox(cropScale(scale, region, size), { x: 90 * k, y: 120 * k }, 135, 0.5);
+  expect(Number(back.x)).toBeCloseTo(box.x);
+  expect(Number(back.height)).toBeCloseTo(box.height);
+  stage.drag(80, 89, { startX: 72, startY: 83 });
+  const [moved, sameForeground, sameFront] = stage.images();
+  expect(Number(moved.x)).toBeGreaterThan(Number(back.x));
+  expect(Number(moved.height)).toBeGreaterThan(Number(back.height));
+  expect(sameForeground).toEqual(foreground);
+  expect(sameFront).toEqual(front);
+  stage.select(0, false);
+  expect(stage.images()).toEqual([front]);
+  const second = await get('/comics/000_test?panel=2&stage=8');
+  expect(second).toContain('Other room only');
+  expect(second).not.toContain('Reading &amp; notes');
+  expect(await get('/comics/000_test?panel=3&stage=8')).toContain('No poses created');
+  expect(JSON.parse(readFileSync(join(root, REFERENCE_DIR, library), 'utf8'))).toEqual([reading, standing, draft]);
+});
 
 const collection = (source: string) => `/pose-editor?source=${encodeURIComponent(source)}`;
 const pathOf = (html: string, pattern: RegExp) => html.match(pattern)?.[1]?.replaceAll('&amp;', '&') ?? '';
@@ -60,11 +136,107 @@ const addLink = (html: string) => pathOf(html, /href="([^"]+)">Add Pose<\/a>/);
 const formAction = (html: string) => pathOf(html, /<form method="post" action="([^"]+)"/);
 const placement = { name: 'Reading & notes', character: 'roko', stance: 'sitting', layerOrder: '1', x0: '123.4', y0: '145.6', description: 'Looks toward the window.\nOne hand on the desk.' };
 
+it('commits the panel preview, restores moved poses, and advances after an empty panel is committed', async () => {
+  const { root, write, png, request, get } = await fixture();
+  const dir = join(root, 'comic_src/000_test');
+  mkdirSync(dir, { recursive: true });
+  const template = panelsTemplate('scene.md');
+  template.panels = [0, 1].map(column => ({
+    ...template.panels[0], width: 25, height: 25, row: 0, column, characters: [],
+  }));
+  writeFileSync(join(dir, 'panels.json'), JSON.stringify(template));
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 4, completed: [1, 2, 3] }));
+  const region = { x: 20, y: 10, width: 140, height: 140 };
+  const size = panelPixelSize(template.panels[0]);
+  const background = await sharp(png).resize(size.width, size.height).png().toBuffer();
+  writeFileSync(join(dir, 'full_background.png'), background);
+  for (const [i, source] of [room, 'unmeasured.png'].entries()) {
+    writeFileSync(join(dir, `0${i}_background.png`), background);
+    writeFileSync(join(dir, `0${i}_background.json`), JSON.stringify({ source, region, blur: {} }));
+  }
+  const poses = [25, 52].map((x, i) => ({
+    id: `f83348f0-6168-4aaa-a0ed-65a0b3e36a0${i}`, name: `Pose ${i}`, character: 'roko',
+    stance: 'sitting', layerOrder: i === 0 ? 1 : 0, anchor: { x, y: 150 }, description: '',
+  }));
+  write(`location/${room}.poses.json`, poses);
+  const cutoutFile = (i: number) => poseCutoutRef(room, poses[i].id, poses[i].character);
+  for (const [i, colour] of ['red', 'blue'].entries()) {
+    write(cutoutFile(i), await sharp({ create: { width: 10, height: 20, channels: 4, background: colour } }).png().toBuffer());
+  }
+  const url = (panel: number) => `/comics/000_test?panel=${panel}&stage=8`;
+  const action = (html: string) => pathOf(html, /<form method="post" action="([^"]+)" data-ms-placement-form/);
+  const next = () => request('POST', '/comics/000_test/navigate', { to: 'next', panel: '2' });
+  const script = await get('/assets/measure.js');
+  const render = (html: string) => preview(script, html);
+  const first = await get(url(1));
+  expect(first).toContain('Commit positions for panels 1, 2.');
+  let stage = render(first);
+  stage.select(0, true);
+  stage.select(1, true);
+  const commit = () => request('POST', action(first), { panel: '1', positions: stage.placement() });
+  expect(await commit()).toMatchObject({ status: 303, location: url(1) });
+  const image = '00_character_placement.png', record = '00_character_placement.json';
+  const saved = () => readFileSync(join(dir, image));
+  const savedRecord = () => readFileSync(join(dir, record));
+  const sample = async () => {
+    const { data, info } = await sharp(saved()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(info).toMatchObject(size);
+    return (x: number, y: number) => {
+      const offset = (Math.floor((y - region.y) * size.height / region.height) * size.width
+        + Math.floor((x - region.x) * size.width / region.width)) * info.channels;
+      return [...data.subarray(offset, offset + 3)];
+    };
+  };
+  const before = await sample();
+  expect(before(20, 125)).toEqual([255, 0, 0]);
+  expect(before(20, 145)).toEqual([255, 255, 0]);
+  expect(before(42, 125)).toEqual([0, 0, 255]);
+  expect(before(42, 145)).toEqual([0, 0, 255]);
+  expect(before(110, 125)).toEqual([128, 128, 128]);
+  expect((await request('GET', `/assets/comics/000_test/${image}`)).body).toEqual(saved());
+  const reopened = render(await get(url(1)));
+  expect(reopened.images()).toEqual(stage.images());
+  stage = reopened;
+  const oldRecord = savedRecord();
+  stage.drag(55, 65, { startX: 15, startY: 65 });
+  expect(await commit()).toMatchObject({ status: 303 });
+  expect(savedRecord()).not.toEqual(oldRecord);
+  expect((await sample())(20, 125)).toEqual([128, 128, 128]);
+  expect(render(await get(url(1))).images()).toEqual(stage.images());
+
+  const committedImage = saved(), committedRecord = savedRecord();
+  const originalCutout = readFileSync(join(root, REFERENCE_DIR, cutoutFile(0)));
+  write(cutoutFile(0), Buffer.from('corrupt PNG'));
+  stage.drag(65, 65, { startX: 55, startY: 65 });
+  expect(await commit()).toMatchObject({ status: 409 });
+  expect(saved()).toEqual(committedImage);
+  expect(savedRecord()).toEqual(committedRecord);
+  write(cutoutFile(0), originalCutout);
+  expect(render(await get(url(1))).placement()).toBe(JSON.stringify(JSON.parse(committedRecord.toString()).positions));
+
+  writeFileSync(join(dir, 'character_measurements.png'), png);
+  const blocked = await next();
+  expect(blocked.status).toBe(409);
+  expect(blocked.body).toContain('Commit positions for panel 2.');
+  const empty = await get(url(2));
+  expect(empty).toContain('<p role="status">Commit positions for panel 2.</p>');
+  expect(empty).toContain('<button title="Next: Panel Detail" disabled>');
+  expect(empty).toContain('No poses created');
+  expect(await request('POST', action(empty), { panel: '2', positions: '[]' })).toMatchObject({ status: 303, location: url(2) });
+  expect(readFileSync(join(dir, '01_character_placement.png'))).toEqual(background);
+  const ready = await get(url(2));
+  expect(ready).toContain('aria-current="step">4. Place Characters');
+  expect(ready).toContain('<button title="Next: Panel Detail">');
+  expect(ready).not.toContain('Commit positions for panel 2.');
+  expect(await next()).toMatchObject({ status: 303, location: '/comics/000_test?panel=2&stage=5' });
+});
+
 /** Runs the served measurement script with a scaled viewport and observable SVG and form fields. */
 function preview(script: string, html: string, fields?: typeof placement) {
   type Event = { pointerId?: number; clientX?: number; clientY?: number; preventDefault?: () => void; target?: Element };
   class Element {
     value = '';
+    checked = false;
     style = {};
     children: Element[] = [];
     attributes: Record<string, string> = {};
@@ -83,10 +255,18 @@ function preview(script: string, html: string, fields?: typeof placement) {
   const selected = (name: string) => html.match(new RegExp(`<select name="${name}"[^>]*>(.*?)</select>`))![1]
     .match(/value="([^"]+)" selected/)![1];
   const selectors = new Map([['[data-ms-svg]', svg], ['[data-ms-x="0"]', x], ['[data-ms-y="0"]', y]]);
-  if (html.includes('<form method="post"')) {
+  if (html.includes('data-ms-pose-form')) {
     selectors.set('[data-ms-character]', control(fields?.character ?? selected('character')));
     selectors.set('[data-ms-layer]', control(fields?.layerOrder ?? selected('layerOrder')));
     selectors.set('[data-ms-pose="0"]', control(fields?.stance ?? selected('stance')));
+  }
+  for (const [, index, checked] of html.matchAll(/data-ms-select="(\d+)"( checked)?/g)) {
+    selectors.set(`[data-ms-select="${index}"]`, Object.assign(new Element(), { checked: !!checked }));
+  }
+  const positions = new Element();
+  if (html.includes('data-ms-positions')) {
+    selectors.set('[data-ms-positions]', positions);
+    selectors.set('[data-ms-commit]', new Element());
   }
   const config = html.match(/data-config="([^"]+)"/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&');
   expect(config).toBeTruthy();
@@ -99,13 +279,16 @@ function preview(script: string, html: string, fields?: typeof placement) {
     naturalWidth = 10;
     naturalHeight = 20;
     onload?: () => void;
-    set src(_value: string) { this.onload?.(); }
+    set src(value: string) {
+      if (value.includes('location_layers/')) { this.naturalWidth = 200; this.naturalHeight = 160; }
+      this.onload?.();
+    }
   } });
   const stance = selectors.get('[data-ms-pose="0"]');
   stance?.listeners.change({ target: stance });
   const position = () => ({ x0: String(x.value), y0: String(y.value) });
-  const drag = (clientX = 71.7, clientY = 92.8) => {
-    svg.children[0].listeners.pointerdown({ pointerId: 1, preventDefault() {} });
+  const drag = (clientX = 71.7, clientY = 92.8, { startX = clientX, startY = clientY } = {}) => {
+    svg.children[0].listeners.pointerdown({ pointerId: 1, clientX: startX, clientY: startY, preventDefault() {} });
     svg.listeners.pointermove({ pointerId: 1, clientX, clientY });
     const moved = position();
     svg.listeners.lostpointercapture({ pointerId: 1 });
@@ -113,7 +296,13 @@ function preview(script: string, html: string, fields?: typeof placement) {
   };
   return {
     drag,
+    select: (index: number, checked: boolean) => {
+      const checkbox = selectors.get(`[data-ms-select="${index}"]`)!;
+      checkbox.checked = checked;
+      checkbox.listeners.change({ target: checkbox });
+    },
     position,
+    placement: () => positions.value,
     silhouette: () => svg.children[0].attributes,
     foreground: () => svg.children[2]?.attributes.href,
     images: () => svg.children.filter(child => child.attributes.href).map(child => child.attributes),

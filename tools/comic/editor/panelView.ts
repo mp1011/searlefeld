@@ -6,14 +6,15 @@ import { CHARACTER_MEASUREMENT_VIEW, editorStageForNavigation, initialSelection,
 import { imageActions } from './imageActions';
 import { join } from 'node:path';
 import { COMIC_SRC_DIR } from '../scaffold';
-import { cropEditorHtml, readBackgroundRecord } from './backgroundCrop';
+import { cropEditorHtml } from './backgroundCrop';
 import { layersPageHtml } from './backgroundLayers';
 import { canEditSpeechPositions, speechPositionEditor } from './speechPositions';
 import { characterPromptPanel } from './characterPromptPanel';
 import { characterStageView, characterPlacement, characterShownImage, characterImageArt, characterLayerControl, canAcceptCharacters, characterMenuInfo } from './characterStageView';
 import { backgroundMainView } from './backgroundMain';
 import { characterMainView, characterActionsMenu, characterSelectorView, findCharacterIndex, imageSwitcherView, resolveImageView, characterSlug } from './characterMain';
-import { measureHref, measureView, savedMeasure } from './characterMeasure';
+import { measureHref, savedMeasure } from './characterMeasure';
+import { panelPlacementView } from './panelPlacement';
 import { comparisonView, fullComparisonView } from './comparison';
 import { NAV_STAGES, canAdvance, currentStage } from '../navigation';
 
@@ -31,15 +32,15 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   const fallback = initialSelection(status, count);
   const navigationView = editorStageForNavigation(navStage);
   const editorStage = status.navigation || navigationView === CHARACTER_MEASUREMENT_VIEW ? navigationView : fallback.stage;
-  const measuring = editorStage === CHARACTER_MEASUREMENT_VIEW;
+  const placing = editorStage === CHARACTER_MEASUREMENT_VIEW;
   const requested = { panel: Number(query.get('panel')), stage: Number(query.get('stage')) };
   const panelNumber = Number.isInteger(requested.panel) && requested.panel >= 1 && requested.panel <= count
     ? requested.panel : fallback.panel || 1;
-  const panelStageLimit = measuring ? 5 : editorStage === 7 ? 4 : editorStage;
+  const panelStageLimit = placing ? 5 : editorStage === 7 ? 4 : editorStage;
   const highest = Math.min(6, Math.max(3, status.stage, fallback.stage, panelStageLimit));
   const requestedPanelStage = Number.isInteger(requested.stage) && requested.stage >= 3 && requested.stage <= highest;
-  const requestedMeasurement = measuring && requested.stage === CHARACTER_MEASUREMENT_VIEW;
-  const viewStage = requested.stage === 7 || requestedMeasurement || requestedPanelStage ? requested.stage : editorStage;
+  const requestedPlacement = placing && requested.stage === CHARACTER_MEASUREMENT_VIEW;
+  const viewStage = requested.stage === 7 || requestedPlacement || requestedPanelStage ? requested.stage : editorStage;
   const selected: Selection = job ? { panel: job.panel, stage: job.stage } : { panel: panelNumber, stage: viewStage };
   const base = `/comics/${encodeURIComponent(comic.name)}`;
   const url = (panel: number, stage: number) => `${base}?panel=${panel}&amp;stage=${stage}`;
@@ -50,19 +51,20 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   const navButton = (to: string | number, label: string, disabled = false, title = label) =>
     `<form method="post" action="${base}/navigate" class="stage-nav">${hidden('to', to)}${hidden('panel', selected.panel || panelNumber)}<button title="${title}"${disabled ? ' disabled' : ''}>${label}</button></form>`;
   const advance = comicDir && navStage < NAV_STAGES.length ? canAdvance(comicDir) : undefined;
+  const advanceReason = (navStage === 2 || navStage === 4) && advance?.reason;
   const progress = comicDir ? `<nav class="comic-stages" aria-label="Comic stages"><ol role="list">${NAV_STAGES.map((label, i) => {
     const stage = i + 1;
     const state = stage < navStage ? 'completed' : stage === navStage ? 'active' : 'upcoming';
     const name = `${stage}. ${label}`;
     return `<li data-state="${state}"${state === 'active' ? ' aria-current="step"' : ''}>${state === 'completed' ? navButton(stage, name, false, `Return to ${label}`) : name}</li>`;
-  }).join('')}</ol>${advance ? navButton('next', `Next: ${NAV_STAGES[navStage]}`, !advance.ok) : ''}${navStage === 2 && advance?.reason ? `<p role="status">${escape(advance.reason)}</p>` : ''}</nav>` : '';
+  }).join('')}</ol>${advance ? navButton('next', `Next: ${NAV_STAGES[navStage]}`, !advance.ok) : ''}${advanceReason ? `<p role="status">${escape(advanceReason)}</p>` : ''}</nav>` : '';
   let content: string;
   if (selected.stage === 7) {
     const ready = panels.panels.every((_, i) => status.accepted?.['6']?.includes(i));
     const showCharacters = query.get('view') !== 'hide-characters';
     content = `<section><h2>Full Comic</h2>
       <form method="get" action="${base}/full-detail"><button${comic.fullDetailReady ? '' : ' disabled'}>Generate Character Detail</button></form>
-      ${comic.fullDetailReady ? '' : '<p class="hint">Requires the full comic background and character measurements.</p>'}
+      ${comic.fullDetailReady ? '' : '<p class="hint">Generate the full comic background before choosing panels for detail.</p>'}
       ${comic.allCharactersImage ? `<form method="get" action="${base}">${hidden('panel', 0)}${hidden('stage', 7)}${showCharacters ? hidden('view', 'hide-characters') : ''}<button>${showCharacters ? 'Hide' : 'Show'} Full Comic with Characters</button></form>
       ${showCharacters ? `<img src="${escape(comic.allCharactersImage)}" alt="Full comic with speech-free panel artwork" data-zoom>` : ''}` : ''}
       ${comic.fullImage ? `<img src="${escape(comic.fullImage)}" alt="Full Comic" data-zoom>` : '<p>No assembled comic yet. Complete the panel stages first.</p>'}
@@ -77,7 +79,7 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     </section>`;
   }
   else if (selected.stage === CHARACTER_MEASUREMENT_VIEW && comic.root) {
-    content = `<section>${measureView(comic.root, comic.name, selected.panel, true)}</section>`;
+    content = `<section>${panelPlacementView(comic.root, comic.name, comicDir!, selected.panel, panels.panels[selected.panel - 1])}</section>`;
   }
   else {
     const panel = panels.panels[selected.panel - 1];

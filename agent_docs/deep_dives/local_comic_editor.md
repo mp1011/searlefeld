@@ -536,9 +536,11 @@ buttons show the corresponding attachment previews and fields. Hidden fields sta
 and keep their edits when switching slots or tabs. Available Panel Images lists optional images
 the preparation step can attach.
 
-For Panel Detail, **Panel Basis Image** is a crop from the **Full Comic** snapshot
-of the latest shared artwork. The first edit uses the clean full background.
-For a measured character, **Character Measurement** shows that panel's placement
+With a committed placement, **Panel Basis Image** carries the saved placement PNG.
+**Full Comic** shows the latest speech-free strip for continuity and publication.
+In older workspaces, the character editor can still crop a basis from the latest
+shared artwork or clean full background.
+For a legacy measured character, **Character Measurement** shows that panel's placement
 guide at the Panel Basis Image dimensions. It shows the selected character as a
 filled silhouette and other measured characters as outlined boxes.
 **Character Reference** and **Object Reference** each combine
@@ -605,19 +607,15 @@ If the process stops before it records the handoff outcome, or the tool returns 
 ## Generated image review (character one-pass / tweak)
 A reviewed one-pass or tweak generation is no longer published when it finishes. `generateCharacterPrompt` moves the result to the held name (`mismatchImageName`) and records `job.generated` (`characterGenerated.ts`); the job returns to `awaiting_prompt_review` (generation lock held) with the plan inputs kept, so Refresh Prompt / Generate Image can run again and replace the held image. The docked review shows a Previous/New toggle (both `data-zoom`) and Discard image, Accept image and, only when the size differs from the panel, Resize and Accept Image (`POST /jobs/:id/generated/{discard,accept,resize}` via `EditorJobs.settleGenerated`). Accept/Resize reuse `resolveOnepassMismatch` / `resolveTweakMismatch`, so the transparency and Render-phase checks run at accept time. Accept does not approve the character; Discard touches nothing but the held file.
 
-## Whole-strip character measurements
+## Legacy whole-strip character measurements
 
 Returning to an earlier stage from the comic editor breadcrumbs moves the saved
 navigation position and invalidates older generation requests. It preserves saved
 artwork, editing state, and approvals. Advance with **Next** and explicitly regenerate
 the stages that should pick up earlier edits. Background Generation requires a crop
 and a recorded approval for every panel. A new crop clears its own background
-approval. **Generate Full Background** restitches the crops, and **Commit positions**
-rebuilds the measurement guide from the stitched background. A Panel Detail render
-uses the guide available when its request is prepared.
-
-When the comic reaches Character Measurement, opening it shows **Measure Characters**
-for the selected panel. Older workspaces can infer this step from saved artwork.
+approval. **Generate Full Background** restitches the crops. The legacy per-character
+**Measure Characters** workflow owns its separate measurement artifacts.
 
 Committing a panel's measurement (`commitMeasure`) calls `renderCharacterMeasurements`
 (`editor/characterMeasurements.ts`), which rebuilds `character_measurements.png` from the
@@ -629,7 +627,10 @@ Coverage: `tools/comic/tests/characterMeasurements.test.ts`.
 
 ## Panel Detail on the shared strip
 
-A Panel Detail render asks for the selected panel in isolation. The editor
+A Panel Detail render asks for the selected panel in isolation. It uses the
+committed placement PNG as the basis and asks the model to match the pose,
+position, and scale visible in that image. The review and publication check
+the placement digest. The editor
 pastes the generated panel into a strip preview. If its dimensions differ
 from the panel rectangle, the editor fits the image to that rectangle and
 reports the generated and fitted sizes in the review. Fitting can change the
@@ -648,13 +649,37 @@ Speech. Legacy conversion keeps the finished lettered strip and builds the
 speech-free strip from unlettered artwork or a saved legacy detail strip.
 Rerunning conversion preserves later edits to `full_detail.png`.
 
+## Place Characters
+
+Stage four opens the saved crop for the selected panel. The crop's source
+identifies the pose collection, and the editor lists its saved poses that have
+generated cutouts. Each checkbox adds or removes one cutout from the preview.
+**Commit positions** saves the selected pose IDs and panel-pixel anchors in
+`NN_character_placement.json` and writes `NN_character_placement.png`. Reopen
+the panel to continue from the saved positions. Commit an empty selection to
+use the saved background by itself, including at locations without any poses.
+Next unlocks once every panel has a placement PNG.
+
+Panel Detail uses the committed composition for whole-panel generation even
+when the panel description has no scripted cast. Saved poses can supply the
+visible characters in that case.
+
+`editor/panelPlacement.ts` translates the floor calibration and saved anchors
+into panel pixels. The shared `/assets/measure.js` renderer recalculates a
+cutout's size as its anchor moves, clips the preview to the panel, and draws
+location layers between cutouts according to their saved depth order.
+The commit uses the same crop, scale and depth over the saved background.
+It prepares the placement PNG and positions together after rendering, so a
+failed render leaves the previous commit in place.
+
 ## Full-comic detail panel selection
 
-**Generate Character Detail** on the Full Comic page becomes available once
-the full background and character measurement images exist. The selection
+**Generate Character Detail** on the Full Comic page opens panel selection once
+the full background exists. Panels being generated need a committed placement.
+Panels with saved speech-free artwork can be kept. The selection
 screen shows saved panel artwork, including detail stored only in the shared
 strip. Character Detail approvals default to **Keep**. Other saved artwork
-defaults to **Regenerate**. A panel with rendered lettering is fixed to
+defaults to **Regenerate** when a placement exists. A panel with rendered lettering is fixed to
 **Keep**, and a panel awaiting artwork is included for generation. A scripted
 line or a transparent speech layer leaves a saved panel editable.
 
@@ -663,13 +688,21 @@ saved artwork, approvals and other comic inputs against the revision shown
 on the selection screen. An all-Keep selection is valid. Opening the selection
 screen reads the saved inputs and thumbnails without starting a generation job.
 
+Whole-panel character reviews with committed placements show Background with
+Characters, Background without Characters, Character, and Object reference
+buttons. The first image guides position and scale; the clean background supports
+repositioning, and panel descriptions determine poses. Existing pending reviews
+retain their saved inputs; cancel and prepare again to use the updated references.
+
 ## Full-comic prompt review
 
 `editor/fullDetailRequest.ts` builds the prompt from visual fields in
 `panels.json` in row and column order. Kept panels get a continuity
-instruction. The first reference places their speech-free artwork over the
-background at the saved rectangles. The second is the comic's character
-measurement image, which guides position and scale. The optional cast and
+instruction. The first reference fills the saved rectangles with committed
+placement PNGs for generated panels and speech-free artwork for kept panels.
+The prompt uses visible positions and scale as a guide, while panel descriptions
+determine poses. The second reference is the clean full background, used when
+repositioning characters. The optional cast and
 scenery/object sheets deduplicate their references and arrange them in two
 columns each. The prompt requests a complete speech-free page with characters
 drawn into the reviewed background. It asks the model to match the original
@@ -679,7 +712,8 @@ shadow or a compressed cushion.
 The persisted review displays the ordered attachments and accepts edits to
 the prompt. Submitting a changed prompt first saves a new review revision.
 The job checks the workspace and image digests before forwarding the reviewed
-text and images. It supplies no supplemental panel catalog.
+text and images, and checks those digests again before publication. Placement
+changes invalidate a pending request. It supplies no supplemental panel catalog.
 
 On success, Full Comic shows the saved `full_detail.png`. The sidebar links
 to the individual Character Generation views. The save fits the model output

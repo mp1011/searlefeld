@@ -5,13 +5,14 @@ import sharp from 'sharp';
 import { loadPanels, type Panel } from '../panels';
 import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
+import { placementFileName } from '../navigation';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { CAST_HEIGHT_REFERENCE, characterDescription, characterReference } from '../stages/character_references';
 import { stylePrompt } from '../stages/style';
 import { readGenerationRules } from '../generationRules';
 import { savedMeasure } from './characterMeasure';
 import { renderImagePrompt, type ImageRequestFields, type RequestBox } from './imageRequest';
-import { confined } from './app';
+import { confined, confinedFile } from './app';
 import { PanelError } from './panelEditor';
 import { listLayers } from './layerStore';
 import { sourceLayerDir } from './layerExtract';
@@ -121,7 +122,9 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is already approved. Send it back to Render first.', 409);
   if (!existsSync(join(dir, backgroundFileName(i)))) throw new PanelError('Generate a background first.', 409);
-  if (!revising && !basic) requireMeasured(root, dir, comic, panelNumber, panel.characters, panel.characters[charIndex].character);
+  const placementName = placementFileName(i);
+  const committed = confinedFile(dir, placementName);
+  if (!committed && !revising && !basic) requireMeasured(root, dir, comic, panelNumber, panel.characters, panel.characters[charIndex].character);
   const record = readBackgroundRecord(dir, i);
   const front = record ? listLayers(root, record.source).filter(l => entry.layerOrder > 0 && l.order > entry.layerOrder)
     .map(l => ({ name: l.name, order: l.order, path: join(sourceLayerDir(root, record.source), `${l.slug}.png`) })) : [];
@@ -131,27 +134,29 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
   const inputs: OnepassPlan['inputs'] = [];
   try {
     const source = sourceImagePath(dir, i, count, charIndex);
-    const watched = [...(revising ? [revising.current.slice(dir.length + 1)] : []), 'panels.json', 'status.json', `${String(i).padStart(2, '0')}_character.json`, `${String(i).padStart(2, '0')}_measure.json`, 'stage-references.json', source.slice(dir.length + 1)];
+    const watched = [...(revising ? [revising.current.slice(dir.length + 1)] : []), 'panels.json', 'status.json', `${String(i).padStart(2, '0')}_character.json`, 'stage-references.json', placementName];
+    if (!committed) watched.push(`${String(i).padStart(2, '0')}_measure.json`, source.slice(dir.length + 1));
+    const placementRole = 'Panel Basis Image: committed placement and intended composition';
     let full: Awaited<ReturnType<typeof prepareFullComic>> | undefined;
     if (existsSync(join(dir, FULL_BACKGROUND_FILE))) {
       const canvasCopy = join(dir, `${randomUUID()}.full-comic.png`);
       temporaryInputs.push(canvasCopy);
-      full = await prepareFullComic(dir, panels, i, canvasCopy, sourceCopy, watched);
-      inputs.push({ path: sourceCopy, role: 'Panel Basis Image: edit target cropped from the Full Comic' },
+      full = await prepareFullComic(dir, panels, i, canvasCopy, sourceCopy, watched, committed);
+      inputs.push({ path: sourceCopy, role: committed ? placementRole : 'Panel Basis Image: edit target cropped from the Full Comic' },
         { path: canvasCopy, role: 'Full Comic: latest shared artwork for continuity' });
     } else {
-      writeFileAtomic(sourceCopy, readFileSync(source));
-      inputs.push({ path: sourceCopy, role: 'scene (edit target: current approved scene)' });
-      if (revising) {
-        temporaryInputs.push(previousCopy);
-        writeFileAtomic(previousCopy, readFileSync(revising.current));
-        inputs.push({ path: previousCopy, role: 'previous image' });
-      }
+      writeFileAtomic(sourceCopy, readFileSync(committed ?? source));
+      inputs.push({ path: sourceCopy, role: committed ? placementRole : 'scene (edit target: current approved scene)' });
+    }
+    if (revising && (committed || !full)) {
+      temporaryInputs.push(previousCopy);
+      writeFileAtomic(previousCopy, readFileSync(revising.current));
+      inputs.push({ path: previousCopy, role: 'previous image' });
     }
     const context = full?.context ?? contextDigests(dir, [...watched, FULL_BACKGROUND_FILE]);
     inputs.push(...front.map(l => ({ path: l.path, role: `front layer ${l.order}: ${l.name}` })));
     const size = panelPixelSize(panel);
-    const placement = await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, size, join(dir, backgroundFileName(i)));
+    const placement = !committed && await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, size, join(dir, backgroundFileName(i)));
     if (placement) {
       const guide = join(dir, guideImageName(i, panel.characters[charIndex].character));
       if (!full) inputs.push({ path: guide, role: 'placement guide' });
@@ -172,7 +177,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
         if (path && !inputs.some(input => input.path === path)) inputs.push({ path, role });
       }
     }
-    const measure = savedMeasure(root, dir, i, panel.characters);
+    const measure = placement ? savedMeasure(root, dir, i, panel.characters) : undefined;
     const mine = placement ? measuredEntry(measure, name) : undefined;
     const rect = full?.edit.rect;
     const scaleX = rect ? rect.width / size.width : 1, scaleY = rect ? rect.height / size.height : 1;
@@ -184,6 +189,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
       operation: revising ? 'tweak' : 'render', subject: name, panelNumber, comicTitle: title,
       panelDescription: panel.background.description, panelWidth: panel.width, panelHeight: panel.height, imageWidth: imageSize.width, imageHeight: imageSize.height,
       panelBounds: rect,
+      committedPlacement: !!committed,
       characters: [{ name, action: character.action, mood: character.mood, look: ref?.look }],
       excludedCharacters: panel.characters.filter((c, k) => k !== charIndex && c.character.trim() && c.character !== name).map(c => c.character),
       otherCharacters: mine ? (measure?.characters ?? []).filter(c => c !== mine).map(boxOf) : [],

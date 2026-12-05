@@ -133,7 +133,7 @@ export async function tweakCharacterImage(root: string, comic: string, panelNumb
 }
 
 /** Checks and publishes a tweaked image of the right size, rebuilding the overlay for the extracted branch. */
-async function publishTweaked(root: string, dir: string, i: number, count: number, charIndex: number, entry: { image?: string; layerOrder: number; transform?: any }, generated: Buffer): Promise<void> {
+async function publishTweaked(root: string, dir: string, i: number, count: number, charIndex: number, entry: { image?: string; layerOrder: number; transform?: any }, generated: Buffer, assertCurrent?: () => void): Promise<void> {
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   const name = panel.characters[charIndex].character;
   const extractedBranch = entry.image === 'extracted';
@@ -149,12 +149,13 @@ async function publishTweaked(root: string, dir: string, i: number, count: numbe
   }
   const latest = readCharacterRecord(dir, i, count).characters[charIndex];
   if (latest.stage !== 'render' || latest.image !== entry.image) throw new Error('The character changed during the tweak. Retry.');
+  assertCurrent?.();
   writeFileAtomic(current, generated);
   if (overlay) writeFileAtomic(join(dir, overlayImageName(i, name)), overlay);
 }
 
 /** Publishes the held wrong-sized tweak, either resized to the panel size or exactly as rendered. */
-export async function resolveTweakMismatch(root: string, comic: string, panelNumber: number, charIndex: number, choice: 'resize' | 'accept'): Promise<void> {
+export async function resolveTweakMismatch(root: string, comic: string, panelNumber: number, charIndex: number, choice: 'resize' | 'accept', assertCurrent?: () => void): Promise<void> {
   const dir = confined(join(root, COMIC_SRC_DIR), comic);
   if (!dir) throw new PanelError('Comic not found.', 404);
   const i = panelNumber - 1;
@@ -167,6 +168,6 @@ export async function resolveTweakMismatch(root: string, comic: string, panelNum
   if (entry.stage !== 'render') throw new PanelError('The character left the Render phase. Retry the tweak.', 409);
   const size = panelPixelSize(panel);
   const bytes = choice === 'resize' ? await sharp(readFileSync(held)).resize(size.width, size.height, { fit: 'fill' }).png().toBuffer() : readFileSync(held);
-  await publishTweaked(root, dir, i, count, charIndex, entry, bytes);
+  await publishTweaked(root, dir, i, count, charIndex, entry, bytes, assertCurrent);
   rmSync(held, { force: true });
 }

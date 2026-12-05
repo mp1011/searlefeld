@@ -5,9 +5,9 @@ import sharp, { type Sharp } from 'sharp';
 import { assertCanvas, detailArtworkName, detailInputFiles, fitRegion, replaceRegions } from '../detailStrip';
 import { writeFileAtomic } from '../fsutil';
 import { readGenerationRules, rulesBlock } from '../generationRules';
-import { MEASUREMENTS_ARTIFACT } from '../navigation';
+import { placementFileName } from '../navigation';
 import type { Panel } from '../panels';
-import { backgroundFileName, resolveReference } from '../stages/background';
+import { resolveReference } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { characterReference } from '../stages/character_references';
 import { speechFileName, speechLayerFileName } from '../stages/speech';
@@ -17,7 +17,7 @@ import { confinedFile } from './app';
 import type { CharacterPromptReview } from './characterPromptReview';
 import { characterJsonName } from './characterStore';
 import type { FullDetailSelection } from './fullDetailSelection';
-import type { RequestImage } from './imageRequest';
+import { detailComposition, type RequestImage } from './imageRequest';
 import { PanelError } from './panelEditor';
 import { panelVisualFields } from './panelRequest';
 import { contextDigests, preparedPrompt } from './promptReview';
@@ -27,8 +27,8 @@ import { referenceSheet } from './referenceSlots';
 
 export function fullDetailContext(dir: string, panels: Panel[]) {
   return contextDigests(dir, [
-    'panels.json', 'status.json', 'stage-references.json', MEASUREMENTS_ARTIFACT, ...detailInputFiles(),
-    ...panels.flatMap((_, i) => [backgroundFileName(i), characterFileName(i), characterJsonName(i), sceneRecord(i), speechFileName(i), speechLayerFileName(i)]),
+    'panels.json', 'status.json', 'stage-references.json', ...detailInputFiles(),
+    ...panels.flatMap((_, i) => [placementFileName(i), characterFileName(i), characterJsonName(i), sceneRecord(i), speechFileName(i), speechLayerFileName(i)]),
   ]);
 }
 
@@ -52,12 +52,18 @@ export function sharedCrops(dir: string, panels: Panel[], savedLayout?: ReturnTy
 }
 
 async function basisImage(dir: string, panels: Panel[], selection: FullDetailSelection[], layout: ReturnType<typeof readComicLayout>) {
+  const regions = selection.map(({ panel, choice }) => {
+    if (choice === 'keep') return { panel };
+    const placement = confinedFile(dir, placementFileName(panel - 1));
+    if (!placement) throw new PanelError(`Commit positions for panel ${panel} in Place Characters before generating its detail.`, 409);
+    return { panel, placement };
+  });
   const background = readFileSync(join(dir, FULL_BACKGROUND_FILE));
   await assertCanvas(background, layout);
   const sharedCrop = sharedCrops(dir, panels, layout);
-  const kept = selection.filter(({ choice }) => choice === 'keep');
-  const layers = await Promise.all(kept.map(async ({ panel }) => {
+  const layers = await Promise.all(regions.map(async ({ panel, placement }) => {
     const i = panel - 1, rect = panelRect(layout.panels[i]);
+    if (placement) return { input: await fitRegion(placement, rect), rect };
     const shared = await sharedCrop(i);
     if (shared) return { input: await shared.png().toBuffer(), rect };
     const art = confinedFile(dir, characterFileName(i));
@@ -128,9 +134,6 @@ export async function prepareFullDetailRequest(
   root: string, dir: string, panels: Panel[], selection: FullDetailSelection[], context: Record<string, string | null>,
 ): Promise<CharacterPromptReview> {
   const layout = readComicLayout(dir, panels);
-  const measurements = confinedFile(dir, MEASUREMENTS_ARTIFACT);
-  if (!measurements) throw new PanelError('Generate the character measurements first.', 409);
-  await assertCanvas(measurements, layout);
   const ordered = panels.map((panel, i) => ({ panel, number: i + 1 })).sort((a, b) =>
     a.panel.row - b.panel.row || a.panel.column - b.panel.column);
   const rules = readGenerationRules(dir);
@@ -141,8 +144,8 @@ export async function prepareFullDetailRequest(
   try {
     writeFileAtomic(basis, await basisImage(dir, panels, selection, layout));
     const inputs: RequestImage[] = [
-      { path: basis, role: 'Comic Background: fixed layout with kept artwork' },
-      { path: measurements, role: 'Character Measurement: position and scale only' },
+      { path: basis, role: 'Background with Characters: committed placements and kept speech-free artwork' },
+      { path: join(dir, FULL_BACKGROUND_FILE), role: 'Background without Characters: clean panel backgrounds' },
     ];
     if (characters.length) inputs.push(await referenceSheet(dir, characters, 'Character Reference', temporaryInputs, 2));
     if (objects.length) inputs.push(await referenceSheet(dir, objects, 'Object Reference', temporaryInputs, 2));
@@ -157,14 +160,10 @@ export async function prepareFullDetailRequest(
         ...characters.map(c => `- ${c.name.trim()}. Action: ${c.action.trim() || 'none'}. Mood: ${c.mood.trim() || 'neutral'}.${c.look ? ` Look: ${c.look}.` : ''}`),
       ].filter(Boolean).join('\n');
     });
-    const referenceInstructions = [
-      'Use this image as the canvas for the completed page. Preserve its panel positions, panel sizes, camera framing, perspective, and lighting. Draw the characters into the existing scene, with foreground objects occluding them where appropriate. Include contact shadows and local changes where the characters interact with the setting, such as a couch cushion compressing or creasing under a seated character. Match the surrounding fabric, seams, and lighting at the edges of each change. Keep the original pixels everywhere outside the characters and their immediate interactions, including kept panels, borders, and gutters.',
-      'Use this for character position and scale only, not for pose. Match the guide’s placement and apparent size in each panel, including the characters’ proportions relative to the existing furniture. Follow the panel descriptions for poses and actions.',
-    ];
-    const references = inputs.map(({ role }, i) => {
-      const instruction = referenceInstructions[i];
-      return `${i + 1}. Image #${i + 1}, ${role}${instruction ? `\n    ${instruction}` : ''}`;
-    });
+    const basisInstruction = 'Use this image for character position and size, panel positions and sizes, camera framing, perspective, and lighting. ' + detailComposition + ' Preserve kept panels for continuity.';
+    const backgroundInstruction = 'Preserve this background in generated panels, including foreground objects, except for contact shadows and couch depressions or creases caused by seated characters. Use it as a reference when repositioning a character. Keep borders and gutters unchanged.';
+    const references = inputs.map(({ role }, i) =>
+      `${i + 1}. Image #${i + 1}, ${role}${i === 0 ? `\n    ${basisInstruction}` : i === 1 ? `\n    ${backgroundInstruction}` : ''}`);
     const prompt = [
       `Return one PNG at ${layout.width} × ${layout.height} pixels, depicting a full comic page with backgrounds and characters, but no dialogue. Leave out speech bubbles and captions.`,
       '# Reference Images\n' + references.join('\n'),

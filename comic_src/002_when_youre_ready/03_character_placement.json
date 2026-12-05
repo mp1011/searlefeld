@@ -1,0 +1,19 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "positions": [
+    {
+      "id": "aa6ac4a1-b2b0-42f7-b399-c9a59592971f",
+      "anchor": {
+        "x": 432.8635682158921,
+        "y": 706.1814977973568
+      }
+    },
+    {
+      "id": "c096ad1f-ed13-4118-bdd9-9ef682c3cec6",
+      "anchor": {
+        "x": 651.9,
+        "y": 680.3
+      }
+    }
+  ]
+}

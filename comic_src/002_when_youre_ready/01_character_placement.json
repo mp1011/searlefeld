@@ -1,0 +1,19 @@
+{
+  "source": "apartment/couch.png",
+  "positions": [
+    {
+      "id": "3acf8c2f-7623-42bd-899d-4bf8562b5559",
+      "anchor": {
+        "x": 490.7,
+        "y": 630.7
+      }
+    },
+    {
+      "id": "889f3ebe-5aca-481e-82c3-c6635562de70",
+      "anchor": {
+        "x": 711.1,
+        "y": 692
+      }
+    }
+  ]
+}

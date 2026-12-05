@@ -45,26 +45,20 @@ const commit = (jobs: EditorJobs, panel: number, x: number, y: number) =>
 const pixels = async (file: string) => (await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true }));
 const at = (img: { data: Buffer; info: { width: number } }, x: number, y: number) => [...img.data.subarray((y * img.info.width + x) * 3, (y * img.info.width + x) * 3 + 3)];
 
-it('opens the measurement form directly from comic navigation and stays there after committing', async () => {
+it('keeps the standalone measurement form available from Panel Detail', async () => {
   const { dir, jobs } = await fixture();
   const comic = '/comics/000_test';
-  returnToStage(dir, 3);
-  const next = routeActions(jobs, 'POST', `${comic}/navigate`, 'to=next&panel=2');
-  expect(next.status).toBe(303);
-  const html = String(routeActions(jobs, 'GET', next.location!).body);
+  const html = String((await routeCropAction(jobs, 'GET', `${comic}/measure?panel=2`))?.body);
   const form = /<form method="post" action="([^"]+\/measure)">(.*?)<\/form>/.exec(html);
   expect(form?.[2]).toContain('Commit positions');
-  expect(html).not.toContain('data-region="prompt"');
-  expect(html).toContain('aria-current="step">4. Character Measurement');
-  expect(String(routeActions(jobs, 'GET', comic).body)).toContain('Commit positions');
 
   const fields = new URLSearchParams();
   for (const [, name, value] of form![2].matchAll(/<input type="hidden" name="([^"]+)"[^>]* value="([^"]+)"/g)) fields.set(name, value);
   expect(fields.get('panel')).toBe('2');
   const saved = await routeCropAction(jobs, 'POST', form![1], fields.toString());
   expect(saved?.status).toBe(303);
-  expect(saved?.location).toBe(next.location);
-  expect(String(routeActions(jobs, 'GET', saved!.location!).body)).toContain('Measured ');
+  expect(saved?.location).toBe(`${comic}?panel=2&stage=5`);
+  expect(readFileSync(join(dir, '01_measure.json'), 'utf8')).toContain('Max');
 }, 60000);
 
 it('renders every panel placement on the shared background and keeps the first when the second moves', async () => {

@@ -8,7 +8,7 @@ import type { Codex, RunHooks } from '../codex';
 import { UnreviewedImageLaunchError, withGenerationRules } from '../generationRules';
 import { panelsTemplate } from '../panels';
 import { COMIC_HEIGHT, COMIC_WIDTH, panelPixelSize } from '../stages/background';
-import { ALL_CHARACTERS_ARTIFACT } from '../navigation';
+import { ALL_CHARACTERS_ARTIFACT, placementFileName } from '../navigation';
 import { generateReviewedImage } from '../reviewedImage';
 import { EditorJobs } from '../editor/jobs';
 import { routeActions } from '../editor/actions';
@@ -66,6 +66,42 @@ const save = (f: Fixture, request: PreparedPrompt, prompt = request.prompt, path
   paths.forEach((path, i) => { form.append('path', path); form.append('role', roles[i]); });
   return routeActions(f.jobs, 'POST', `/jobs/${f.comic}/prompt/save`, form.toString());
 };
+
+it.each(['render', 'tweak'])('uses the committed panel for a single-character %s and rejects stale acceptance', async action => {
+  const f = await fixture();
+  const background = await sharp({ create: { width: 12, height: 8, channels: 3, background: 'white' } }).png().toBuffer();
+  writeFileSync(join(f.dir, 'full_background.png'), background);
+  writeFileSync(join(f.dir, 'full_background.json'), JSON.stringify({
+    width: 12, height: 8, panels: [{ panel: 1, x: 1, y: 1, width: 9, height: 6 }],
+  }));
+  const placement = await sharp(f.png).tint('green').png().toBuffer();
+  const path = join(f.dir, placementFileName(0));
+  writeFileSync(path, placement);
+  if (action === 'tweak') {
+    writeFileSync(join(f.dir, '00_character_bea_onepass.png'), f.png);
+    expect(routeActions(f.jobs, 'POST', `/comics/${f.comic}/character-tweak`, 'panel=1&character=0&tweak=More+detail').status).toBe(303);
+    await expect.poll(() => f.jobs.get(f.comic).state).toBe('awaiting_prompt_review');
+  } else await start(f);
+  const { request } = f.jobs.get(f.comic).promptReview!;
+  expect(readFileSync(request.inputs[0].path)).toEqual(placement);
+  expect(readFileSync(request.inputs[1].path)).toEqual(background);
+  expect(request.inputs[0].role).toMatch(/committed placement/i);
+  expect(request.prompt).toContain('visible pose, position, and scale');
+  expect(request.prompt).not.toMatch(/measurement|placement guide/i);
+  if (action === 'tweak') {
+    expect(readFileSync(request.inputs[2].path)).toEqual(f.png);
+    expect(request.prompt).toContain('Previous image: supplies the appearance to revise.');
+  }
+  expect(post(f, 'submit', request.revision).status).toBe(303);
+  await expect.poll(() => f.jobs.get(f.comic).generated).toBeDefined();
+  const command = f.calls.find(call => call.generates)!.prompt;
+  const submitted = JSON.parse(command.slice(command.indexOf('{\n')));
+  expect(readFileSync(submitted.attach[0].path)).toEqual(placement);
+
+  writeFileSync(path, f.png);
+  await expect(f.jobs.settleGenerated(f.comic, 'accept')).rejects.toThrow(/placement.*changed/i);
+  expect(existsSync(join(f.dir, 'full_detail.png'))).toBe(false);
+});
 
 it('prepares without generation, shows full editable prompt and working previews, and submits the exact saved request once', async () => {
   const f = await fixture(), r = await start(f);
