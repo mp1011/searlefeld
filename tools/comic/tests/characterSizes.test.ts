@@ -34,7 +34,8 @@ it('loads heights, defaulting the sitting height to 0.72 x standing', () => {
 });
 
 it('the shipped config lists the three measurable cast members', () => {
-  expect(loadCharacterSizes(process.cwd()).map(s => [s.name, s.standingCm, s.sittingCm])).toEqual([['Ailan', 175, 126], ['Max', 183, 132], ['Roko', 191, 138]]);
+  const cast = loadCharacterSizes(process.cwd()).filter(size => !size.secondary);
+  expect(cast.map(s => [s.name, s.standingCm, s.sittingCm])).toEqual([['Ailan', 175, 126], ['Max', 183, 132], ['Roko', 191, 138]]);
 });
 
 it.each([

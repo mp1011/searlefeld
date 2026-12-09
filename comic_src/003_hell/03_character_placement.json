@@ -1,0 +1,19 @@
+{
+  "source": "city_park/park-bench-wide.png",
+  "positions": [
+    {
+      "id": "238f85de-8cd9-435e-84c5-e39e1844caaf",
+      "anchor": {
+        "x": 568.0170575692964,
+        "y": 989.5522388059702
+      }
+    },
+    {
+      "id": "20601888-a185-478a-8e1d-fbdf13fcc23e",
+      "anchor": {
+        "x": 847.3,
+        "y": 936
+      }
+    }
+  ]
+}

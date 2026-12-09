@@ -8,6 +8,8 @@ export interface FloorScale {
   widthCm: number;
   depthCm: number;
   verticalRef?: VerticalRef;
+  /** Adjustment to the estimated scale from editing the floor dimensions. */
+  characterScale?: number;
   origin: 'human' | 'ai';
   updated: string;
 }
@@ -64,7 +66,7 @@ function pxPerCmAt(s, p) {
     if (db > 0 && len > 0) return Math.max(fsDist(h, p), 0) * len / (r.heightCm * db);
   }
   var f = imageToFloor(s, p), m = fsMat(s), a = fsApply(m, f.x - 0.5, f.y), b = fsApply(m, f.x + 0.5, f.y);
-  return Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2));
+  return Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2)) * (s.characterScale || 1);
 }
 function clampBelowHorizon(s, p) {
   var h = horizon(s), d = h ? fsDist(h, p) : 1;
@@ -122,6 +124,7 @@ function fitFloor(s, obs) {
   var centre = best.t; for (i = -20; i <= 20; i++) tryT(centre + i * 0.0005);
   var f = best.f, base = obs.reduce(function (p, o) { return o.anchor.y > p.y ? o.anchor : p; }, obs[0].anchor);
   var len = f.k * 100 * fsDist(f.h, base), out = f.scale;
+  delete out.characterScale;
   out.verticalRef = { base: { x: base.x, y: base.y }, top: { x: base.x - f.h.a * len, y: base.y - f.h.b * len }, heightCm: 100, label: 'Estimated from characters' };
   var problem = validateScale(out);
   if (problem) return { error: problem };
@@ -143,6 +146,7 @@ function validateScale(s) {
   if (!s.quad || s.quad.length !== 4 || !s.quad.every(function (p) { return p && num(p.x) && num(p.y); })) return 'The floor needs four corner points.';
   if (!num(s.widthCm) || s.widthCm <= 0) return 'Region width must be a positive number of cm.';
   if (!num(s.depthCm) || s.depthCm <= 0) return 'Region depth must be a positive number of cm.';
+  if (s.characterScale !== undefined && (!num(s.characterScale) || s.characterScale <= 0)) return 'Character scale must be a positive number.';
   var sign = 0, q = s.quad;
   for (var i = 0; i < 4; i++) {
     var a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];

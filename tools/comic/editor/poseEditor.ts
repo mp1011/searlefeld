@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { POSES, REFERENCE_DIR, loadCharacterSizes } from '../characterSizes';
+import { POSES, REFERENCE_DIR, loadCharacterSizes, measurementSilhouette } from '../characterSizes';
 import type { Codex } from '../codex';
 import { validateScale, type FloorScale } from '../floorScale';
 import { writeFileAtomic } from '../fsutil';
@@ -80,8 +80,12 @@ async function poseCards(root: string, { source, file, scale }: Background, pose
 
 function poseCharacters(root: string) {
   try {
-    return loadCharacterSizes(root).filter(size => hasMeasureSilhouettes(root, size))
-      .map(size => ({ slug: size.slug, ...measurementCharacter(root, size, size.name) }));
+    return loadCharacterSizes(root).flatMap(size => {
+      const silhouette = measurementSilhouette(size);
+      return hasMeasureSilhouettes(root, silhouette)
+        ? [{ slug: size.slug, ...measurementCharacter(root, size, size.name, silhouette) }]
+        : [];
+    });
   } catch { return []; }
 }
 

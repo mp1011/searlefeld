@@ -1,0 +1,10 @@
+{
+  "character": "Micah Bell",
+  "asset": "micah-expressions-v1.png",
+  "purpose": "Six-expression character reference sheet",
+  "tool": "image_gen.imagegen",
+  "input_roles": [
+    "Micah full-body reference: identity, clothing, and palette"
+  ],
+  "prompt": "Create a companion character expression reference sheet for the exact same person shown in the supplied image, Micah Bell. Preserve his identity: a sturdy, broad-shouldered man in his late 50s, rounded face and cheeks, neatly trimmed silver-gray hair receding at the temples, dark rectangular glasses, clean-shaven face, warm attentive eyes. Preserve his olive-brown field jacket, pale blue shirt, and discreet cross necklace where visible. Draw six consistent head-and-shoulders portraits arranged in a clean 2-by-3 grid on a light neutral background, each with matching scale, angle, linework, and warm muted polished 2D comic style. Expressions: (1) gentle welcoming smile, (2) listening with calm attention, (3) thoughtful while choosing his words, (4) quietly concerned and compassionate, (5) earnest but non-confrontational conviction, (6) mildly amused, kind smile. Keep expressions subtle and emotionally sincere; he is a devout Christian sharing his faith respectfully, never a caricature. Avoid youthful face, curly dark hair, beard or stubble. No other people, no text, no labels, no logos."
+}

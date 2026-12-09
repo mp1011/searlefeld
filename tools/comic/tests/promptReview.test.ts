@@ -15,6 +15,7 @@ import { routeActions } from '../editor/actions';
 import { promptReviewView, type PreparedPrompt } from '../editor/promptReview';
 import { escape } from '../editor/views';
 import { finishReview } from './editorAccept';
+import { prepareCharacterScene } from '../editor/characterScene';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -53,6 +54,19 @@ async function fixture(prepare?: (request: Payload, prompt: string, dir: string)
   return { root, dir, png, calls, codex, jobs, comic };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+it('uses available secondary character images for scene and individual character requests', async () => {
+  const f = await fixture();
+  const folder = join(f.root, 'agent_docs/comic_notes/reference_images/character/secondary/bea');
+  mkdirSync(folder, { recursive: true });
+  for (const name of ['full-body.png', 'expressions.png']) writeFileSync(join(folder, name), f.png);
+  writeFileSync(join(folder, 'notes.json'), '{}');
+  writeFileSync(join(f.dir, 'status.json'), JSON.stringify({ stage: 5, completed: [3, 4], accepted: { '4': [0] } }));
+  const scene = prepareCharacterScene(f.root, f.comic, 1);
+  expect(scene.inputs.map(input => input.path)).toEqual(expect.arrayContaining([join(folder, 'full-body.png'), join(folder, 'expressions.png')]));
+  const request = await start(f);
+  expect(request.inputs.map(input => input.path)).toEqual(expect.arrayContaining([join(folder, 'full-body.png'), join(folder, 'expressions.png')]));
+  expect(request.inputs.map(input => input.path)).not.toContain(join(folder, 'notes.json'));
+});
 async function start(f: Fixture) {
   expect(routeActions(f.jobs, 'POST', `/comics/${f.comic}/character-render`, 'panel=1&character=0').status).toBe(303);
   await expect.poll(() => f.jobs.get(f.comic).state).not.toBe('running');

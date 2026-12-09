@@ -23,6 +23,7 @@ import { contextDigests, type PromptInput } from './promptReview';
 import { availablePanelImages } from './panelRequest';
 import { FULL_BACKGROUND_FILE } from '../stages/stitch';
 import { prepareFullComic, type FullComicEdit } from './fullComicCharacter';
+import { secondaryReferences } from './secondaryReferences';
 
 export { onepassImageName };
 
@@ -171,6 +172,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
     const character = panel.characters[charIndex], name = character.character;
     const ref = characterReference(name);
     if (ref) inputs.push({ path: confined(references, ref.sheet) ?? resolve(references, ref.sheet), role: `identity reference: ${name}` });
+    else inputs.push(...secondaryReferences(root, name));
     if (full && ref) {
       for (const [file, role] of [[ref.expressions, `expression reference: ${name}`], [CAST_HEIGHT_REFERENCE, 'relative cast scale reference']] as const) {
         const path = file && confined(references, file);

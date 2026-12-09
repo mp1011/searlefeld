@@ -1,0 +1,26 @@
+[
+  {
+    "id": "9510110b-04b5-4d7e-88bf-867c13dc4bc4",
+    "name": "roko sit",
+    "character": "roko",
+    "stance": "sitting",
+    "layerOrder": 1,
+    "anchor": {
+      "x": 587.6,
+      "y": 887.7
+    },
+    "description": "sitting on park bench"
+  },
+  {
+    "id": "327ec76e-07b0-409f-989f-a6fdc52117e0",
+    "name": "micah sit",
+    "character": "micah",
+    "stance": "sitting",
+    "layerOrder": 1,
+    "anchor": {
+      "x": 894,
+      "y": 829.9
+    },
+    "description": "sitting on bench"
+  }
+]

@@ -1,11 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, relative, sep } from 'node:path';
 import sharp from 'sharp';
 import type { Codex, RunHooks } from '../codex';
 import { generateReviewedImage } from '../reviewedImage';
 import { writeFileAtomic } from '../fsutil';
-import { CHARACTER_SIZES_FILE, REFERENCE_DIR, POSES, heightCm, loadCharacterSizes, silhouettePath, silhouetteRef, type CharacterSize, type Pose } from '../characterSizes';
+import { AILAN_SLUG, CHARACTER_SIZES_FILE, REFERENCE_DIR, POSES, characterSizeSlug, heightCm, loadCharacterSizes, parseCharacterSizes, silhouettePath, silhouetteRef, type CharacterSize, type Pose } from '../characterSizes';
+import type { Panels } from '../panels';
+import { COMIC_SRC_DIR } from '../scaffold';
 import { PanelError } from './panelEditor';
 import { escape } from './views';
 import { parseAdditions, renderImagePrompt, templatePreparationPrompt, withUserInstruction, type ImageRequestFields } from './imageRequest';
@@ -13,11 +15,59 @@ import { digest, assertPromptCurrent, preparedPrompt, type PreparedPrompt } from
 import { spinnerBlock, SPINNER_STYLE } from './progressView';
 
 export const SIZES_BASE = '/character-sizes';
+const MAIN_CAST = new Set([AILAN_SLUG, 'max', 'roko', 'chinese-room']);
 /** Scratch folder for the agent's working image (gitignored). */
 export const SIZES_WORK_DIR = 'tmp/character-sizes';
 /** The one colour every measure silhouette is filled with. */
 export const SILHOUETTE_COLOR = { r: 31, g: 119, b: 180 };
 const OUTPUT_LIMIT = 20000;
+
+function secondaryNames(root: string): Map<string, string> {
+  const comics = join(root, COMIC_SRC_DIR);
+  const names = new Map<string, string>();
+  if (!existsSync(comics)) return names;
+  for (const dir of readdirSync(comics, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!dir.isDirectory()) continue;
+    let comic: Panels | null;
+    try {
+      comic = JSON.parse(readFileSync(join(comics, dir.name, 'panels.json'), 'utf8'));
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    if (!Array.isArray(comic?.panels)) continue;
+    for (const panel of comic.panels) {
+      if (!Array.isArray(panel?.characters)) continue;
+      for (const entry of panel.characters) {
+        if (typeof entry?.character !== 'string') continue;
+        const name = entry.character.trim().replaceAll('_', ' ');
+        const slug = characterSizeSlug(name);
+        if (!slug || MAIN_CAST.has(slug) || names.has(slug)) continue;
+        names.set(slug, name === name.toLowerCase() ? name.replace(/(^|[\s-])[a-z]/g, part => part.toUpperCase()) : name);
+      }
+    }
+  }
+  return names;
+}
+
+export function saveSecondarySize(root: string, form: URLSearchParams): void {
+  const file = join(root, REFERENCE_DIR, CHARACTER_SIZES_FILE);
+  const text = readFileSync(file, 'utf8');
+  const sizes = parseCharacterSizes(text);
+  const slug = form.get('character') ?? '';
+  const saved = sizes.find(size => size.slug === slug);
+  const name = saved?.secondary ? saved.name : secondaryNames(root).get(slug);
+  if (!name || MAIN_CAST.has(slug)) throw new PanelError('Choose a secondary character.', 404);
+  const height = (field: string, label: string) => {
+    const number = Number(form.get(field));
+    if (!Number.isFinite(number) || number <= 0) throw new PanelError(`${label} must be a positive number of cm.`, 400);
+    return number;
+  };
+  const config = JSON.parse(text);
+  const key = saved?.name ?? name;
+  config.characters[key] = { ...config.characters[key], standingCm: height('standingCm', 'Standing height'), sittingCm: height('sittingCm', 'Sitting height'), secondary: true };
+  writeFileAtomic(file, `${JSON.stringify(config, null, 2)}\n`);
+}
 
 /**
  * Turns the agent's picture (figure on a plain white background) into one solid colour on transparency,
@@ -78,6 +128,7 @@ export class CharacterSizeJobs {
     let size: CharacterSize | undefined;
     try { size = loadCharacterSizes(this.root).find(s => s.slug === slug); } catch (error) { throw new PanelError((error as Error).message, 422); }
     if (!size) throw new PanelError('Unknown character.', 404);
+    if (size.secondary) throw new PanelError('Secondary characters use Ailan’s measurement silhouettes.', 400);
     return size;
   }
   private turnaroundPath(size: CharacterSize) { return join(this.root, REFERENCE_DIR, ...size.turnaround.split('/')); }
@@ -166,14 +217,34 @@ const cell = (root: string, size: CharacterSize, pose: Pose, busy: boolean): str
     + `<form method="post" action="${SIZES_BASE}/generate"><input type="hidden" name="character" value="${escape(size.slug)}"><input type="hidden" name="pose" value="${pose}"><button${busy ? ' disabled' : ''}>${have ? 'Regenerate' : 'Generate'}</button></form></td>`;
 };
 
+function secondaryForm(slug: string, name: string, defaults: CharacterSize): string {
+  return `<form method="post" action="${SIZES_BASE}/save"><h3>${escape(name)}</h3><input type="hidden" name="character" value="${escape(slug)}">`
+    + `<label>Standing height (cm)<input type="number" name="standingCm" step="any" required value="${defaults.standingCm}"></label>`
+    + `<label>Sitting height (cm)<input type="number" name="sittingCm" step="any" required value="${defaults.sittingCm}"></label>`
+    + `<button>Save ${escape(name)}’s heights</button></form>`;
+}
+
 /** The Character Sizes page. A bad config shows its error instead of the table. */
 export function characterSizesView(root: string, running?: SizeJob, notice = ''): string {
   const head = `<nav><a href="/">← All comics</a></nav><h1>Character Sizes</h1>${notice}`;
-  let sizes: CharacterSize[];
-  try { sizes = loadCharacterSizes(root); } catch (error) { return `${head}<p role="alert">${escape((error as Error).message)}</p>`; }
+  let sizes: CharacterSize[], names: Map<string, string>;
+  try {
+    sizes = loadCharacterSizes(root);
+    names = secondaryNames(root);
+  } catch (error) { return `${head}<p role="alert">${escape((error as Error).message)}</p>`; }
+  const configured = new Map(sizes.map(size => [size.slug, size]));
+  for (const size of sizes) if (size.secondary && !MAIN_CAST.has(size.slug)) names.set(size.slug, size.name);
+  const ailan = configured.get(AILAN_SLUG);
+  const secondary = [...names].map(([slug, name]) => {
+    const saved = configured.get(slug);
+    const defaults = saved ?? ailan;
+    return defaults ? secondaryForm(slug, saved?.name ?? name, defaults) : '';
+  }).join('');
+  const cast = sizes.filter(size => !names.has(size.slug));
   const banner = running ? spinnerBlock(running, `Generating the ${running.pose} silhouette of ${escape(running.character)}.`, SIZE_JOBS_BASE) : '';
   return `${SPINNER_STYLE}${head}<p>Measure silhouettes are made once from each turnaround sheet and reused by the measurement pages. Heights come from <code>${REFERENCE_DIR}/character/character_sizes.json</code>.</p>${banner}`
-    + `<table>${sizes.map(size => `<tr><th scope="row">${escape(size.name)}</th>${POSES.map(pose => cell(root, size, pose, !!running)).join('')}</tr>`).join('')}</table>`
+    + `<table>${cast.map(size => `<tr><th scope="row">${escape(size.name)}</th>${POSES.map(pose => cell(root, size, pose, !!running)).join('')}</tr>`).join('')}</table>`
+    + (names.size ? `<section><h2>Secondary characters</h2><p>Pose Editor uses Ailan’s silhouettes at each character’s saved heights.</p>${secondary}${ailan ? '' : '<p role="alert">Configure Ailan’s heights to add new secondary characters.</p>'}</section>` : '')
     + '<style>.measure{width:auto;max-height:240px}td,th{vertical-align:top;padding:8px;text-align:left}</style>';
 }
 

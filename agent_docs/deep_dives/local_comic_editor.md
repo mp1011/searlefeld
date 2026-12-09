@@ -458,6 +458,7 @@ On the Speech stage, "Edit Speech Positions" (`?panel=N&stage=6&positions=1`) ap
 ## Character sizes and measure silhouettes
 - Heights live in `agent_docs/comic_notes/reference_images/character/character_sizes.json` (`standingCm`, optional `sittingCm` defaulting to round(0.72 x standing), optional `turnaround`). Chinese Room is a monitor and is not listed. `tools/comic/characterSizes.ts` is the pure loader/validator (errors name the character) and resolves silhouette paths: `character/<slug>/<slug>-measure-{standing,sitting}.png` with a `.prompt.json` sidecar.
 - The Character Sizes page lists configured heights and silhouettes. POSTing Generate or Regenerate starts one in-memory job that prepares and runs the request with the turnaround sheet. The progress page offers live output and Terminate. The job checks the turnaround and configuration before publishing, then thresholds the figure, trims it and saves it on transparency. The prompt sidecar records the generation prompt and inputs.
+- Character Sizes discovers secondary characters from `panels[].characters[].character` in each comic's `panels.json`. New entries show Ailan's standing and sitting heights. Saving writes both heights and `secondary: true` to the existing size config. Saved secondary entries remain editable if their panel appearances are removed.
 - Test: `tools/comic/tests/characterSizes.test.ts`. Manual check (user-run server, real model): generate one silhouette and confirm it appears.
 
 ## Background Measurement (floor scale)
@@ -493,6 +494,14 @@ with standing and sitting silhouettes, a reference stance, and a layer. Drag the
 silhouette, enter a name and description, and save. The preview uses Character
 Measurement’s depth calculations and draws layers above the selected layer in
 front of the character.
+
+Saved secondary characters use Ailan's standing and sitting silhouettes at their
+own heights. **Generate** prefers the character's turnaround. The default path is
+`character/<slug>/<slug>-turnaround-v1.png` under the reference library. The
+`turnaround` field in `character_sizes.json` can specify another library path.
+If the turnaround is missing, **Generate** attaches reference images from
+`character/secondary/<slug>/` and `character/<slug>/` up to the generation limit.
+Measurement silhouettes are excluded from the artwork references.
 
 Each background stores its poses in an adjacent `<image filename>.poses.json`
 sidecar. Anchors use source-image pixels. A UUID identifies each pose, so reopening

@@ -1,6 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
-import { FLOOR_SCALE_SCRIPT } from '../editor/floorScale';
+import { routeActions } from '../editor/actions';
+import { routeEditor } from '../editor/app';
+import { FLOOR_SCALE_SCRIPT, readScale } from '../editor/floorScale';
+import { EditorJobs } from '../editor/jobs';
 import { fitFloor, resizeHeightPx, scaleFactor, silhouetteBox, sizedBox, type FloorScale } from '../floorScale';
 
 type Q = FloorScale['quad'];
@@ -11,11 +17,12 @@ const make = (quad: Q, over: Partial<FloorScale> = {}): FloorScale => ({ source:
 const truth = make(trapezoid, { verticalRef: { base: { x: 300, y: 500 }, top: { x: 300, y: 350 }, heightCm: 100, label: 'x' } });
 const observe = (anchors: number[], cm = 180) => anchors.map(y => ({ anchor: { x: 300, y }, heightCm: cm, heightPx: silhouetteBox(truth, { x: 300, y }, cm, 1).height }));
 
-function measurementPreview() {
+function measurementPreview(overrides: Record<string, string> = {}) {
   type Pointer = { clientY: number; clientX: number; pointerId: number; preventDefault(): void; stopPropagation(): void };
   class Element {
     children: Element[] = [];
     listeners: Record<string, (event?: Pointer) => void> = {};
+    textContent = '';
     constructor(public tag = '', public value = '', public attributes: Record<string, string> = {}) {}
     set innerHTML(_value: string) { this.children = []; }
     appendChild(child: Element) { this.children.push(child); }
@@ -29,14 +36,15 @@ function measurementPreview() {
   }
   const fields = {
     q0x: '250', q0y: '300', q1x: '350', q1y: '300', q2x: '450', q2y: '500', q3x: '150', q3y: '500',
-    widthCm: '200', depthCm: '150', hasRef: '1', rbx: '300', rby: '500', rtx: '300', rty: '350', rcm: '100', rlabel: 'bench',
+    widthCm: '200', depthCm: '150', characterScale: '', hasRef: '1', rbx: '300', rby: '500', rtx: '300', rty: '350', rcm: '100', rlabel: 'bench',
+    ...overrides,
   };
   const inputs = Object.entries(fields).map(([name, value]) => new Element('input', value, { 'data-fs': name }));
-  const svg = new Element('svg'), addCharacter = new Element('button');
+  const svg = new Element('svg'), addCharacter = new Element('button'), refList = new Element('ul');
   const option = new Element('option', 'cast|standing', { 'data-url': '/cast.png', 'data-name': 'Cast', 'data-cm': '180' });
   const selectors = new Map([
     ['[data-floor-image]', { complete: true, naturalWidth: 600, naturalHeight: 600 }],
-    ['[data-floor-svg]', svg], ['[data-ref-add]', addCharacter],
+    ['[data-floor-svg]', svg], ['[data-ref-add]', addCharacter], ['[data-ref-list]', refList],
     ['[data-ref-select]', { options: [option], selectedIndex: 0 }], ['[data-ref-layer]', new Element('select', '0')],
   ]);
   const root = {
@@ -63,6 +71,10 @@ function measurementPreview() {
   addCharacter.listeners.click();
   return {
     heights: () => svg.children.filter(child => child.tag === 'image').map(child => Number(child.attributes.height)),
+    values: () => Object.fromEntries(inputs.map(input => [input.getAttribute('data-fs'), input.value])),
+    resetFirst: () => {
+      refList.children[0].children.find(child => child.textContent === 'Reset size')!.listeners.click();
+    },
     resizeFirst: () => {
       const pointer = { clientX: 300, clientY: 120, pointerId: 1, preventDefault() {}, stopPropagation() {} };
       svg.children.find(child => child.tag === 'rect')!.listeners.pointerdown(pointer);
@@ -77,17 +89,44 @@ function measurementPreview() {
   };
 }
 
-it('resizes both automatic and manually sized references as the region dimensions change', () => {
+it('keeps automatic heights calibrated while region edits rescale a manual fit target', () => {
   const preview = measurementPreview();
   preview.resizeFirst();
   expect(preview.heights()).toEqual([280, 180]);
   preview.edit('widthCm', '800');
-  expect(preview.heights()).toEqual([140, 90]);
+  expect(preview.heights()).toEqual([140, 180]);
   preview.edit('depthCm', '600');
-  expect(preview.heights()).toEqual([70, 45]);
+  expect(preview.heights()).toEqual([70, 180]);
   preview.edit('rcm', '200');
-  expect(preview.heights()).toEqual([70, 22.5]);
+  expect(preview.heights()).toEqual([70, 90]);
+  preview.resetFirst();
+  expect(preview.heights()).toEqual([90, 90]);
 });
+
+it.each(['0', '1'])('keeps the correct silhouette size after saving and reopening (vertical reference %s)', hasRef => withMeasurementPage(({ page, save, root, source }) => {
+  const fields = () => Object.fromEntries(Array.from(page().matchAll(/<input [^>]*data-fs="([^"]+)"[^>]*>/g), ([input, name]) => [
+    name, input.match(/\bvalue="([^"]*)"/)?.[1] ?? '',
+  ]));
+  expect(save(measurementPreview({ hasRef }).values()).status).toBe(303);
+  if (hasRef === '1') {
+    const legacy = { ...readScale(root, source)!, characterScale: 4.8 };
+    writeFileSync(join(root, 'agent_docs/comic_notes/reference_images/location/apartment/couch.scale.json'), JSON.stringify(legacy));
+    expect(silhouetteBox(legacy, legacy.verticalRef!.base, 180, 0.5).height).toBeCloseTo(270);
+  }
+  const preview = measurementPreview(fields());
+  const initialHeight = preview.heights()[0];
+  if (hasRef === '1') expect(initialHeight).toBeCloseTo(180);
+  preview.edit('widthCm', '800');
+  expect(preview.heights()[0]).toBeCloseTo(hasRef === '1' ? initialHeight : initialHeight / 2);
+  preview.edit('depthCm', '300');
+  expect(save(preview.values()).status).toBe(303);
+  const savedScale = readScale(root, source)!;
+  const expected = silhouetteBox(savedScale, { x: 300, y: 400 }, 180, 0.5).height;
+  expect(expected).toBeCloseTo(hasRef === '1' ? initialHeight : initialHeight / Math.sqrt(8));
+  if (hasRef === '1') expect(savedScale.characterScale).toBeUndefined();
+  expect(preview.heights()).toEqual([expected, expected]);
+  expect(measurementPreview(fields()).heights()).toEqual([expected, expected]);
+}));
 
 it('scaleFactor is 1 at the predicted height and 2 when doubled', () => {
   const p = { x: 300, y: 400 }, h = silhouetteBox(truth, p, 180, 1).height;
@@ -148,24 +187,30 @@ it('reports an error when there are no standing references, or when no floor sha
   expect('error' in fitFloor(make(trapezoid), impossible)).toBe(true);
 });
 
-it('the page always offers the estimate button, with and without a saved floor', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { routeEditor } = await import('../editor/app');
-  const { routeActions } = await import('../editor/actions');
-  const { EditorJobs } = await import('../editor/jobs');
+function withMeasurementPage(test: (fixture: {
+  root: string;
+  source: string;
+  page: () => string;
+  save: (fields: Record<string, string>) => ReturnType<typeof routeActions>;
+}) => void) {
   const root = mkdtempSync(join(tmpdir(), 'floor-fit-'));
   try {
     const loc = join(root, 'agent_docs/comic_notes/reference_images/location/apartment');
     mkdirSync(loc, { recursive: true });
     writeFileSync(join(loc, 'couch.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
-    const page = () => String(routeEditor(root, '/background-measurement?source=apartment%2Fcouch.png').body);
-    expect(page()).toContain('Estimate Floor from Character Positions');
-    const body = new URLSearchParams({ source: 'apartment/couch.png', q0x: '250', q0y: '300', q1x: '350', q1y: '300', q2x: '450', q2y: '500', q3x: '150', q3y: '500', widthCm: '200', depthCm: '150' }).toString();
-    routeActions(new EditorJobs(root, {} as never), 'POST', '/background-measurement', body);
-    expect(page()).toContain('Estimate Floor from Character Positions');
-    const js = String(routeEditor(root, '/assets/floor-scale.js').body);
-    expect(() => new Function(js)).not.toThrow();
+    const source = 'apartment/couch.png';
+    const page = () => String(routeEditor(root, `/background-measurement?source=${encodeURIComponent(source)}`).body);
+    const jobs = new EditorJobs(root, {} as never);
+    const save = (fields: Record<string, string>) =>
+      routeActions(jobs, 'POST', '/background-measurement', new URLSearchParams({ ...fields, source }).toString());
+    test({ root, source, page, save });
   } finally { rmSync(root, { recursive: true, force: true }); }
-});
+}
+
+it('the page always offers the estimate button, with and without a saved floor', () => withMeasurementPage(({ root, page, save }) => {
+  expect(page()).toContain('Estimate Floor from Character Positions');
+  save(measurementPreview().values());
+  expect(page()).toContain('Estimate Floor from Character Positions');
+  const js = String(routeEditor(root, '/assets/floor-scale.js').body);
+  expect(() => new Function(js)).not.toThrow();
+}));

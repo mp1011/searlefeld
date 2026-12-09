@@ -10,7 +10,7 @@ import { layerSplitterView, parseSplitRequest } from './layerSplitterView';
 import { layerJobView } from './layerJobs';
 import { floorScaleView, saveScale, scaleFromForm, MEASURE_BASE, measureLink } from './floorScale';
 import { estimateJobView } from './floorEstimate';
-import { characterSizesView, characterSizeJobView, SIZES_BASE } from './characterSizes';
+import { characterSizesView, characterSizeJobView, saveSecondarySize, SIZES_BASE } from './characterSizes';
 import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
 import { approvePanel, editorStageForNavigation, PanelError, savePanel } from './panelEditor';
@@ -187,6 +187,15 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     }
     const estJob = /^\/background-measurement\/jobs\/([^/]+)$/.exec(path);
     if (method === 'GET' && estJob) return html(200, 'Background Measurement', estimateJobView(jobs.estimates.get(decodeURIComponent(estJob[1]))));
+    if (method === 'POST' && path === `${SIZES_BASE}/save`) {
+      try {
+        saveSecondarySize(jobs.root, new URLSearchParams(body));
+        return redirect(SIZES_BASE);
+      } catch (error) {
+        const status = error instanceof PanelError ? error.status : 422;
+        return html(status, 'Character Sizes', characterSizesView(jobs.root, jobs.sizes.running(), `<p role="alert">${escape((error as Error).message)}</p>`));
+      }
+    }
     if (method === 'POST' && path === `${SIZES_BASE}/generate`) {
       try {
         const form = new URLSearchParams(body);

@@ -15,6 +15,7 @@ export interface CharacterSize {
   slug: string;
   standingCm: number;
   sittingCm: number;
+  secondary?: boolean;
   /** Turnaround sheet (relative to the reference root) used as the identity/proportion reference. */
   turnaround: string;
 }
@@ -22,6 +23,8 @@ export interface CharacterSize {
 export const characterSizeSlug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 export const defaultSittingCm = (standingCm: number): number => Math.round(standingCm * SITTING_RATIO);
 export const heightCm = (size: CharacterSize, pose: Pose): number => pose === 'standing' ? size.standingCm : size.sittingCm;
+export const AILAN_SLUG = 'ailan';
+export const measurementSilhouette = (size: CharacterSize): Pick<CharacterSize, 'slug'> => size.secondary ? { slug: AILAN_SLUG } : size;
 
 /** Validates the config text. Throws an Error naming the offending character. */
 export function parseCharacterSizes(text: string): CharacterSize[] {
@@ -40,7 +43,7 @@ export function parseCharacterSizes(text: string): CharacterSize[] {
     const standingCm = positive('standingCm', raw.standingCm);
     const sittingCm = raw.sittingCm === undefined ? defaultSittingCm(standingCm) : positive('sittingCm', raw.sittingCm);
     const turnaround = typeof raw.turnaround === 'string' && raw.turnaround.trim() ? raw.turnaround.trim() : `character/${slug}/${slug}-turnaround-v1.png`;
-    return { name, slug, standingCm, sittingCm, turnaround };
+    return { name, slug, standingCm, sittingCm, turnaround, ...(raw.secondary === true ? { secondary: true } : {}) };
   });
 }
 

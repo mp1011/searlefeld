@@ -30,6 +30,7 @@ import { readCharacterRecord, renderImageName } from './characterStore';
 import { FULL_BACKGROUND_FILE } from '../stages/stitch';
 import { emptySlotRole, DETAIL_REFERENCE_SLOTS, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSheet, referenceSlot } from './referenceSlots';
 import { publishFullDetail } from './fullDetailPublish';
+import { secondaryReferences } from './secondaryReferences';
 
 /** `scene`: full-scene render held for acceptance; `candidate`: tweak of the held candidate, which stays in place until a generation succeeds. */
 export interface CharacterPromptReview { plan: OnepassPlan; request: PreparedPrompt; message?: string; flow?: 'basic' | 'scene' | 'full-detail' | CandidateFlow; target?: string }
@@ -193,6 +194,7 @@ function prepareCandidateTweak(root: string, job: Job, target: string, text: str
       const sheet = c.character.trim() ? characterReference(c.character)?.sheet : undefined;
       const path = sheet && join(root, 'agent_docs/comic_notes/reference_images', sheet);
     if (path && !inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
+    if (!sheet) for (const input of secondaryReferences(root, c.character)) if (!inputs.some(x => x.path === input.path)) inputs.push(input);
     }
     const request = panelRequestFields(dir, job.panel!, 'tweak', 'scene', text);
     const relative = (path: string) => path.slice(dir.length + 1);

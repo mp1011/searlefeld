@@ -19,7 +19,7 @@ import type { EditorResponse } from './app';
 /** A panel character that has a size config entry and both silhouettes, in panel order. */
 export interface Measurable { name: string; size: CharacterSize }
 
-export const hasMeasureSilhouettes = (root: string, size: CharacterSize): boolean =>
+export const hasMeasureSilhouettes = (root: string, size: Pick<CharacterSize, 'slug'>): boolean =>
   POSES.every(pose => existsSync(silhouettePath(root, size, pose)));
 
 /** Splits the panel's characters into measurable ones and the names that are skipped (no size config entry or no silhouette). */
@@ -90,16 +90,16 @@ function initialAnchors(count: number, size: { width: number; height: number }, 
     : { pose: 'standing' as Pose, anchor: { x: size.width * (i + 1) / (count + 1), y: size.height * 0.85 } });
 }
 
-const urlOf = (root: string, size: CharacterSize, pose: Pose): string => {
+const urlOf = (root: string, size: Pick<CharacterSize, 'slug'>, pose: Pose): string => {
   const file = silhouettePath(root, size, pose);
   return `/assets/references/${silhouetteRef(size, pose).split('/').map(encodeURIComponent).join('/')}?v=${Math.floor(statSync(file).mtimeMs)}`;
 };
 
-export function measurementCharacter(root: string, size: CharacterSize, name: string) {
+export function measurementCharacter(root: string, size: CharacterSize, name: string, silhouette: Pick<CharacterSize, 'slug'> = size) {
   return {
     name,
     cm: Object.fromEntries(POSES.map(p => [p, heightCm(size, p)])),
-    url: Object.fromEntries(POSES.map(p => [p, urlOf(root, size, p)])),
+    url: Object.fromEntries(POSES.map(p => [p, urlOf(root, silhouette, p)])),
   };
 }
 

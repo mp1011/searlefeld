@@ -20,6 +20,7 @@ import { characterReference } from '../stages/character_references';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { join as joinPath } from 'node:path';
 import { preparePanelDetail } from '../detailStrip';
+import { secondaryReferences } from './secondaryReferences';
 /** Browser operation: generates and publishes immediately. */
 export async function generateCharacterScene(root: string, dir: string, i: number, codex: Codex): Promise<void> {
   const staged = await stageCharacterScene(root, dir, i, codex);
@@ -101,7 +102,10 @@ export function prepareCharacterScene(root: string, comic: string, panelNumber: 
   if (revising && previous) inputs.push({ path: previous, role: 'previous image' });
   for (const c of panel.characters.filter(c => c.character.trim())) {
     const sheet = characterReference(c.character)?.sheet;
-    if (!sheet) continue;
+    if (!sheet) {
+      for (const input of secondaryReferences(root, c.character)) if (!inputs.some(x => x.path === input.path)) inputs.push(input);
+      continue;
+    }
     const path = join(references, sheet);
     if (!inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });
   }

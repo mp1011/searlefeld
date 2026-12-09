@@ -35,6 +35,8 @@ export function scaleFromForm(form: URLSearchParams, source: string): FloorScale
   if (form.get('hasRef') === '1') {
     scale.verticalRef = { base: point(form, 'rbx', 'rby'), top: point(form, 'rtx', 'rty'), heightCm: Number(form.get('rcm') ?? ''), label: (form.get('rlabel') ?? '').trim() };
   }
+  const adjustment = form.get('characterScale');
+  if (adjustment && Number(adjustment) !== 1 && !isCalibrated(scale)) scale.characterScale = Number(adjustment);
   return scale;
 }
 
@@ -79,6 +81,7 @@ export function floorScaleView(root: string, selected = '', notice = '', submitt
     + `<p><button type="button" data-floor-fit>Estimate Floor from Character Positions</button> <span data-floor-fit-msg role="status"></span></p><p role="status" data-fit-draft hidden>Estimated from characters (draft). Adjust the corners and values, then Save to keep it.</p>`
     + `${estimateBlock}${fromDraft ? '<p role="status" data-ai-draft>AI estimate — not saved. Adjust the corners and values, then Save.</p>' : ''}`
     + `<form id="floor-form" method="post" action="${MEASURE_BASE}"><input type="hidden" name="source" value="${escape(current)}">${fromDraft || submitted?.origin === 'ai' ? '<input type="hidden" name="origin" value="ai">' : ''}${quadFields}`
+    + hidden('characterScale', status === 'estimated' ? scale?.characterScale : undefined)
     + `<div class="numbers"><label>Region width (cm)<input name="widthCm" type="number" min="1" step="any" required data-fs="widthCm"${val(scale?.widthCm)}></label><label>Region depth (cm)<input name="depthCm" type="number" min="1" step="any" required data-fs="depthCm"${val(scale?.depthCm)}></label></div>`
     + `<input type="hidden" name="hasRef" value="${ref ? '1' : '0'}" data-fs="hasRef">${refFields}`
     + `<fieldset data-floor-ref${ref ? '' : ' hidden'}><legend>Vertical reference</legend><div class="numbers"><label>Height (cm)<input name="rcm" type="number" min="1" step="any" data-fs="rcm"${val(ref?.heightCm)}></label><label>Label<input name="rlabel" data-fs="rlabel" value="${escape(ref?.label ?? '')}"></label></div><p class="hint">Drag the base handle to the object's floor point and the top handle to its top.</p><button type="button" data-floor-remove-ref>Remove reference</button></fieldset>`
@@ -100,7 +103,7 @@ function referencePicker(root: string, hasScale: boolean, source: string): strin
   const layerOptions = `<option value="0">In front of everything</option>${layers.map(l => `<option value="${l.order}">In front of layer ${l.order} — ${escape(l.name)} (behind higher layers)</option>`).join('')}`;
   const layerData = layers.map(l => `<li data-layer-order="${l.order}" data-layer-url="/assets/references/${l.image.split('/').map(encodeURIComponent).join('/')}?v=${statSync(join(root, LAYERS_DIR,l.image.slice('location_layers/'.length))).mtimeMs}"></li>`).join('');
   return `<section data-ref-chars><h2>Reference character</h2><label>Character and pose<select data-ref-select>${options}</select></label> <label>Layer<select data-ref-layer>${layerOptions}</select></label> <ul data-layer-list hidden>${layerData}</ul><button type="button" data-ref-add>Add reference character</button>`
-    + `<p data-ref-missing role="alert" hidden>That silhouette has not been generated yet. Make it on the <a href="${SIZES_BASE}">Character Sizes</a> page.</p><ul data-ref-list></ul><p class="hint">Drag a character to move it. A character is drawn in front of its chosen layer and any lower layers, and behind higher ones. Reference characters are not saved.</p></section>`;
+    + `<p data-ref-missing role="alert" hidden>That silhouette has not been generated yet. Make it on the <a href="${SIZES_BASE}">Character Sizes</a> page.</p><ul data-ref-list></ul><p class="hint">Drag a character to move it. Drag its resize handle to set a target for Estimate Floor from Character Positions. The vertical reference sets calibrated heights. Region dimensions set estimated heights when there is no calibration. Use Reset size to return to the measured size. A character is drawn in front of its chosen layer and any lower layers, and behind higher ones. Reference characters are not saved.</p></section>`;
 }
 
 /** Browser behaviour (the CSP forbids inline scripts). The maths is the same source text the server evaluates. */
@@ -131,19 +134,20 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
       if (F.hasRef.value === '1') s.verticalRef = { base: { x: num('rbx'), y: num('rby') }, top: { x: num('rtx'), y: num('rty') }, heightCm: num('rcm'), label: F.rlabel.value };
       return s;
     }
-    var previewBaseline = scale();
-    function regionPreviewFactor(s) {
-      // Use the geometric mean of the dimension ratios so uniformly doubling the region halves the preview.
-      var areaRatio = (previewBaseline.widthCm / s.widthCm) * (previewBaseline.depthCm / s.depthCm);
-      return areaRatio > 0 && isFinite(areaRatio) ? Math.sqrt(areaRatio) : 1;
+    var baseline = num('widthCm') > 0 && num('depthCm') > 0 ? scale() : null;
+    var baseAdjustment = num('characterScale') || 1;
+    function regionFactor(s) {
+      if (!baseline || !(s.widthCm > 0 && s.depthCm > 0)) return 1;
+      return Math.sqrt(baseline.widthCm / s.widthCm * (baseline.depthCm / s.depthCm));
     }
-    function referenceBox(s, r) {
-      var factor = regionPreviewFactor(s);
-      // The estimated scale already responds to width. Cancel that part before applying both dimensions.
-      var automaticFactor = isCalibrated(s) ? factor : factor * s.widthCm / previewBaseline.widthCm;
-      var natural = silhouetteBox(s, r.anchor, r.cm, r.aspect);
-      var height = r.heightPx > 0 ? r.heightPx * factor : natural.height * automaticFactor;
-      return { box: sizedBox(s, r.anchor, r.cm, r.aspect, height), predictedHeight: natural.height * automaticFactor };
+    function measurement() {
+      var s = scale();
+      if (!isCalibrated(s)) {
+        // The uncalibrated estimate already scales inversely with width.
+        var widthCorrection = baseline ? s.widthCm / baseline.widthCm : 1;
+        s.characterScale = baseAdjustment * regionFactor(s) * widthCorrection;
+      }
+      return s;
     }
     function el(name, attrs, parent) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
     var handles = [], refs = [];
@@ -184,8 +188,9 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
     function draw() {
       var W = img.naturalWidth, H = img.naturalHeight; if (!W) return;
       svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.innerHTML = '';
-      var u = Math.max(W / 600, 1), s = scale(), h = horizon(s);
+      var u = Math.max(W / 600, 1), s = measurement(), h = horizon(s), factor = regionFactor(s);
       var msg = validateScale(s); problem.textContent = msg || '';
+      F.characterScale.value = s.characterScale > 0 && isFinite(s.characterScale) ? String(s.characterScale) : '';
       status.textContent = isCalibrated(s) ? 'calibrated' : 'estimated';
       var ok = !msg || !/corners|width|depth/.test(msg);
       if (ok) {
@@ -213,12 +218,13 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
       stack.forEach(function (item) {
         if (item.layer) { el('image', { href: item.layer.url, x: 0, y: 0, width: W, height: H, preserveAspectRatio: 'none', opacity: 0.5, 'pointer-events': 'none' }); return; }
         var r = item.ref;
-        var preview = referenceBox(s, r), b = preview.box;
+        var predicted = silhouetteBox(s, r.anchor, r.cm, r.aspect);
+        var b = r.heightPx > 0 ? sizedBox(s, r.anchor, r.cm, r.aspect, r.heightPx * factor) : predicted;
         if (!(b.height > 0)) return;
         var im = el('image', { href: r.url, x: b.x, y: b.y, width: b.width, height: b.height, preserveAspectRatio: 'none', opacity: 0.8, style: 'cursor:grab' });
         im.addEventListener('pointerdown', function (e) { e.preventDefault(); drag = { ref: r }; svg.setPointerCapture(e.pointerId); });
         var t = el('text', { x: b.anchor.x, y: b.anchor.y + 16 * u, 'text-anchor': 'middle', fill: '#fff', stroke: '#000', 'stroke-width': 0.6 * u, 'font-size': 13 * u, 'pointer-events': 'none' });
-        t.textContent = r.name + ' · ' + Math.round(b.height) + ' px · scale ×' + (b.height / preview.predictedHeight).toFixed(2) + (isCalibrated(s) ? '' : ' (estimated)');
+        t.textContent = r.name + ' · ' + Math.round(b.height) + ' px · scale ×' + (b.height / predicted.height).toFixed(2) + (r.heightPx > 0 ? ' (fit target)' : isCalibrated(s) ? '' : ' (estimated)');
         var grip = el('rect', { x: b.x + b.width - 6 * u, y: b.y - 6 * u, width: 12 * u, height: 12 * u, fill: '#ffeb00', stroke: '#000', 'stroke-width': u, style: 'cursor:ns-resize' });
         grip.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); drag = { ref: r, resize: true, anchor: b.anchor }; svg.setPointerCapture(e.pointerId); });
       });
@@ -234,16 +240,21 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
       var b = svg.getBoundingClientRect();
       return { x: Math.min(Math.max((e.clientX - b.left) / b.width * img.naturalWidth, 0), img.naturalWidth), y: Math.min(Math.max((e.clientY - b.top) / b.height * img.naturalHeight, 0), img.naturalHeight) };
     }
-    svg.addEventListener('pointermove', function (e) { if (!drag) return; if (drag.resize) drag.ref.heightPx = resizeHeightPx(drag.anchor, toImage(e)) / regionPreviewFactor(scale()); else if (drag.ref) drag.ref.anchor = toImage(e); else setPt(drag.kx, drag.ky, toImage(e)); draw(); });
+    svg.addEventListener('pointermove', function (e) { if (!drag) return; if (drag.resize) drag.ref.heightPx = resizeHeightPx(drag.anchor, toImage(e)) / regionFactor(scale()); else if (drag.ref) drag.ref.anchor = toImage(e); else setPt(drag.kx, drag.ky, toImage(e)); draw(); });
     svg.addEventListener('pointerup', function () { drag = null; });
     function setRef(on) { F.hasRef.value = on ? '1' : '0'; refBox.hidden = !on; addBtn.hidden = on; if (on && F.rbx.value === '') defaultRef(); draw(); }
     addBtn.addEventListener('click', function () { setRef(true); });
     rmBtn.addEventListener('click', function () { setRef(false); });
     var fitBtn = root.querySelector('[data-floor-fit]'), fitMsg = root.querySelector('[data-floor-fit-msg]'), fitDraft = root.querySelector('[data-fit-draft]');
     fitBtn.addEventListener('click', function () {
-      var s = scale(), obs = [], used = [];
+      var s = measurement(), obs = [], used = [], factor = regionFactor(s);
       fitDraft.hidden = true; fitMsg.textContent = '';
-      refs.forEach(function (r) { if (r.pose !== 'standing') return; used.push(r); obs.push({ anchor: r.anchor, heightCm: r.cm, heightPx: referenceBox(s, r).box.height }); });
+      refs.forEach(function (r) {
+        if (r.pose !== 'standing') return;
+        used.push(r);
+        var heightPx = r.heightPx ? r.heightPx * factor : silhouetteBox(s, r.anchor, r.cm, r.aspect).height;
+        obs.push({ anchor: r.anchor, heightCm: r.cm, heightPx: heightPx });
+      });
       if (!obs.length) { fitMsg.textContent = 'Add at least one standing reference character first.'; return; }
       var bad = validateScale(s); if (bad) { fitMsg.textContent = 'Fix the floor first: ' + bad; return; }
       var res = fitFloor(s, obs);
@@ -256,9 +267,9 @@ export const FLOOR_SCALE_SCRIPT = `(function () {
         setPt('rbx', 'rby', sc.verticalRef.base); setPt('rtx', 'rty', sc.verticalRef.top);
         F.rcm.value = Math.round(sc.verticalRef.heightCm * 100) / 100; F.rlabel.value = sc.verticalRef.label;
       }
-      var factor = regionPreviewFactor(s);
       refs.forEach(function (r) { if (r.heightPx > 0) r.heightPx *= factor; });
-      previewBaseline = scale();
+      baseline = scale();
+      baseAdjustment = sc.characterScale || 1;
       fitDraft.hidden = false;
       fitMsg.textContent = 'Mismatch per character: ' + used.map(function (r, i) { return r.name + ' ' + (res.residuals[i] * 100).toFixed(1) + '%'; }).join(', ');
       draw();

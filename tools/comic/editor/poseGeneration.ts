@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import sharp from 'sharp';
-import { REFERENCE_DIR, heightCm, loadCharacterSizes, silhouetteRef, type Pose } from '../characterSizes';
+import { REFERENCE_DIR, heightCm, loadCharacterSizes, measurementSilhouette, silhouetteRef, type Pose } from '../characterSizes';
 import type { Codex } from '../codex';
 import { silhouetteBox, type FloorScale, type Pt } from '../floorScale';
 import { fileDigest } from '../fsutil';
-import { generateReviewedImage } from '../reviewedImage';
+import { generateReviewedImage, MAX_REFERENCE_IMAGES } from '../reviewedImage';
 import { CAST_HEIGHT_REFERENCE, characterReference } from '../stages/character_references';
 import { confined, confinedFile } from './app';
 import { PanelError } from './panelEditor';
+import { listReferences } from './referenceCompare';
 
 export interface PosePlacement {
   character: string;
@@ -40,15 +41,33 @@ export async function generatePoseCutout(
     return file;
   };
   const reference = characterReference(character.name);
-  const silhouette = required(silhouetteRef(character, pose.stance));
+  const silhouette = required(silhouetteRef(measurementSilhouette(character), pose.stance));
+  const turnaround = confinedFile(library, character.turnaround);
+  const context = [];
+  if (reference && !character.secondary) context.push({ path: required(CAST_HEIGHT_REFERENCE), role: 'cast height reference for relative scale only' });
+  const existing = useExisting && confinedFile(library, cutout);
+  if (existing) context.push({ path: existing, role: 'existing pose image for visual continuity; apply the new description' });
+
+  const identity = [];
+  if (turnaround) {
+    identity.push({ path: turnaround, role: `${character.name} identity and proportions` });
+    if (reference?.expressions) identity.push({ path: required(reference.expressions), role: `${character.name} facial expressions` });
+  } else {
+    const folders = [character.slug, character.slug.replaceAll('-', '_')];
+    const prefixes = folders.flatMap(folder => [`character/secondary/${folder}/`, `character/${folder}/`]);
+    for (const id of listReferences(root)) {
+      if (!prefixes.some(prefix => id.startsWith(prefix)) || /-measure-(standing|sitting)\.png$/i.test(id)) continue;
+      const path = confinedFile(library, id);
+      if (path) identity.push({ path, role: `${character.name} character reference (${basename(id)})` });
+      if (identity.length === MAX_REFERENCE_IMAGES - 1 - context.length) break;
+    }
+    if (!identity.length) throw new PanelError(`No pose reference images found for ${character.name}. Expected ${character.turnaround} or images in the character's reference folder.`, 409);
+  }
   const inputs = [
     { path: background.file, role: 'scene reference for camera, perspective, light and style' },
-    { path: required(character.turnaround), role: `${character.name} identity and proportions` },
+    ...identity,
+    ...context,
   ];
-  if (reference?.expressions) inputs.push({ path: required(reference.expressions), role: `${character.name} facial expressions` });
-  if (reference) inputs.push({ path: required(CAST_HEIGHT_REFERENCE), role: 'cast height reference for relative scale only' });
-  const existing = useExisting && confinedFile(library, cutout);
-  if (existing) inputs.push({ path: existing, role: 'existing pose image for visual continuity; apply the new description' });
 
   const digests = new Map([...inputs.map(image => image.path), silhouette].map(path => [path, fileDigest(path)]));
   const assertCurrent = () => {

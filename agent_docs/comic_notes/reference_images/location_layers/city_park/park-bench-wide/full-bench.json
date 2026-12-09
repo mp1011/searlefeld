@@ -1,0 +1,13 @@
+{
+  "source": "city_park/park-bench-wide.png",
+  "name": "full bench",
+  "order": 1,
+  "region": {
+    "x": 434,
+    "y": 370,
+    "width": 796,
+    "height": 417
+  },
+  "prompt": "full bench",
+  "created": "2026-12-07T02:47:32.342Z"
+}

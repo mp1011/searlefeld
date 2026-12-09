@@ -24,6 +24,77 @@ const scale: FloorScale = {
   quad: [{ x: 70, y: 85 }, { x: 130, y: 85 }, { x: 185, y: 155 }, { x: 15, y: 155 }],
 };
 
+it('discovers structured secondary characters, saves their sizes and uses their own pose reference', async () => {
+  const calls: Generation['request'][] = [];
+  const cutout = await sharp(Buffer.from('<svg width="10" height="20"><rect width="5" height="20" fill="red"/></svg>')).png().toBuffer();
+  const codex = {
+    async runNonInteractive(_dir: string, prompt: string) {
+      const input = JSON.parse(prompt.slice(prompt.indexOf('{\n'))) as Generation['request'];
+      calls.push(input);
+      writeFileSync(input.destination, cutout);
+      return { exitCode: 0, output: '' };
+    },
+  } as Codex;
+  const { root, write, png, request, get } = await fixture(codex);
+  const sizesFile = 'character/character_sizes.json';
+  write(sizesFile, { characters: { Max: { standingCm: 185 }, Ailan: { standingCm: 175, sittingCm: 127 } } });
+  for (const stance of ['standing', 'sitting']) write(`character/ailan/ailan-measure-${stance}.png`, png);
+  write('character/ailan/ailan-turnaround-v1.png', png);
+  for (const [comic, names] of [['000_first', ['micah', '', 'chinese_room']], ['001_second', ['MICAH', 'Bea', 'Chinese Room']]] as const) {
+    const dir = join(root, 'comic_src', comic);
+    mkdirSync(dir, { recursive: true });
+    const panels = panelsTemplate('scene.md');
+    panels.panels[0].background.description = 'Harold sits on the bench.';
+    panels.panels[0].characters = names.map(character => ({ character, action: '', mood: '', dialogue: '' }));
+    writeFileSync(join(dir, 'panels.json'), JSON.stringify(panels));
+  }
+
+  const sizes = await get('/character-sizes');
+  expect(sizes.match(/name="character" value="micah"/g)).toHaveLength(1);
+  expect(sizes).toContain('name="character" value="bea"');
+  expect(sizes).not.toMatch(/Harold|Chinese Room/i);
+  const micahForm = [...sizes.matchAll(/<form[^>]+action="\/character-sizes\/save"[^>]*>[^]*?<\/form>/g)]
+    .find(([form]) => form.includes('name="character" value="micah"'))?.[0];
+  expect(micahForm).toMatch(/name="standingCm"[^>]*value="175"/);
+  expect(micahForm).toMatch(/name="sittingCm"[^>]*value="127"/);
+  const sizeAction = '/character-sizes/save';
+  expect((await request('POST', sizeAction, { character: 'micah', standingCm: '-1', sittingCm: '120' })).status).toBe(400);
+  expect(JSON.parse(readFileSync(join(root, REFERENCE_DIR, sizesFile), 'utf8')).characters).not.toHaveProperty('Micah');
+  expect((await request('POST', sizeAction, { character: 'micah', standingCm: '180', sittingCm: '120' })).status).toBe(303);
+  expect(JSON.parse(readFileSync(join(root, REFERENCE_DIR, sizesFile), 'utf8')).characters.Micah).toMatchObject({ standingCm: 180, sittingCm: 120 });
+
+  const list = collection(room);
+  const draft = await get(addLink(await get(list)));
+  const fields = { ...placement, character: 'micah' };
+  expect(draft).toContain('<option value="micah">Micah</option>');
+  expect((await request('POST', formAction(draft), fields)).status).toBe(303);
+  const card = pathOf(await get(list), /href="([^"]+)">Reading &amp; notes<\/a>/);
+  const reopened = await get(card);
+  expect(reopened).toContain('value="micah" selected');
+  const script = await get('/assets/measure.js');
+  const { href, height } = preview(script, reopened).silhouette();
+  expect(href).toContain('/character/ailan/ailan-measure-sitting.png');
+  expect(Number(height)).toBeCloseTo(silhouetteBox(scale, { x: Number(fields.x0), y: Number(fields.y0) }, 120, 0.5).height);
+  expect(preview(script, reopened, { ...fields, stance: 'standing' }).silhouette().href).toContain('/character/ailan/ailan-measure-standing.png');
+  const generate = pathOf(reopened, /formaction="([^"]+)">Generate<\/button>/);
+  const missing = await request('POST', generate, fields);
+  expect(missing.status).toBe(409);
+  expect(String(missing.body)).toContain('micah-turnaround-v1.png');
+  expect(calls).toHaveLength(0);
+  write('character/secondary/harold/harold-full-body.png', png);
+  write('character/secondary/micah/micah-full-body-v1.png', png);
+  write('character/secondary/micah/micah-expressions-v1.png', png);
+  write('character/secondary/micah/micah-full-body-v1.prompt.json', { prompt: 'sidecar' });
+  write('character/micah/micah-measure-standing.png', png);
+  expect((await request('POST', generate, fields)).status).toBe(200);
+  expect(calls[0].inputs.map(image => basename(image.path))).toEqual([
+    basename(room), 'micah-expressions-v1.png', 'micah-full-body-v1.png',
+  ]);
+  write('character/micah/micah-turnaround-v1.png', png);
+  expect((await request('POST', generate, fields)).status).toBe(200);
+  expect(calls[1].inputs.map(image => basename(image.path))).toEqual([basename(room), 'micah-turnaround-v1.png']);
+});
+
 async function fixture(codex = {} as Codex) {
   const root = mkdtempSync(join(tmpdir(), 'pose-editor-'));
   roots.push(root);

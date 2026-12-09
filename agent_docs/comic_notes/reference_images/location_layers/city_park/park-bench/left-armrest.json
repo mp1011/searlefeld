@@ -1,7 +1,7 @@
 {
   "source": "city_park/park-bench.png",
   "name": "left armrest",
-  "order": 1,
+  "order": 2,
   "region": {
     "x": 269,
     "y": 323,

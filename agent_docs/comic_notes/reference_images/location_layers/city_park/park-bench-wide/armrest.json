@@ -1,7 +1,7 @@
 {
   "source": "city_park/park-bench-wide.png",
   "name": "armrest",
-  "order": 1,
+  "order": 2,
   "region": {
     "x": 457,
     "y": 384,

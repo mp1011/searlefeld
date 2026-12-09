@@ -1,0 +1,10 @@
+{
+  "character": "Micah Bell",
+  "asset": "micah-full-body-v1.png",
+  "purpose": "Full-body character reference",
+  "tool": "image_gen.imagegen",
+  "input_roles": [
+    "Previous Micah concept image: continuity for outfit, props, and pose"
+  ],
+  "prompt": "Revise the character in the supplied image so he is clearly visually distinct from a younger, slender man with thick curly dark brown hair and stubble. Keep the exact same outfit and props from the supplied image: olive-brown field jacket, pale blue button-down, dark jeans, walking shoes, small cross necklace, pocket Bible, and folded invitation cards. Redesign Micah as a warm, sincere man in his late 50s, with a shorter, broader, sturdy build; a rounder face and cheeks; neatly trimmed silver-gray hair, receding at the temples; simple dark rectangular glasses; clean-shaven face; slightly pronounced eyebrows; and a calm, kind, attentive expression. Keep him handsome in an ordinary, unglamorous way, not comic or exaggerated. His silhouette and face should read immediately as a different person from a youthful curly-haired slim man. Full-body three-quarter view, feet visible, same simple light neutral background, same polished inked 2D comic style and warm muted palette. Keep the pose relaxed and respectful. No text, no logos, no other characters."
+}
