@@ -114,6 +114,12 @@ export function jobPanelSection(job: Job, recovery?: SaveRecovery): string {
 
 /** Waiting/failed page body for a job that has not succeeded. */
 export function progressView(job: Job, recovery?: SaveRecovery): string {
+  if (job.state === 'awaiting_cast_review' && job.castReview) {
+    const { names, revision } = job.castReview;
+    return `<nav><a href="/new">← Start New Comic</a></nav><h1>Add new characters?</h1><p>${escape(job.comic)}</p>`
+      + `<ul>${names.map(name => `<li>${escape(name)}</li>`).join('')}</ul>`
+      + `<form method="post" action="/jobs/${encodeURIComponent(job.id)}/characters"><input type="hidden" name="revision" value="${escape(revision)}"><button name="choice" value="add">Add characters</button> <button name="choice" value="skip">Continue without adding</button></form>`;
+  }
   if (job.state === 'awaiting_review') return job.basic && job.generated ? basicGeneratedView(job) : candidateView(job);
   if (job.state === 'failed' && job.sizeMismatch) return `${STYLE}<nav><a href="/">← All comics</a></nav><h1>Review character for panel ${job.panel}</h1><p>${escape(job.comic)}</p>${sizeMismatchView(job)}${modeLine(job)}${promptsView(job)}`;
   const id = encodeURIComponent(job.id);

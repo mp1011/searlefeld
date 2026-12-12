@@ -1,0 +1,37 @@
+{
+  "source": "city_street/shops-head-on.png",
+  "quad": [
+    {
+      "x": 410.5,
+      "y": 817.2
+    },
+    {
+      "x": 758.9,
+      "y": 822.4
+    },
+    {
+      "x": 838.5,
+      "y": 902
+    },
+    {
+      "x": 317.8,
+      "y": 895.5
+    }
+  ],
+  "widthCm": 100,
+  "depthCm": 100,
+  "origin": "human",
+  "updated": "2026-12-10T20:58:21.395Z",
+  "verticalRef": {
+    "base": {
+      "x": 749.8,
+      "y": 801.5
+    },
+    "top": {
+      "x": 745.9,
+      "y": 410
+    },
+    "heightCm": 210,
+    "label": "door"
+  }
+}

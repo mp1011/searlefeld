@@ -1,0 +1,19 @@
+{
+  "source": "city_street/city-sidewalk-v4.png",
+  "positions": [
+    {
+      "id": "0376d127-2864-4ac5-9c83-25aff98c88d7",
+      "anchor": {
+        "x": 634.2,
+        "y": 713.9
+      }
+    },
+    {
+      "id": "ce0e6013-5606-4788-9809-ebfd663d518b",
+      "anchor": {
+        "x": 722.3,
+        "y": 649.5
+      }
+    }
+  ]
+}

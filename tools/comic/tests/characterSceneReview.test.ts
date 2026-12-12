@@ -89,6 +89,22 @@ it.each([
   expect(readFileSync(sceneFile(f))).toEqual(f.bg);
 });
 
+it('attaches a repository-relative previous image to a basic panel detail request', async () => {
+  const f = await fixture(false);
+  const filename = '00_background_and_character_previous.png';
+  const reference = `comic_src\\${ID}\\${filename}`;
+  writeFileSync(join(f.dir, filename), await solid(123));
+  writeFileSync(sceneFile(f), f.bg);
+  writeFileSync(join(f.dir, placementFileName(0)), f.bg);
+  const launcher = reviewCodex(async () => f.bg);
+  f.jobs = new EditorJobs(f.root, launcher.codex);
+  const form = new URLSearchParams({ panel: '1', generation: 'basic', context: '1', tweak: `Restore the background from \`${reference}\`.` });
+
+  expect(await routeEditorRequest(f.jobs, 'POST', `/comics/${ID}/character-generate`, form.toString())).toMatchObject({ status: 303 });
+  await waitState(f, 'awaiting_review');
+  expect(launcher.generated[0].inputs).toContainEqual(expect.objectContaining({ role: expect.stringContaining(filename) }));
+});
+
 it('blocks publication when the placement is recommitted after preparing the whole-panel request', async () => {
   const f = await fixture();
   const path = join(f.dir, placementFileName(0));

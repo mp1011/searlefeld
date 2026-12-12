@@ -18,6 +18,16 @@ it('renders every section of the template, states the precedence and shows no im
   expect(text).not.toContain('Chinese Room is only');
 });
 
+it('directs Panel Detail renders and revisions to preserve the background while allowing physical interactions', () => {
+  for (const operation of ['render', 'tweak'] as const) {
+    const prompt = renderImagePrompt(fields({ operation, subject: 'scene', committedPlacement: true }));
+    expect(prompt).toContain('## Preserve the background unless change is necessary\nRefine the characters in the Background with Characters');
+    expect(prompt).toContain('only where a character or a prop physically affects them');
+    expect(prompt).not.toMatch(/Keep the scene unchanged|No characters other than|of the page wide/);
+    expect(prompt).toContain('# Output\n- 800x600 px PNG');
+  }
+});
+
 it('leaves out sections that do not apply', () => {
   const text = renderImagePrompt(fields({ placement: undefined, frontLayers: [], otherCharacters: [], characters: [{ name: 'Max', action: 'a', mood: 'm' }] }));
   for (const gone of ['Other characters', 'In front of the character', 'translucent silhouette', 'crown horns']) expect(text).not.toContain(gone);

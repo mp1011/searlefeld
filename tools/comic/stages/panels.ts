@@ -1,15 +1,18 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
+import { CHARACTER_SIZES_FILE, REFERENCE_DIR, parseCharacterSizes } from '../characterSizes';
 import type { Codex } from '../codex';
 import { chooseOption } from '../menu';
 import { validateLayout, validatePanels, validateReferences, type Panels } from '../panels';
 import { resolveReference } from './background';
+import { CHARACTER_REFERENCES } from './character_references';
 import type { StageHandler } from './index';
 
 export const PANELS_STAGE = 2;
 export const MAX_RETRIES = 3;
 
 const CHARACTERS_DIR = join('agent_docs', 'comic_notes', 'characters');
+const SECONDARY_CHARACTERS_DIR = join(CHARACTERS_DIR, 'secondary characters');
 const LOCATION_DIR = join('agent_docs', 'comic_notes', 'reference_images', 'location');
 const IMAGE = /\.(png|jpe?g|webp)$/i;
 
@@ -24,9 +27,52 @@ function walk(dir: string): string[] {
 
 /** Cast names: the .md file names (without extension) in characters/ and its subfolders. */
 export function listCast(repoRoot: string): string[] {
-  return walk(join(repoRoot, CHARACTERS_DIR))
-    .filter((f) => f.endsWith('.md'))
+  const notes = walk(join(repoRoot, CHARACTERS_DIR))
+    .filter((f) => f.endsWith('.md') && !/(^|[\\/])readme\.md$/i.test(f))
     .map((f) => f.slice(f.lastIndexOf(sep) + 1, -3));
+  const sizesFile = join(repoRoot, REFERENCE_DIR, CHARACTER_SIZES_FILE);
+  const measured = existsSync(sizesFile) ? parseCharacterSizes(readFileSync(sizesFile, 'utf8')).map(size => size.name) : [];
+  return [...new Map([...notes, ...measured, ...Object.keys(CHARACTER_REFERENCES)].map(name => [castKey(name), name])).values()];
+}
+
+const castKey = (name: string) => name.normalize('NFKD').toLowerCase()
+  .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+
+/** Unknown names in order of appearance, with alternate spellings by case or separator collapsed. */
+export function newCastNames(repoRoot: string, panels: Panels): string[] {
+  const known = new Set(listCast(repoRoot).map(castKey));
+  const names = [
+    ...panels.panels.flatMap(panel => panel.characters.filter(entry => entry.named !== false).map(entry => entry.character)),
+    ...(panels.mentioned_characters ?? []),
+  ];
+  const pending: string[] = [];
+  for (const name of names) {
+    const label = name.trim().replace(/[_\s]+/g, ' ');
+    const key = castKey(label);
+    if (!key || known.has(key)) continue;
+    known.add(key);
+    pending.push(label);
+  }
+  return pending;
+}
+
+/** Writes a starter note for each approved name. Existing character notes are never replaced. */
+export function addCastNotes(repoRoot: string, names: string[]): void {
+  const known = new Set(listCast(repoRoot).map(castKey));
+  const folder = join(repoRoot, SECONDARY_CHARACTERS_DIR);
+  for (const name of names) {
+    const key = castKey(name);
+    if (!key || known.has(key)) continue;
+    const filename = /^(readme|con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(key) ? `_${key}` : key;
+    const heading = name.replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]!);
+    mkdirSync(folder, { recursive: true });
+    try {
+      writeFileSync(join(folder, `${filename}.md`), `# ${heading}\n`, { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    known.add(key);
+  }
 }
 
 /** Repo-relative paths of the background reference images. */
@@ -51,14 +97,17 @@ export function panelDescriptionsPrompt(i: PromptInputs): string {
     '- The panels in one row must have widths that sum to exactly 100.',
     '- No two panels may share the same row and column.',
     '',
-    `Cast (use these names for "character"): ${i.cast.join(', ')}`,
+    `Known cast (reuse these names when they match the situation): ${i.cast.join(', ')}`,
+    'Give each named character who appears in a panel their own characters entry, including unfamiliar names. Preserve their names from the situation and put their dialogue in their entry.',
+    'For an unnamed role, use a role label and set "named": false. Do not invent names.',
+    'Use the optional top-level "mentioned_characters" array for names from the situation that are mentioned but do not appear in any panel.',
     '',
     'Background references: set background.reference to one of these paths exactly, or leave it empty and describe the background in background.description:',
     ...i.references.map((r) => `- ${r}`),
     '',
     'If a background contains objects that should appear in front of the characters (a sofa back, a counter, a plant), name them in the optional background.foreground string; omit it otherwise.',
     '',
-    'Write valid JSON only; edit the file in place.',
+    'Write valid JSON only. Edit the panels file in place and leave all other files untouched.',
   ].join('\n');
 }
 
@@ -112,8 +161,16 @@ export const panelDescriptionsStage: StageHandler = async (ctx) => {
 
   const validate = () => validatePanelsFile(repoRoot, panelsPath);
 
-  const finish = () => {
-    ctx.log(summarize(JSON.parse(read()) as Panels));
+  const finish = async () => {
+    const text = read();
+    const panels = JSON.parse(text) as Panels;
+    const names = ctx.status.completed.includes(PANELS_STAGE) ? [] : newCastNames(repoRoot, panels);
+    if (names.length) {
+      const choice = await chooseOption(ctx.ask, `Add these new characters?\n${names.map(name => `  - ${name}`).join('\n')}`, ['Add characters', 'Continue without adding']);
+      if (read() !== text) throw new Error('Panel descriptions changed during character review. Reopen this stage to review the current names.');
+      if (choice === 0) addCastNotes(repoRoot, names);
+    }
+    ctx.log(summarize(panels));
     return {
       ...ctx.status,
       stage: PANELS_STAGE + 1,

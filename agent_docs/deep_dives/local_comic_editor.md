@@ -7,7 +7,8 @@ another port. The user starts and manages this server; agents must not start it.
 This editor is separate from the public Astro website. Choose **Start New Comic**,
 then an unused situation to scaffold a comic and generate initial descriptions
 through backend `codex exec`. The progress page checks every two seconds and
-redirects to Panel Review on success. Panel Review provides editable title,
+opens Panel Review once generation and any new-character confirmation are
+complete. Panel Review provides editable title,
 dimensions/layout, background and character fields. Save before approving.
 Restart an already running editor after code changes.
 
@@ -72,6 +73,22 @@ separators. Scaffolding, prompts, validation and three repair attempts reuse CLI
 helpers. Nonzero Codex exits fail the job. Success writes stage 3 (Panel Review)
 without recording review approval. `editor/actions.ts` makes selection, status,
 retry and redirects testable without a listening server.
+
+Initial panel descriptions keep the situation's unfamiliar named cast members
+in panel character entries and put named off-panel mentions in the optional
+`mentioned_characters` array. Unnamed roles can use `named: false`. The CLI and
+editor compare those names against cast notes, built-in cast references and the
+character sizes config. Case and separator variants are matched together.
+
+When the draft contains a new name, both entry points offer to add the names
+before Panel Review. Adding creates a starter Markdown note under
+`agent_docs/comic_notes/characters/secondary characters/`. Continuing without
+adding leaves the names in the comic. Artwork and measurements can be added
+separately. The editor keeps an unanswered confirmation in `editor-job.json`;
+after a restart, use **Start New Comic → Review new characters** to reopen it.
+If the draft changes while the confirmation is open, the editor shows the
+current names before creating any notes. Tests drive the Stage 2 CLI handler and
+editor routes with generated drafts from a test runner.
 
 Manual review with the user-managed server: confirm the catalog contains current
 comic titles and previews, open a card, return via All comics, and refresh after

@@ -1,0 +1,128 @@
+{
+  "source": "agent_docs/comic_notes/situations/calendar.md",
+  "title": "The Gift of Time",
+  "panels": [
+    {
+      "width": 100,
+      "height": 33,
+      "row": 0,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_street/city-sidewalk-v4.png",
+        "description": "A city sidewalk; Ailan offers Jenna a calendar.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "Holds out a calendar to Jenna.",
+          "mood": "pleased",
+          "dialogue": "Here, I got you a present."
+        },
+        {
+          "character": "Jenna",
+          "action": "Accepts the calendar and looks at it.",
+          "mood": "confused but appreciative",
+          "dialogue": "Oh, a calendar. Thank you."
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 33,
+      "row": 1,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_street/city-sidewalk-v4.png",
+        "description": "The same city sidewalk."
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "Explains his reasoning, gesturing toward the calendar.",
+          "mood": "earnest",
+          "dialogue": "You're always saying things like \"I can't believe it's April already!\" or \"Wow when did it become August?\""
+        },
+        {
+          "character": "Jenna",
+          "action": "Holds the calendar and listens.",
+          "mood": "touched",
+          "dialogue": "Oh, that's very thoughtful of you Ailan. But when we say things like that, it's not because we forgot what month it is."
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 33,
+      "row": 1,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_street/city-sidewalk-v4.png",
+        "description": "The same city sidewalk."
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "Looks at Jenna, puzzled.",
+          "mood": "surprised",
+          "dialogue": "It's not?"
+        },
+        {
+          "character": "Jenna",
+          "action": "Explains while holding the calendar.",
+          "mood": "thoughtful",
+          "dialogue": "It's more like...time sometimes just goes by really fast, you know?"
+        }
+      ]
+    },
+    {
+      "width": 40,
+      "height": 34,
+      "row": 2,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_street/city-sidewalk-v4.png",
+        "description": "The same city sidewalk."
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "His expression changes as he has a realization.",
+          "mood": "awed",
+          "dialogue": "Oh wow."
+        },
+        {
+          "character": "Jenna",
+          "action": "Smiles at Ailan, still holding the calendar.",
+          "mood": "warm",
+          "dialogue": "The gift was really sweet though, thank you."
+        }
+      ]
+    },
+    {
+      "width": 60,
+      "height": 34,
+      "row": 2,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/city_street/city-sidewalk-v4.png",
+        "description": "The same city sidewalk."
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "On the left, looks up in awe as he announces his discovery.",
+          "mood": "astonished",
+          "dialogue": "Humans can detect fluctuations in the space-time continuum!"
+        },
+        {
+          "character": "Jenna",
+          "action": "On the right, holds the calendar and answers Ailan with a straight face.",
+          "mood": "dryly amused",
+          "dialogue": "Yes...they teach us that in fourth grade."
+        }
+      ]
+    }
+  ],
+  "generation_rules": "Reference for the calendar: agent_docs\\comic_notes\\reference_images\\objects\\calendar\\image.png\r\n\r\nEnsure a character's hand is always obscuring the date so that we don't reveal a specific year."
+}

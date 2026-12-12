@@ -12,7 +12,7 @@ import { assertInputsUnchanged, inputDigests, type StagedTemp } from '../staged'
 import { generateReviewedImage } from '../reviewedImage';
 import { promptInput, type PreparedPrompt, type PromptInput } from './promptReview';
 import { assertValidLayout } from './panelEditor';
-import { addLibraryReferences } from './referenceChoice';
+import { addTextReferences } from './referenceChoice';
 import { REFERENCE_SLOTS, referenceSheet, referenceSlot } from './referenceSlots';
 import type { Job } from './jobs';
 import type { CodexResult, RunHooks } from '../codex';
@@ -56,7 +56,7 @@ export async function generateSketch(
   const images = previewCastInputs(root, dir, cast);
   const ruleReferences: Pick<PromptInput, 'path' | 'role'>[] = [];
   const rules = data.generation_rules?.trim() ?? '';
-  addLibraryReferences(root, ruleReferences, rules, 'comic rules');
+  addTextReferences(root, dir, ruleReferences, rules, 'comic rules');
   for (const { path, role } of ruleReferences) {
     if (images.some(image => image.path === path)) continue;
     const input = promptInput(root, dir, path, role);

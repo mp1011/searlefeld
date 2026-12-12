@@ -1,0 +1,19 @@
+{
+  "source": "city_street/shops-head-on.png",
+  "positions": [
+    {
+      "id": "9767520c-b1ee-4030-9df7-ceca179bb9b7",
+      "anchor": {
+        "x": 680.9,
+        "y": 742.6
+      }
+    },
+    {
+      "id": "469d8e3d-4644-4bbe-a27e-3fca138e700c",
+      "anchor": {
+        "x": 867.9,
+        "y": 731.4
+      }
+    }
+  ]
+}

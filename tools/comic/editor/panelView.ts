@@ -12,7 +12,7 @@ import { canEditSpeechPositions, speechPositionEditor } from './speechPositions'
 import { characterPromptPanel } from './characterPromptPanel';
 import { characterStageView, characterPlacement, characterShownImage, characterImageArt, characterLayerControl, canAcceptCharacters, characterMenuInfo } from './characterStageView';
 import { backgroundMainView } from './backgroundMain';
-import { characterMainView, characterActionsMenu, characterSelectorView, findCharacterIndex, imageSwitcherView, resolveImageView, characterSlug } from './characterMain';
+import { characterMainView, characterActionsMenu, findCharacterIndex, imageSwitcherView, resolveImageView, characterSlug } from './characterMain';
 import { measureHref, savedMeasure } from './characterMeasure';
 import { panelPlacementView } from './panelPlacement';
 import { comparisonView, fullComparisonView } from './comparison';
@@ -126,10 +126,9 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const shownImage = selected.stage === 5 && viewUrl ? viewUrl
       : editingCharacter ? characterShownImage(characterState)
       : editingLayers ? `${base}/layers-preview?panel=${selected.panel}` : image;
-    const selector = characterSelectorView({ base, panel: selected.panel, characters: panel.characters, selected: editingCharacter ? editedIndex : -1, view });
     const menuState = { ...menuBase, canAcceptAll: comic.root ? canAcceptCharacters({ ...characterState, root: comic.root }) : false, character: editingCharacter ? characterMenuInfo({ ...characterState, root: comic.root! }) : undefined };
     const actionsMenu = characterActionsMenu(menuState);
-    const stageControls = selected.stage === 4 ? backgroundMain.controls : selected.stage === 5 ? (editingCharacter ? `${actionsMenu}${selector}${characterLayerControl({ ...characterState, root: comic.root! })}${characterStageView({ ...characterState, root: comic.root! })}` : `${actionsMenu}${selector}`) : speech;
+    const stageControls = selected.stage === 4 ? backgroundMain.controls : selected.stage === 5 ? (editingCharacter ? `${actionsMenu}${characterLayerControl({ ...characterState, root: comic.root! })}${characterStageView({ ...characterState, root: comic.root! })}` : actionsMenu) : speech;
     const promptPanel = selected.stage === 5 && !job && comic.root ? characterPromptPanel({ ...characterState, root: comic.root, only: editingCharacter ? editedIndex : undefined, sceneImage: !!sceneImage }) : '';
     // Stage 5 is a docked workspace: image fills the free height, prompt area above the bottom-docked controls.
     const stageView = selected.stage === 5

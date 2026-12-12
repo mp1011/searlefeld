@@ -38,10 +38,10 @@ import { LayerJobs } from './layerJobs';
 import { CharacterSizeJobs } from './characterSizes';
 import { FloorEstimateJobs } from './floorEstimate';
 import { scaffoldComic, SITUATIONS_DIR, COMIC_SRC_DIR } from '../scaffold';
-import { writeFileAtomic } from '../fsutil';
+import { fileDigest, writeFileAtomic } from '../fsutil';
 import { discardReviewedSave, reviewedSaveRecovery } from '../reviewedImage';
 import { readStatus, writeStatus } from '../status';
-import { fillPanels, panelDescriptionsPrompt, listCast, listReferences, validatePanelsFile } from '../stages/panels';
+import { addCastNotes, fillPanels, newCastNames, panelDescriptionsPrompt, listCast, listReferences, validatePanelsFile } from '../stages/panels';
 
 /** PNG dimensions from the IHDR chunk, synchronously (used to validate before a job starts). */
 function pngSize(path: string): { width: number; height: number } {
@@ -60,7 +60,8 @@ export interface Job {
   panel?: number;
   comic: string;
   source: string;
-  state: 'running' | 'failed' | 'succeeded' | 'awaiting_review' | 'awaiting_prompt_review';
+  state: 'running' | 'failed' | 'succeeded' | 'awaiting_review' | 'awaiting_prompt_review' | 'awaiting_cast_review';
+  castReview?: { names: string[]; revision: string; draftDigest: string };
   promptReview?: CharacterPromptReview;
   fullDetailSelection?: FullDetailSelection[];
   /** Revision already submitted; retained to make repeated POSTs idempotent. */
@@ -540,6 +541,30 @@ The previous image is unchanged.`; return; }
     this.launch(job);
     return { ...job };
   }
+  /** Only an explicit choice on the currently displayed draft can create cast notes. */
+  settleCast(id: string, choice: 'add' | 'skip', revision: string): Job {
+    const job = this.get(id);
+    const review = job.castReview;
+    if (job.kind === 'panels' && job.state === 'succeeded') return job;
+    if (job.state !== 'awaiting_cast_review' || !review || review.revision !== revision) {
+      throw new PanelError('Reopen the current character review before submitting.', 409);
+    }
+    const dir = join(this.root, COMIC_SRC_DIR, job.comic);
+    const path = join(dir, 'panels.json');
+    const current = fileDigest(path);
+    const errors = this.validateGeneratedPanels(job, path);
+    if (errors.length) throw new PanelError(`Invalid panel descriptions: ${errors.join('; ')}`, 422);
+    const names = newCastNames(this.root, loadPanels(readFileSync(path, 'utf8')));
+    if (names.length && (review.draftDigest !== current || names.some(name => !review.names.includes(name)))) {
+      job.castReview = { names, revision: randomUUID(), draftDigest: current };
+    } else {
+      if (choice === 'add') addCastNotes(this.root, names);
+      this.finishPanels(job, dir);
+    }
+    this.save(job);
+    this.jobs.set(id, job);
+    return job;
+  }
   /** Gives up on a failed panel job so the editor is usable again; artifacts and approvals stay untouched. */
   dismiss(id: string): Job {
     const job = this.jobs.get(id);
@@ -860,18 +885,31 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
       if (result.exitCode !== 0) throw new Error(`Codex exited ${result.exitCode}: ${result.output.slice(-2000)}`);
       return result;
     } };
-    const errors = await fillPanels({ codex, comicDir: dir, prompt, validate: () => {
-      const errors = validatePanelsFile(this.root, path);
-      if (!errors.length) {
-        const data = JSON.parse(readFileSync(path, 'utf8'));
-        if (this.key(data.source) !== this.key(job.source)) errors.push('source must remain unchanged');
-        if (!data.title.trim()) errors.push('title must be populated');
-      }
-      return errors;
-    } }, path);
+    const errors = await fillPanels({ codex, comicDir: dir, prompt, validate: () => this.validateGeneratedPanels(job, path) }, path);
     if (errors.length) throw new Error(`Invalid generated panels:\n${errors.join('\n')}`);
+    const names = newCastNames(this.root, loadPanels(readFileSync(path, 'utf8')));
+    if (names.length) {
+      job.castReview = { names, revision: randomUUID(), draftDigest: fileDigest(path) };
+      job.state = 'awaiting_cast_review';
+      return;
+    }
+    this.finishPanels(job, dir);
+  }
+
+  private validateGeneratedPanels(job: Job, path: string): string[] {
+    const errors = validatePanelsFile(this.root, path);
+    if (!errors.length) {
+      const data = JSON.parse(readFileSync(path, 'utf8')) as Panels;
+      if (this.key(data.source) !== this.key(job.source)) errors.push('source must remain unchanged');
+      if (!data.title.trim()) errors.push('title must be populated');
+    }
+    return errors;
+  }
+
+  private finishPanels(job: Job, dir: string): void {
     const status = readStatus(dir);
-    writeStatus(dir, { ...status, stage: 3, completed: [...new Set([...status.completed, 2])] });
+    writeStatus(dir, { ...status, stage: Math.max(3, status.stage), completed: [...new Set([...status.completed, 2])] });
+    delete job.castReview;
     job.state = 'succeeded';
   }
 }

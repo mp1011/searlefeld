@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { writeFileAtomic } from '../fsutil';
-import { confined } from './app';
+import { confined, confinedFile } from './app';
 import { open, commitPanels, PanelError } from './panelEditor';
 import { listReferences } from './referenceCompare';
 
@@ -9,28 +9,36 @@ const FILE = 'stage-references.json';
 export const REFERENCE_ROOT = 'agent_docs/comic_notes/reference_images';
 const key = (stage: number, panel: number) => `${stage}-${panel}`;
 const IMAGE = /\.(?:png|jpe?g|webp|gif)$/i;
-const LIBRARY_PREFIX = String.raw`agent_docs[/\\]+comic_notes[/\\]+reference_images[/\\]+`;
-const LIBRARY_PATH = new RegExp(String.raw`(["'\x60])${LIBRARY_PREFIX}([^"'\x60<>|\r\n]+?)\1|(?<![\w./\\])${LIBRARY_PREFIX}([\w./\\-]+)`, 'gi');
+const PATH_PREFIX = String.raw`(?:agent_docs[/\\]+comic_notes[/\\]+reference_images|comic_src)[/\\]+`;
+const REFERENCE_PATH = new RegExp(String.raw`(["'\x60])((?:\.[/\\])?${PATH_PREFIX}[^"'\x60<>|\r\n]+?)\1|(?<![\w./\\:])((?:\.[/\\])?${PATH_PREFIX}[\w./\\-]+)`, 'gi');
 
-/** Append explicit library images and the immediate images in named library folders. */
-export function addLibraryReferences(root: string, inputs: { path: string; role: string }[], text: string, source: 'comic rules' | 'user instruction' | 'panel description'): void {
+/** Append named images from this comic and images or folders from the reference library. */
+export function addTextReferences(root: string, dir: string, inputs: { path: string; role: string }[], text: string, source: 'comic rules' | 'user instruction' | 'panel description'): void {
   const library = resolve(root, REFERENCE_ROOT);
-  for (const [, , quoted, bare] of text.matchAll(LIBRARY_PATH)) {
-    const segments = (quoted ?? bare.replace(/(?<=[\w-])\.$/, '')).trim().split(/[/\\]+/).filter(Boolean);
-    if (!segments.length || segments.includes('..') || segments.includes('.')) continue;
-    const path = join(library, ...segments);
+  for (const [, , quoted, bare] of text.matchAll(REFERENCE_PATH)) {
+    const name = (quoted ?? bare.replace(/(?<=[\w-])\.$/, '')).trim().replace(/[\\/]+/g, '/').replace(/^\.\//, '');
+    const segments = name.split('/');
+    if (segments.includes('..') || segments.includes('.')) continue;
     const add = (file: string, label = '') => {
       if (inputs.some(input => relative(input.path, file) === '')) return;
       inputs.push({ path: file, role: `visual reference from ${source}${label}` });
     };
+    if (segments[0].toLowerCase() === 'comic_src') {
+      const file = IMAGE.test(name) && confinedFile(dir, resolve(root, name));
+      if (file) add(file, ` (${name})`);
+      continue;
+    }
+    const librarySegments = segments.slice(3).filter(Boolean);
+    if (!librarySegments.length) continue;
+    const path = join(library, ...librarySegments);
     if (IMAGE.test(path)) {
-      add(path, source === 'user instruction' ? '' : ` (${segments.join('/')})`);
+      add(path, source === 'user instruction' ? '' : ` (${librarySegments.join('/')})`);
       continue;
     }
     const folder = confined(library, path);
     if (!folder || !statSync(folder).isDirectory()) continue;
     for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.isFile() && IMAGE.test(entry.name)) add(join(path, entry.name), ` (${segments.at(-1)}/${entry.name})`);
+      if (entry.isFile() && IMAGE.test(entry.name)) add(join(path, entry.name), ` (${librarySegments.at(-1)}/${entry.name})`);
     }
   }
 }

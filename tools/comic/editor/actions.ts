@@ -356,7 +356,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         if (generator !== 'character' && generator !== 'speech') throw new PanelError('Tweak Image is not available for this stage.', 400);
         return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '').id)}`);
       }
-      if (jobs.list().some(job => job.comic === name && job.state === 'running')) throw new PanelError('Wait for generation to finish.', 409);
+      if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_cast_review'))) throw new PanelError('Finish panel generation and character review first.', 409);
       const next = edit[2] === 'approve' ? approvePanel(jobs.root, name, form)
         : (savePanel(jobs.root, name, form), { panel: Number(form.get('panel')), stage: 3 });
       if (edit[2] === 'approve' && next.stage === 7) jobs.stitch(name);
@@ -383,7 +383,14 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         : jobs.cancelPromptReview(id, revision);
       return redirect(job.state === 'succeeded' ? editorLocation(job, jobs.root) : `/jobs/${encodeURIComponent(id)}`);
     }
-    const match = /^\/jobs\/([^/]+)(\/retry|\/dismiss|\/accept|\/reject|\/tweak|\/seams|\/terminate|\/progress)?$/.exec(path);
+    const match = /^\/jobs\/([^/]+)(\/retry|\/dismiss|\/accept|\/reject|\/tweak|\/seams|\/terminate|\/progress|\/characters)?$/.exec(path);
+    if (method === 'POST' && match?.[2] === '/characters') {
+      const form = new URLSearchParams(body);
+      const choice = form.get('choice');
+      if (choice !== 'add' && choice !== 'skip') throw new PanelError('Choose whether to add the new characters.', 400);
+      const job = jobs.settleCast(decodeURIComponent(match[1]), choice, form.get('revision') ?? '');
+      return redirect(job.state === 'succeeded' ? editorLocation(job, jobs.root) : `/jobs/${encodeURIComponent(job.id)}`);
+    }
     if (method === 'POST' && match?.[2] === '/tweak') { // Only reached by the Retry tweak button after a failed region edit.
       const id = decodeURIComponent(match[1]);
       jobs.tweak(id, new URLSearchParams(body).get('request') ?? '');
@@ -419,7 +426,14 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     const pendingJobs = comic ? jobs.list().filter(job => job.comic === decodeURIComponent(comic[1]) && job.state !== 'succeeded' && !elsewhere(job)) : [];
     const pending = (query.get('stage') === '7' ? pendingJobs.find(job => job.kind === 'full-background') : undefined) ?? pendingJobs[0];
     if (pending) return redirect(`/jobs/${encodeURIComponent(pending.id)}${isPanelJob(pending) ? search : ''}`);
-    if (path === '/new') return html(200, 'Start New Comic', `<nav><a href="/">← All comics</a></nav><h1>Start New Comic</h1>${jobs.list().filter(job => job.state !== 'succeeded').map(job => `<p><a href="/jobs/${encodeURIComponent(job.id)}">${escape(job.comic)} — ${job.state === 'running' ? 'Generation pending' : 'Generation failed: resume or retry'}</a></p>`).join('')}<p>Choose an unused situation to generate its initial panel descriptions.</p>${jobs.situations().map(source => `<form method="post" action="/jobs"><input type="hidden" name="source" value="${escape(source)}"><button type="submit">${escape(source)}</button></form>`).join('') || '<p>No unused situations available.</p>'}`);
+    if (path === '/new') {
+      const pending = jobs.list().filter(job => job.state !== 'succeeded').map(job => {
+        const label = job.state === 'awaiting_cast_review' ? 'Review new characters'
+          : job.state === 'running' ? 'Generation pending' : 'Generation failed: resume or retry';
+        return `<p><a href="/jobs/${encodeURIComponent(job.id)}">${escape(job.comic)} — ${label}</a></p>`;
+      });
+      return html(200, 'Start New Comic', `<nav><a href="/">← All comics</a></nav><h1>Start New Comic</h1>${pending.join('')}<p>Choose an unused situation to generate its initial panel descriptions.</p>${jobs.situations().map(source => `<form method="post" action="/jobs"><input type="hidden" name="source" value="${escape(source)}"><button type="submit">${escape(source)}</button></form>`).join('') || '<p>No unused situations available.</p>'}`);
+    }
     if (match && !match[2]) {
       const job = jobs.get(decodeURIComponent(match[1]));
       if (job.state === 'succeeded') return redirect(editorLocation(job, jobs.root));

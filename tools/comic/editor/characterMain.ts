@@ -62,12 +62,6 @@ export function imageSwitcherView(s: { href: string; view: ImageView; available:
 /** Submits the enclosing form when a `select[data-autosubmit]` changes (no inline scripts under the CSP). */
 export const AUTOSUBMIT_SCRIPT = `document.addEventListener('change', function (e) { var t = e.target; if (t && t.matches && t.matches('select[data-autosubmit]') && t.form) t.form.submit(); });`;
 
-/** Current Character control: "All" plus one option per character; choosing one reloads the page with `character=<slug>`. `selected` is the character index, or -1 for All. */
-export function characterSelectorView(s: { base: string; panel: number; characters: { character: string }[]; selected: number; view?: ImageView }): string {
-  const options = [`<option value=""${s.selected < 0 ? ' selected' : ''}>All</option>`, ...s.characters.map((c, i) => `<option value="${escape(characterSlug(c.character))}"${i === s.selected ? ' selected' : ''}>${escape(c.character)}</option>`)].join('');
-  return `<form method="get" action="${s.base}" class="character-selector"><input type="hidden" name="panel" value="${s.panel}"><input type="hidden" name="stage" value="5">${s.view && s.view !== 'current' ? `<input type="hidden" name="view" value="${s.view}">` : ''}<label>Current Character<select name="character" data-autosubmit>${options}</select></label></form>`;
-}
-
 /** The selected character's state, as far as the actions menu needs it. */
 export interface MenuCharacter {
   index: number;
@@ -102,7 +96,7 @@ export function characterActionsMenu(s: CharacterMainState & { character?: MenuC
   return `<div class="actions-menu"><button type="button" class="actions-toggle" popovertarget="character-actions" aria-label="Actions"><span aria-hidden="true">☰</span> Actions</button><div class="actions-popover" id="character-actions" popover="auto"><ul aria-label="Panel actions">${items.join('')}</ul></div></div>`;
 }
 
-/** Stage 5 main page: current panel image (the selector and actions menu are placed by the caller). */
+/** Stage 5 main page: current panel image (the actions menu is placed by the caller). */
 export function characterMainView(s: CharacterMainState): { art: string; controls: string } {
   const art = s.image ? `<img src="${escape(s.image)}" alt="Current stage artwork" data-zoom>` : '<p class="placeholder">No artwork for this phase yet.</p>';
   return { art, controls: '' };

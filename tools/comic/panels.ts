@@ -1,5 +1,7 @@
 export interface PanelCharacter {
   character: string;
+  /** False for a role without a name, such as an unnamed barista. */
+  named?: boolean;
   action: string;
   mood: string;
   dialogue: string;
@@ -48,6 +50,8 @@ export interface Panel {
 export interface Panels {
   source: string;
   title: string;
+  /** Named characters mentioned in the situation who do not appear in the panels. */
+  mentioned_characters?: string[];
   /** Comic-wide image generation rules, added to every generation prompt and checked after generation. */
   generation_rules?: string;
   panels: Panel[];
@@ -106,6 +110,7 @@ function checkNumber(
 function validateCharacter(c: unknown, path: string, errors: string[]): void {
   if (!isObject(c)) return void errors.push(`${path} must be an object`);
   for (const key of ['character', 'action', 'mood', 'dialogue']) checkString(c, key, path, errors);
+  if (c.named !== undefined && typeof c.named !== 'boolean') errors.push(`${path}.named must be a boolean`);
 }
 
 function checkCoord(obj: Record<string, unknown>, key: string, path: string, errors: string[], positive: boolean): void {
@@ -185,6 +190,10 @@ export function validatePanels(text: string): string[] {
   checkString(data, 'source', 'panels', errors);
   checkString(data, 'title', 'panels', errors);
   checkString(data, 'generation_rules', 'panels', errors, true);
+  if (data.mentioned_characters !== undefined &&
+    (!Array.isArray(data.mentioned_characters) || data.mentioned_characters.some(name => typeof name !== 'string'))) {
+    errors.push('panels.mentioned_characters must be an array of names');
+  }
   if (!Array.isArray(data.panels)) {
     errors.push('panels.panels must be an array');
   } else {

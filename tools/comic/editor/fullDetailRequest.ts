@@ -21,7 +21,7 @@ import { detailComposition, type RequestImage } from './imageRequest';
 import { PanelError } from './panelEditor';
 import { panelVisualFields } from './panelRequest';
 import { contextDigests, preparedPrompt } from './promptReview';
-import { addLibraryReferences, REFERENCE_ROOT, stageReference } from './referenceChoice';
+import { addTextReferences, REFERENCE_ROOT, stageReference } from './referenceChoice';
 import { listReferences } from './referenceCompare';
 import { referenceSheet } from './referenceSlots';
 
@@ -114,12 +114,12 @@ function referenceSources(root: string, dir: string, ordered: { panel: Panel; nu
     const chosen = stageReference(dir, 5, number);
     if (chosen) sources.push({ path: join(library, chosen), role: `visual reference for panel ${number} (${basename(chosen)})` });
   }
-  addLibraryReferences(root, sources, visualText.join('\n'), 'panel description');
-  addLibraryReferences(root, sources, rules, 'comic rules');
+  addTextReferences(root, dir, sources, visualText.join('\n'), 'panel description');
+  addTextReferences(root, dir, sources, rules, 'comic rules');
   const unique = new Map<string, RequestImage>();
   const missing: string[] = [];
   for (const { path, role } of sources) {
-    const file = /\.(png|jpe?g|webp|gif)$/i.test(path) && confinedFile(library, path);
+    const file = /\.(png|jpe?g|webp|gif)$/i.test(path) && (confinedFile(library, path) ?? confinedFile(dir, path));
     if (!file) { missing.push(path); continue; }
     const existing = unique.get(file);
     if (!existing) unique.set(file, { path: file, role });

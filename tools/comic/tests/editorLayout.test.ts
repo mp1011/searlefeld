@@ -85,18 +85,18 @@ it('stage 6 does not use the character workspace', async () => {
 });
 
 const imageRegion = (html: string) => html.slice(html.indexOf('data-region="image"'), html.indexOf('data-region="prompt"'));
-it('stage 5 image region follows the Current Character selection', async () => {
+it('Panel Detail shows the whole panel and supports existing character links without a selector', async () => {
   const root = await characterFixture();
   const all = render(root, 'panel=1&stage=5');
   expect(imageRegion(all)).toContain('00_background_and_character.png');
-  expect(all).toContain('<option value="" selected>All</option>');
+  expect(all).not.toContain('<select name="character"');
   expect(all).not.toContain('>Edit ');
   const roko = render(root, 'panel=1&stage=5&character=roko');
   expect(imageRegion(roko)).toContain('00_character_roko_onepass.png');
-  expect(roko).toContain('<option value="roko" selected>Roko</option>');
+  expect(roko).not.toContain('<select name="character"');
   const unknown = render(root, 'panel=1&stage=5&character=nobody');
   expect(imageRegion(unknown)).toContain('00_background_and_character.png');
-  expect(unknown).toContain('<option value="" selected>All</option>');
+  expect(unknown).not.toContain('<select name="character"');
 });
 
 /** Image view switcher (subtask 03). */
@@ -122,7 +122,6 @@ it('view=measure shows the guide and keeps the Placed at note', async () => {
   const html = render(await measuredFixture(true), 'panel=1&stage=5&character=roko&view=measure');
   expect(imageRegion(html)).toContain('00_character_roko_guide.png'); expect(imageRegion(html)).toContain('Placed at 50 px tall');
   expect(active(html)).toBe('Measurement');
-  expect(html).toContain('name="view" value="measure"');
 });
 it('view=measure without a guide disables Measurement and falls back to Current', async () => {
   const html = render(await measuredFixture(false), 'panel=1&stage=5&character=roko&view=measure');

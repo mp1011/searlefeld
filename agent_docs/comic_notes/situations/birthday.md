@@ -10,8 +10,8 @@ Max: I know humans like sweaters so I made you this!
 
 Ailan: Oh, a paperclip chainmail!
 
-Roko: Here's a lock of geniune human hair!
+Roko: Here's a lock of geniune human hair.
 
 Ailan: I love it! Where did you find it?
 
-Roko: It used to belong to a guy who didn't contribute to my creation.
+Roko: It's original owner no longer has a need for hair, or most things.

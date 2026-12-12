@@ -1,0 +1,26 @@
+[
+  {
+    "id": "0376d127-2864-4ac5-9c83-25aff98c88d7",
+    "name": "ailan stand",
+    "character": "ailan",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 587.6,
+      "y": 879
+    },
+    "description": "standing, facing toward the horizon"
+  },
+  {
+    "id": "ce0e6013-5606-4788-9809-ebfd663d518b",
+    "name": "jenna stand",
+    "character": "jenna",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 750.9,
+      "y": 764.9
+    },
+    "description": "standing in the street facing the direction toward the camera"
+  }
+]

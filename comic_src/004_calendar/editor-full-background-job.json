@@ -1,0 +1,8 @@
+{
+  "id": "full-background/004_calendar",
+  "comic": "004_calendar",
+  "kind": "full-background",
+  "source": "agent_docs/comic_notes/situations/calendar.md",
+  "state": "succeeded",
+  "prompts": []
+}

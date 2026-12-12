@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { characterActionsMenu, characterMainView, characterSelectorView, characterSlug } from '../editor/characterMain';
+import { characterActionsMenu, characterMainView, characterSlug } from '../editor/characterMain';
 
 const state = (over: Partial<Parameters<typeof characterMainView>[0]> = {}) => ({
   base: '/comics/000_test', token: '<input type="hidden" name="panel" value="1">', hiddenStage: '<input type="hidden" name="stage" value="5">', panel: 1,
@@ -57,20 +57,3 @@ it('character: Reposition when extracted, Back to Render when accepted', () => {
 });
 
 it('slugs names', () => { expect(characterSlug(' Bea  Smith!')).toBe('bea-smith'); });
-
-
-const chars = [{ character: 'Ailan' }, { character: 'Bea Smith' }];
-it('selector lists All plus each character and preselects All when none is selected', () => {
-  const html = characterSelectorView({ base: '/comics/x', panel: 2, characters: chars, selected: -1 });
-  expect(html).toContain('<option value="" selected>All</option>');
-  expect(html).toContain('<option value="ailan">Ailan</option>');
-  expect(html).toContain('<option value="bea-smith">Bea Smith</option>');
-  expect(html).toContain('method="get"'); expect(html).toContain('name="panel" value="2"');
-  expect(html).not.toContain('>Edit ');
-  expect(html).not.toContain('<button'); expect(html).toContain('<select name="character" data-autosubmit>');
-});
-it('selector preselects the selected character by slug', () => {
-  const html = characterSelectorView({ base: '/comics/x', panel: 1, characters: chars, selected: 1 });
-  expect(html).toContain('<option value="bea-smith" selected>Bea Smith</option>');
-  expect(html).not.toContain('value="" selected');
-});

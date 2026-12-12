@@ -9,7 +9,7 @@ import { prepareOnepass, type OnepassPlan } from './characterOnepass';
 import { parseAdditions, templatePreparationPrompt, withUserInstruction } from './imageRequest';
 import { generateReviewedImage, MAX_REFERENCE_IMAGES, recoverReviewedImage, reviewedSaveRecovery } from '../reviewedImage';
 import { assertPromptCurrent, contextDigests, panelImageCatalog, preparationPrompt, preparedPrompt, promptInput, reviewContents, type PreparedPrompt } from './promptReview';
-import { addLibraryReferences, referenceNote, stageReference, REFERENCE_ROOT } from './referenceChoice';
+import { addTextReferences, referenceNote, stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { prepareTweak } from './characterTweak';
 import { prepareExtraction, publishExtraction } from './extractCharacter';
 import { PanelError } from './panelEditor';
@@ -40,7 +40,8 @@ export type ReviewRun = (prompt: string, label: string, hooks?: Pick<RunHooks, '
 export function panelPrompt(root: string, { plan, request, flow }: CharacterPromptReview): { request: PreparedPrompt; missing: string[] } {
   if (flow === 'full-detail') return { request, missing: request.missingReferences ?? [] };
   const referenceRoot = join(root, REFERENCE_ROOT);
-  const required = new Set(plan.inputs.filter(({ path }) => {
+  const required = new Set(plan.inputs.filter(({ path, role }) => {
+    if (role.startsWith('visual reference from ')) return false;
     const rel = relative(referenceRoot, path);
     return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`);
   }).map(({ path }) => path));
@@ -150,8 +151,8 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
       ? await prepareOnepass(root, job.comic, job.panel!, job.onepass.character, text, previous ? { current: previous } : undefined, true)
       : prepareCharacterScene(root, job.comic, job.panel!, text, !!previous);
     try {
-      addLibraryReferences(root, plan.inputs, text, 'user instruction');
-      addLibraryReferences(root, plan.inputs, rules, 'comic rules');
+      addTextReferences(root, dir, plan.inputs, text, 'user instruction');
+      addTextReferences(root, dir, plan.inputs, rules, 'comic rules');
       const request = await prepareReferenceSlots(root, dir, plan, preparedPrompt(root, dir, { prompt: plan.prompt, inputs: plan.inputs, destination: plan.destination, options: {}, unresolved: [] }, plan.destination));
       assertReviewContext(root, job, plan);
       return { flow: 'basic', plan, request, target: plan.fullComic?.source ?? target };
@@ -169,8 +170,8 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
     ...(previous ? [{ path: previous, role: 'image to modify' }] : []),
     { path: background, role: 'panel background' },
   ];
-  addLibraryReferences(root, inputs, text, 'user instruction');
-  addLibraryReferences(root, inputs, rules, 'comic rules');
+  addTextReferences(root, dir, inputs, text, 'user instruction');
+  addTextReferences(root, dir, inputs, rules, 'comic rules');
   const destination = join(dir, `${randomUUID()}.basic.png`);
   const plan = { prompt, destination, inputs, temporaryInputs: [], context: contextDigests(dir, watched) };
   try {
@@ -214,10 +215,11 @@ export async function prepareCharacterPrompt(root: string, job: Job, run: Review
     const reference = stageReference(dir, 5, job.panel!);
     if (reference) plan.inputs.push({ path: join(root, REFERENCE_ROOT, reference), role: 'user-chosen visual reference' });
     const rules = readGenerationRules(dir);
-    addLibraryReferences(root, plan.inputs, plan.request?.userInstruction ?? '', 'user instruction');
-    addLibraryReferences(root, plan.inputs, rules, 'comic rules');
+    addTextReferences(root, dir, plan.inputs, plan.request?.userInstruction ?? '', 'user instruction');
+    addTextReferences(root, dir, plan.inputs, rules, 'comic rules');
     if (plan.request) {
-      const available = plan.available ?? [];
+      const attached = new Set(plan.inputs.map(({ path }) => path));
+      const available = (plan.available ?? []).filter(({ path }) => !attached.has(path));
       const additions = await runTemplatePreparation(root, dir, plan, available, output, run);
       assertReviewContext(root, job, plan);
       const moved = available.filter(a => additions.attach.includes(a.path)), rest = available.filter(a => !additions.attach.includes(a.path));

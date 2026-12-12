@@ -118,7 +118,7 @@ function generalRules(f: ImageRequestFields): string[] {
     '- Keep every detail of the attached scene that remains inside the frame — small fixtures, outlets, trim, wall decorations, furniture, clutter and lighting — unchanged in appearance, size and placement. Do not move off-camera objects into view.',
     ...(names.includes('roko') ? ['- Roko\'s two main crown horns sweep backward toward the rear of his skull, away from his forehead, eyes and nose; the tips never curl forward over his face. Keep the smaller lateral horns. "Backward" follows his head through every turn, tilt and slouch, not a fixed page direction.'] : []),
     ...(names.includes('chinese room') ? ['- Chinese Room is only the wall monitor, with his face drawn as printer dots on it. Do not draw a free-standing body; the human behind the wall stays unseen.'] : []),
-    ...(!characterTarget(f) ? ['- No characters other than those listed under **Characters** (and any already in the scene image).'] : []),
+    ...(f.subject !== 'scene' && !characterTarget(f) ? ['- No characters other than those listed under **Characters** (and any already in the scene image).'] : []),
   ];
 }
 
@@ -144,12 +144,13 @@ export function renderImagePrompt(f: ImageRequestFields): string {
   if (f.operation === 'extract') return renderExtractionPrompt(f);
   const target = characterTarget(f);
   const basis = basisImage(f);
+  const panelSize = f.subject === 'scene' ? '' : `\n\nThe panel is ${f.panelWidth}% of the page wide and ${f.panelHeight}% tall; the image is ${f.imageWidth}x${f.imageHeight} px.`;
   const task = target ? ` to ${characterChange(f)} ${target} in the complete scene` : '';
   const out: string[] = [
     `Create one image for ${f.panelNumber > 0 ? `panel ${f.panelNumber} of` : 'the finished, stitched strip of'} the comic "${f.comicTitle}"${task}. The attached images and the sections below are everything you need. Use your image-generation tool to draw the image; do not paste, composite or retouch pixels with code or an image editor.`,
     ...scopeSection(f),
     precedenceSection(f),
-    `# Panel\n${f.panelDescription.trim() || 'No description.'}${target ? '\n\nThis describes the whole finished panel. Follow Scope for the cast in this request.' : ''}\n\nThe panel is ${f.panelWidth}% of the page wide and ${f.panelHeight}% tall; the image is ${f.imageWidth}x${f.imageHeight} px.`,
+    `# Panel\n${f.panelDescription.trim() || 'No description.'}${target ? '\n\nThis describes the whole finished panel. Follow Scope for the cast in this request.' : ''}${panelSize}`,
     ...(f.characters.length ? [`# Characters\n${f.characters.map(c => [`## ${c.name}`, `- **Action:** ${c.action.trim() || 'none'}`, `- **Mood:** ${c.mood.trim() || 'neutral'}`, ...(c.look ? [`- **Look:** ${c.look}`] : []), `- **Identity:** match the attached reference sheet for ${c.name} in face, proportions and colours.`].join('\n')).join('\n\n')}`] : []),
   ];
   if (f.otherCharacters.length) out.push(`## Other character measurements\nThese boxes guide relative scale. The ${basis} determines which characters are present.\n${f.otherCharacters.map(o => `- ${o.name} (${o.posture}): box ${box(o)}.`).join('\n')}`);
@@ -157,7 +158,9 @@ export function renderImagePrompt(f: ImageRequestFields): string {
   if (f.committedPlacement) composition.push(!target && !f.panelBounds ? detailComposition : placementComposition);
   if (f.placement) composition.push(`${f.placement.name} is ${f.placement.posture}. Their whole figure must fit the box ${box(f.placement)}, so they are ${rounded(f.placement.height)} px tall in total, with their feet at (${rounded(f.placement.feetX)}, ${rounded(f.placement.feetY)}). The ${f.panelBounds ? 'Character Measurement image' : 'attached placement guide'} shows the selected character as a translucent silhouette and other measured characters as outlined boxes. Use it only for position and size, not appearance; do not copy the silhouette or outlines into the image.`);
   if (f.frontLayers.length) composition.push(`## In front of the character\nThese parts of the scene sit in front of the character and must partly hide them where they overlap. Each is attached as a transparent layer of the same scene:\n${f.frontLayers.map(l => `- ${l.label} (layer ${l.order})`).join('\n')}`);
-  if (f.operation === 'render' || (f.subject && f.subject !== 'scene')) {
+  if (f.subject === 'scene' && !target) {
+    composition.push(`## Preserve the background unless change is necessary\nRefine the characters in the ${basis} as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where a character or a prop physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, colours and lighting exactly as they are.`);
+  } else if (f.operation === 'render' || (f.subject && f.subject !== 'scene')) {
     const integration = f.committedPlacement ? `Refine ${target ?? 'the characters'} in the ${basis}` : target ? `Integrate the ${f.operation === 'tweak' ? 'revised' : 'new'} ${target} into the ${basis}` : 'Draw the character into the attached scene image';
     const preserve = !target && f.committedPlacement ? 'colours and lighting' : `colours, lighting and ${target ? 'other characters' : 'any characters'} already present`;
     composition.push(`## Keep the scene unchanged\n${integration} as a natural part of it, matching its perspective, lighting, colours, linework and rendering style. Change background pixels only where the character physically affects them: contact and cast shadows that match the scene lighting, and local deformations such as a cushion compressing under their weight. Keep the composition, objects, ${preserve} exactly as they are.`);

@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EditorJobs } from '../editor/jobs';
@@ -64,6 +64,80 @@ it('rejects escaping sources before scaffolding', () => {
   const { jobs } = setup(async () => ({ exitCode: 0, output: '' }));
   expect(() => jobs.start('../secret.md')).toThrow();
 });
+it.each([true, false])('resumes the new character review after restart and requires a choice (%s)', async approve => {
+  let calls = 0;
+  const { root, jobs, codex } = setup(async dir => {
+    calls++;
+    fill(dir);
+    const path = join(dir, 'panels.json');
+    const draft = JSON.parse(readFileSync(path, 'utf8'));
+    draft.panels[0].characters = ['Jenna Lane', 'jenna_lane', 'Max', 'Micah'].map(character => ({ character, action: '', mood: '', dialogue: '' }));
+    draft.mentioned_characters = ['Jo'];
+    writeFileSync(path, JSON.stringify(draft));
+    return { exitCode: 0, output: '' };
+  });
+  const refs = join(root, 'agent_docs/comic_notes/reference_images/character');
+  mkdirSync(refs, { recursive: true });
+  writeFileSync(join(refs, 'character_sizes.json'), JSON.stringify({ characters: { Micah: { standingCm: 172 } } }));
+  const job = jobs.start(source);
+  const path = `/jobs/${job.id}`;
+  const statusFile = join(root, 'comic_src', job.comic, 'status.json');
+  const cast = join(root, 'agent_docs/comic_notes/characters/secondary characters');
+  await finished(jobs, job.id);
+  const reopened = new EditorJobs(root, codex);
+  expect(JSON.parse(readFileSync(statusFile, 'utf8')).stage).toBe(2);
+  expect(routeActions(reopened, 'GET', `/comics/${job.comic}`).location).toBe(path);
+  const review = String(routeActions(reopened, 'GET', path).body);
+  expect(String(routeActions(reopened, 'GET', '/new').body)).toContain('Review new characters');
+  expect(review.match(/<li>Jenna Lane<\/li>/g)).toHaveLength(1);
+  expect(review).toContain('<li>Jo</li>');
+  expect(review).not.toMatch(/<li>(Max|Micah|jenna_lane)<\/li>/);
+  expect(existsSync(cast)).toBe(false);
+  const revision = review.match(/name="revision" value="([^"]+)"/)?.[1];
+  expect(revision).toBeTruthy();
+  const action = `${path}/characters`;
+  const body = new URLSearchParams({ choice: approve ? 'add' : 'skip', revision: revision! }).toString();
+  expect(routeActions(reopened, 'POST', action, 'choice=add&revision=stale').status).toBe(409);
+  expect(existsSync(cast)).toBe(false);
+  expect(routeActions(reopened, 'POST', action, body).location).toBe(`/comics/${job.comic}`);
+  expect(JSON.parse(readFileSync(statusFile, 'utf8')).stage).toBe(3);
+  expect(routeActions(reopened, 'GET', path).location).toBe(`/comics/${job.comic}`);
+  if (approve) {
+    expect(readdirSync(cast).sort()).toEqual(['jenna-lane.md', 'jo.md']);
+    expect(readFileSync(join(cast, 'jenna-lane.md'), 'utf8')).toContain('# Jenna Lane');
+  } else expect(existsSync(cast)).toBe(false);
+  expect(calls).toBe(1);
+});
+
+it('asks again when panel edits introduce a different character during review', async () => {
+  const { root, jobs } = setup(async dir => {
+    fill(dir);
+    const path = join(dir, 'panels.json');
+    const draft = JSON.parse(readFileSync(path, 'utf8'));
+    draft.mentioned_characters = ['Jenna'];
+    writeFileSync(path, JSON.stringify(draft));
+    return { exitCode: 0, output: '' };
+  });
+  const job = jobs.start(source);
+  await finished(jobs, job.id);
+  const path = `/jobs/${job.id}`;
+  const submitReview = () => {
+    const page = String(routeActions(jobs, 'GET', path).body);
+    const revision = page.match(/name="revision" value="([^"]+)"/)![1];
+    return routeActions(jobs, 'POST', `${path}/characters`, new URLSearchParams({ choice: 'add', revision }).toString());
+  };
+  const panelsFile = join(root, 'comic_src', job.comic, 'panels.json');
+  const draft = JSON.parse(readFileSync(panelsFile, 'utf8'));
+  draft.mentioned_characters = ['Jo'];
+  writeFileSync(panelsFile, JSON.stringify(draft));
+  const cast = join(root, 'agent_docs/comic_notes/characters/secondary characters');
+  expect(submitReview().location).toBe(path);
+  expect(existsSync(cast)).toBe(false);
+  expect(routeActions(jobs, 'GET', path).body).toContain('<li>Jo</li>');
+  expect(submitReview().location).toBe(`/comics/${job.comic}`);
+  expect(readdirSync(cast)).toEqual(['jo.md']);
+});
+
 it('renders selection, pending, failure and retry, with read-only refresh and a success redirect', async () => {
   let valid = false; let calls = 0;
   const { jobs } = setup(async dir => { calls++; if (valid) fill(dir); else throw new Error('offline'); return { exitCode: 0, output: '' }; });

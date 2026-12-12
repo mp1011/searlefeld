@@ -19,6 +19,11 @@
       "standingCm": 172,
       "sittingCm": 146,
       "secondary": true
+    },
+    "Jenna": {
+      "standingCm": 173,
+      "sittingCm": 126,
+      "secondary": true
     }
   }
 }

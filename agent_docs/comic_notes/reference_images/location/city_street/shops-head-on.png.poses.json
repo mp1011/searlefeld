@@ -1,0 +1,26 @@
+[
+  {
+    "id": "9767520c-b1ee-4030-9df7-ceca179bb9b7",
+    "name": "ailan stand",
+    "character": "ailan",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 581.4250000000001,
+      "y": 859.275
+    },
+    "description": "standing facing right"
+  },
+  {
+    "id": "469d8e3d-4644-4bbe-a27e-3fca138e700c",
+    "name": "jenna stand",
+    "character": "jenna",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 895.5,
+      "y": 868.9
+    },
+    "description": "jenna should be facing left"
+  }
+]

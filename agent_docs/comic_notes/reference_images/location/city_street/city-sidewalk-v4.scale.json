@@ -1,0 +1,37 @@
+{
+  "source": "city_street/city-sidewalk-v4.png",
+  "quad": [
+    {
+      "x": 789,
+      "y": 775.4
+    },
+    {
+      "x": 1055.2,
+      "y": 776.7
+    },
+    {
+      "x": 1017.4,
+      "y": 856.3
+    },
+    {
+      "x": 670.2,
+      "y": 853.7
+    }
+  ],
+  "widthCm": 100,
+  "depthCm": 100,
+  "origin": "ai",
+  "updated": "2026-12-10T20:56:55.716Z",
+  "verticalRef": {
+    "base": {
+      "x": 495,
+      "y": 754
+    },
+    "top": {
+      "x": 495,
+      "y": 326
+    },
+    "heightCm": 210,
+    "label": "Cafe entrance door"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "source": "city_street/city-sidewalk-v4.png",
+  "region": {
+    "x": 44,
+    "y": 31,
+    "width": 1023,
+    "height": 870
+  },
+  "blur": {
+    "_base": 0
+  }
+}

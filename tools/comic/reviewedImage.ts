@@ -197,7 +197,7 @@ export function generationPrompt(request: PreparedPrompt, destination = request.
   return [
     mode === 'basic'
       ? 'GENERATE BASIC IMAGE. Invoke your existing image-generation tool once with the prompt string verbatim, the listed image inputs and the supplied options. '
-        + (request.referenceSlots ? 'Use exactly the listed attachments. ' : `Attach any additional reference images explicitly supplied by path in the prompt. Use at most ${MAX_REFERENCE_IMAGES} attachments total, including the listed inputs. `)
+        + (request.referenceSlots ? 'Use exactly the listed attachments. Images named in a reference sheet’s tile legend are already supplied. ' : `Attach any additional reference images explicitly supplied by path in the prompt. Use at most ${MAX_REFERENCE_IMAGES} attachments total, including the listed inputs. `)
         + 'Proceed with the supplied images even if the prompt mentions a reference without giving its path. Skip reference review and lookup. Use only the supplied images and instructions.'
       : 'GENERATE REVIEWED IMAGE. The user explicitly approved the request below. Invoke your existing image-generation tool using the prompt string verbatim and exactly the ordered image inputs and options. Do not reinterpret, expand, append visual instructions, select extra references, or use a different AI/provider. Do not run another image call or a repair automatically. If these values cannot be used, stop and report the problem for renewed review.',
     ...(allowMissingReferences && mode === 'reviewed' ? [missingPolicy] : []),

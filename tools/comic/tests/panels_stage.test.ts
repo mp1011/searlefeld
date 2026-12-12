@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -40,17 +40,37 @@ function stub(comicDir: string, outputs: string[]) {
   return { codex, prompts };
 }
 
-function run(comicDir: string, codex: Codex, answers: string[] = []) {
+function run(comicDir: string, codex: Codex, answers: string[] = [], onQuestion?: (question: string) => void) {
   const logs: string[] = [];
   const ctx: StageContext = {
     comicDir, status: readStatus(comicDir), codex,
-    ask: async () => answers.shift() ?? '3', log: (m) => logs.push(m),
+    ask: async (question) => { onQuestion?.(question); return answers.shift() ?? '3'; }, log: (m) => logs.push(m),
   };
   return panelDescriptionsStage(ctx).then((status) => ({ status, logs }));
 }
 
 describe('panelDescriptionsStage', () => {
   const good = JSON.stringify(validPanels());
+
+  it.each([true, false])('asks about a new character and writes a cast note only on approval (%s)', async approve => {
+    const { root, comicDir } = setup();
+    const draft = validPanels();
+    draft.panels[0].characters.push({ character: 'Jenna', action: 'Listens', mood: 'Curious', dialogue: '' });
+    draft.panels[1].characters.push({ character: 'Barista', action: 'Works', mood: '', dialogue: '', named: false });
+    const { codex } = stub(comicDir, [JSON.stringify(draft)]);
+    const questions: string[] = [];
+    const note = join(root, 'agent_docs/comic_notes/characters/secondary characters/jenna.md');
+    const { status } = await run(comicDir, codex, [approve ? '1' : '2'], question => {
+      expect(existsSync(note)).toBe(false);
+      questions.push(question);
+    });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toContain('Jenna');
+    expect(questions[0]).not.toMatch(/Barista|Max/);
+    expect(status.stage).toBe(3);
+    expect(existsSync(note)).toBe(approve);
+    if (approve) expect(readFileSync(note, 'utf8')).toContain('# Jenna');
+  });
 
   it('advances to stage 3 after one Codex call on valid output', async () => {
     const { comicDir } = setup();
