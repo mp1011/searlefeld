@@ -1,0 +1,13 @@
+{
+  "source": "city_street/city-sidewalk-v4.png",
+  "name": "storefronts",
+  "order": 4,
+  "region": {
+    "x": 4,
+    "y": 1,
+    "width": 957,
+    "height": 930
+  },
+  "prompt": "Storefronts, including window edges and the decorative plants. The glass part of the window will be transparent. Layer will be used for characters inside the stores.",
+  "created": "2026-12-12T23:15:07.139Z"
+}

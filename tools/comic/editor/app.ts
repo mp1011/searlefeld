@@ -27,6 +27,7 @@ import { AUTOSUBMIT_SCRIPT } from './characterMain';
 import { PROMPT_REVIEW_SCRIPT } from './promptReview';
 import { stageReference, REFERENCE_ROOT } from './referenceChoice';
 import { comparisonOptions, libraryOptions, COMPARISON_SCRIPT, type Comparison } from './comparison';
+import { ANONYMOUS_BASE, ANONYMOUS_SCRIPT, ANONYMOUS_SCRIPT_URL, anonymousGallery } from './anonymousCharacters';
 
 export interface Comic {
   name: string;
@@ -153,6 +154,7 @@ export interface EditorResponse { status: number; type: string; body: string | B
 export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
   const html = (status: number, title: string, body: string): EditorResponse => ({ status, type: 'text/html; charset=utf-8', body: page(title, body) });
   try {
+    if (rawPath.split('?')[0] === ANONYMOUS_SCRIPT_URL) return { status: 200, type: 'text/javascript; charset=utf-8', body: ANONYMOUS_SCRIPT };
     const parts = rawPath.split('?')[0].split('/').slice(1).map(decodeURIComponent);
     if (parts.some(part => /[\\/:\0]/.test(part) || part === '.' || part === '..')) return html(404, 'Not found', 'Path not found.');
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'region.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: REGION_SCRIPT };
@@ -167,6 +169,7 @@ export function routeEditor(repoRoot: string, rawPath: string): EditorResponse {
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'floor-scale.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: FLOOR_SCALE_SCRIPT };
     if (parts.length === 1 && parts[0] === MEASURE_BASE.slice(1)) return html(200, 'Background Measurement', floorScaleView(repoRoot, new URL(rawPath, 'http://local').searchParams.get('source') ?? ''));
     if (parts.length === 1 && parts[0] === 'character-sizes') return html(200, 'Character Sizes', characterSizesView(repoRoot));
+    if (rawPath.split('?')[0] === ANONYMOUS_BASE) return html(200, 'Anonymous Characters', anonymousGallery(repoRoot));
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'autosubmit.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: AUTOSUBMIT_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'spinner.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: SPINNER_SCRIPT };
     if (parts[0] === 'assets' && parts.length === 2 && parts[1] === 'measure.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: MEASURE_SCRIPT };

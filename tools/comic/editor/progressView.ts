@@ -73,6 +73,7 @@ function failureOutputView(job: Job): string {
 
 /** URL of the held candidate image, if any. */
 export function candidateUrl(job: Job): string | undefined {
+  if (job.state === 'running' && !job.tweaking) return undefined;
   const files = job.candidate?.files ?? [];
   const shown = files[files.length - 1];
   if (!shown) return undefined;

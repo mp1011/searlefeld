@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { routeActions } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
 import { routeEditor } from '../editor/app';
 import { validCharacter } from '../characterValidity';
+import * as detailStrip from '../detailStrip';
 
 import { withPreparedPrompt, submitPreparedPrompt } from './promptReviewAgent';
 const roots: string[] = [];
@@ -58,6 +59,30 @@ it('saves a regenerated character scene immediately, keeps the previous one and 
   const page = String(routeEditor(jobs.root, '/comics/000_test?panel=1&stage=5').body);
   expect(page).not.toContain('/accept"'); expect(page).not.toContain('/reject"');
   expect(page).not.toContain('Tweak Image');
+});
+
+it('keeps polling until automatic publication finishes, then serves the saved render', async () => {
+  const { dir, blue, jobs } = await fixture();
+  writeFileSync(join(dir, '00_background.png'), blue);
+  const publish = detailStrip.preparePanelDetail;
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  const saving = vi.spyOn(detailStrip, 'preparePanelDetail').mockImplementation(async (...args) => {
+    await paused;
+    return publish(...args);
+  });
+  try {
+    routeActions(jobs, 'POST', '/comics/000_test/character', form(dir));
+    await expect.poll(() => saving.mock.calls.length).toBe(1);
+    expect(jobs.progress('000_test')).toMatchObject({ busy: true, state: 'running' });
+    expect(String(routeActions(jobs, 'GET', '/jobs/000_test').body)).not.toContain('/.candidates/');
+  } finally {
+    resume();
+    saving.mockRestore();
+    await expect.poll(() => jobs.get('000_test').state).toBe('succeeded');
+  }
+  expect(routeActions(jobs, 'GET', '/jobs/000_test').location).toBe('/comics/000_test?panel=1&stage=5');
+  expect(routeActions(jobs, 'GET', '/assets/comics/000_test/00_background_and_character.png').body).toEqual(blue);
 });
 
 it.each([true, false])('publishes a character scene (cast=%s) and speech immediately', async cast => {

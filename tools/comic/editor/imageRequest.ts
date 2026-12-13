@@ -30,6 +30,7 @@ export interface ImageRequestFields {
   /** Location of the isolated panel within the full-comic reference. */
   panelBounds?: { left: number; top: number; width: number; height: number };
   committedPlacement?: boolean;
+  anonymousPlacements?: string;
   characters: RequestCharacter[];
   otherCharacters: RequestBox[];
   /** Set for a single-character render/tweak, even if the panel has no other listed characters. */
@@ -76,7 +77,8 @@ function scopeSection(f: ImageRequestFields): string[] {
   const absent = others ? ` Do not add ${others} if absent from the ${basis}.` : '';
   const presence = f.committedPlacement ? 'Use the Panel Basis Image to determine which other characters are present.' : `Use the ${basis} to determine who is already present. Panel descriptions, placement guides and reference images do not establish presence.`;
   const cast = target ? `${target} is the only character to ${characterChange(f)}. Keep every other character visible in the ${basis} in the complete output scene, preserving their appearance, pose, position and props. Do not introduce any other characters.${absent} ${presence} This scope overrides the User Instruction and all sections below.` : '';
-  return limits || cast ? [`# Scope\n${[limits, cast].filter(Boolean).join('\n\n')}`] : [];
+  const anonymous = f.anonymousPlacements ? 'Follow the **Anonymous placements** section for each anonymous character’s position and on-screen size. Keep both fixed when applying action, pose or revision instructions.' : '';
+  return limits || cast || anonymous ? [`# Scope\n${[limits, cast, anonymous].filter(Boolean).join('\n\n')}`] : [];
 }
 
 /** Numbered priority layers; every section the prompt renders belongs to exactly one of them (Output is technical and always applies). */
@@ -84,7 +86,7 @@ function precedenceSection(f: ImageRequestFields): string {
   const tweak = f.operation === 'tweak';
   const hasComposition = !!f.placement || f.frontLayers.length > 0 || f.operation === 'render' || tweak || (!!f.subject && f.subject !== 'scene');
   const layers = [
-    ...(f.panelBounds || characterTarget(f) ? ['**Scope** — where the image may be edited, which character may be added or revised, and which existing characters must be retained.'] : []),
+    ...(f.panelBounds || characterTarget(f) || f.anonymousPlacements ? ['**Scope** — required placements and limits on what may change.'] : []),
     tweak ? '**User Instruction** and **Revision** — the requested change to the previous image. The previous image is only the starting point: its details are kept only where they do not conflict with this layer or the layers above it, and the requested change may adjust connected body parts as needed for a natural result.' : "**User Instruction** — the user's request for this image.",
     ...(hasComposition ? ['**Composition** — the current scene (its camera angle, perspective and environment), placement and scale. The scene decides perspective unless the User Instruction explicitly asks otherwise; earlier panels or the previous image never override it.'] : []),
     '**Panel** and **Characters** — what this panel of the comic calls for.',
@@ -98,7 +100,7 @@ function attachmentRoles(f: ImageRequestFields): string {
   const cast = characterTarget(f);
   const sceneRole = cast ? 'supplies the existing cast, scene, camera angle, perspective and environment.' : 'supplies the current camera angle, perspective and environment.';
   return ['# Attached Images',
-    f.committedPlacement && !cast && !f.panelBounds ? '- Background with Characters: use character position and size. Background without Characters: preserve this clean background, including when repositioning characters.' : f.committedPlacement ? '- Panel Basis Image: the committed placement supplies the intended composition, including the scene and visible characters.' : f.panelBounds ? `- Panel Basis Image: ${sceneRole}` : `- Scene: ${sceneRole}`,
+    f.committedPlacement && !cast && !f.panelBounds ? '- Background with Characters: use character position and size. Background without Characters: use this clean background to restore any areas revealed by redrawing a character.' : f.committedPlacement ? '- Panel Basis Image: the committed placement supplies the intended composition, including the scene and visible characters.' : f.panelBounds ? `- Panel Basis Image: ${sceneRole}` : `- Scene: ${sceneRole}`,
     ...(f.panelBounds ? ['- Full Comic: supplies continuity across panels.'] : []),
     ...(f.operation === 'tweak' && (f.committedPlacement || !f.panelBounds)
       ? [f.committedPlacement ? '- Previous image: supplies the appearance to revise.' : '- Previous image: supplies the starting character; it does not fix the pose or camera angle.'] : []),
@@ -151,6 +153,7 @@ export function renderImagePrompt(f: ImageRequestFields): string {
     ...scopeSection(f),
     precedenceSection(f),
     `# Panel\n${f.panelDescription.trim() || 'No description.'}${target ? '\n\nThis describes the whole finished panel. Follow Scope for the cast in this request.' : ''}${panelSize}`,
+    ...(f.anonymousPlacements ? [`## ${f.anonymousPlacements}`] : []),
     ...(f.characters.length ? [`# Characters\n${f.characters.map(c => [`## ${c.name}`, `- **Action:** ${c.action.trim() || 'none'}`, `- **Mood:** ${c.mood.trim() || 'neutral'}`, ...(c.look ? [`- **Look:** ${c.look}`] : []), `- **Identity:** match the attached reference sheet for ${c.name} in face, proportions and colours.`].join('\n')).join('\n\n')}`] : []),
   ];
   if (f.otherCharacters.length) out.push(`## Other character measurements\nThese boxes guide relative scale. The ${basis} determines which characters are present.\n${f.otherCharacters.map(o => `- ${o.name} (${o.posture}): box ${box(o)}.`).join('\n')}`);
@@ -168,7 +171,7 @@ export function renderImagePrompt(f: ImageRequestFields): string {
   if (composition.length) out.push(`# Composition\n${composition.join('\n\n')}`);
   if (f.operation === 'tweak') out.push(target
     ? `# Revision\nStart with ${target} as shown in the ${f.panelBounds && !f.committedPlacement ? basis : 'previous image'}. Apply the **User Instruction** to ${target} and return the complete scene based on the ${basis}. Follow **Scope** for all other characters.`
-    : `# Revision\nThe attached ${f.panelBounds ? 'Panel Basis Image' : 'previous image'} is the current version of this panel's ${f.subject || 'image'}. Produce a revised version of it: keep what it shows except what the **User Instruction** changes, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
+    : `# Revision\nThe attached ${f.panelBounds ? 'Panel Basis Image' : 'previous image'} is the current version of this panel's ${f.subject || 'image'}. Produce a revised version of it: keep what it shows except what the **User Instruction** changes${f.anonymousPlacements ? ' or the **Anonymous placements** instructions require you to redraw' : ''}, and where a kept detail conflicts with a higher layer, the higher layer wins.`);
   if (f.operation === 'render' || f.operation === 'tweak') out.push(attachmentRoles(f));
   out.push(`# General Instructions\n${generalRules(f).join('\n')}`);
   out.push(`# User Instruction\n${f.userInstruction.trim() || 'None. Follow the sections above.'}`);

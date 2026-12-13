@@ -155,6 +155,54 @@ it('allows Continue when the selection keeps every panel', async () => {
   expect(readFileSync(join(f.dir, speechLayerFileName(1)))).toEqual(f.speech);
 });
 
+it.each([
+  'unchanged', 'placement instructions changed', 'stance artwork changed',
+])('reviews anonymous placements in regenerated panels with %s', async change => {
+  const f = await fixture(3);
+  f.comic.panels.forEach(panel => { panel.characters = []; panel.background.reference = ''; });
+  f.add('panels.json', Buffer.from(JSON.stringify(f.comic)));
+  f.prerequisites();
+  const kept = await image('magenta');
+  f.add(characterFileName(0), kept);
+  const save = (i: number, instructions: string, stance = 'stand', identifier = 'guest') => f.add(
+    placementFileName(i).replace(/\.png$/, '.json'), Buffer.from(JSON.stringify({
+      source: 'room.png', positions: [], anonymous: [
+        { id: 'guest-a', identifier, stance, anchor: { x: 1, y: 5 }, heightPx: 4, layerOrder: 0, instructions },
+        ...(i === 2 ? [{ id: 'guest-b', identifier, stance: 'sit', anchor: { x: 0, y: 4 }, heightPx: 4, layerOrder: 1, instructions: 'Check the news' }] : []),
+      ],
+    })),
+  );
+  save(0, 'Omit this instruction', 'stand', 'missing');
+  save(1, 'Hold the phone');
+  save(2, 'Wait by the door');
+  f.reference('character/background/anonymous/guest_stand.png', await image('red'));
+  f.reference('character/background/anonymous/guest_sit.png', await image('lime'));
+  const html = String((await f.get(selection)).body);
+  expect(await f.post({ revision: revision(html), 'panel.1': 'keep' })).toMatchObject({ status: 303 });
+  const { request } = f.jobs.get('000_test').promptReview!;
+  expect(request.prompt).toMatch(/Panel 1 is already drawn[^\n]*continuity/);
+  expect(request.prompt.split('Replace every anonymous placeholder cutout with a newly drawn character')).toHaveLength(3);
+  expect(request.prompt.split('Background with Characters fixes the position and on-screen size of each anonymous character')).toHaveLength(3);
+  expect(request.prompt).toMatch(/### Panel 2[^]*Hold the phone[^]*### Panel 3[^]*Wait by the door[^]*Check the news/);
+  expect(request.prompt).not.toMatch(/Omit this instruction|tile 3/);
+  const sheet = request.inputs.find(input => input.role.startsWith('Character Reference:'))!;
+  const pixel = async (left: number) => [...await sharp(sheet.path).extract({ left, top: 600, width: 1, height: 1 }).removeAlpha().raw().toBuffer()];
+  expect(await pixel(600)).toEqual([255, 0, 0]);
+  expect(await pixel(1800)).toEqual([0, 255, 0]);
+  if (change !== 'unchanged') {
+    if (change === 'placement instructions changed') save(1, 'Answer the phone');
+    else f.reference('character/background/anonymous/guest_stand.png', await image('yellow'));
+    const result = await f.reviewPost('submit', { revision: request.revision });
+    expect(result.status).toBe(409);
+    expect(String(result.body)).toMatch(/changed.*prepare a new image request/i);
+    expect(f.generated).toHaveLength(0);
+    return;
+  }
+  expect(await f.reviewPost('submit', { revision: request.revision })).toMatchObject({ status: 303 });
+  await vi.waitFor(() => expect(f.jobs.get('000_test').state).toBe('succeeded'));
+  expect(await pixels(await crop(readFileSync(join(f.dir, 'full_detail.png')), 0))).toEqual(await pixels(await crop(kept, 0)));
+});
+
 it('requires the user to reopen panel selection when the artwork shown there is replaced', async () => {
   const f = await fixture(2);
   f.prerequisites();

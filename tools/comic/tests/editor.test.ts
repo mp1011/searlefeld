@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, unlinkSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -68,9 +68,14 @@ describe('local editor routes', () => {
     for (const path of ['/assets/comics/../../secret.png', '/assets/comics/%2e%2e/%2e%2e/secret.png', '/assets/comics/..%5c..%5csecret.png', '/assets/comics/000_test/panels.json', '/assets/references/%00.png', '/assets/references/C:%5csecret.png']) {
       expect(routeEditor(root, path).status).toBeGreaterThanOrEqual(400);
     }
-    symlinkSync(root, join(dir, 'escape'), 'junction');
-    expect(routeEditor(root, '/assets/comics/000_test/escape/secret.png').status).toBe(404);
-    expect(routeEditor(root, '/comics/000_test%2fescape').status).toBe(404);
+    const escape = join(dir, 'escape');
+    symlinkSync(root, escape, 'junction');
+    try {
+      expect(routeEditor(root, '/assets/comics/000_test/escape/secret.png').status).toBe(404);
+      expect(routeEditor(root, '/comics/000_test%2fescape').status).toBe(404);
+    } finally {
+      unlinkSync(escape);
+    }
   });
 
   it('renders a useful empty catalog', () => {

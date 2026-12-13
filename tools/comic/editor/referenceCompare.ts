@@ -4,7 +4,7 @@ import { confined } from './app';
 import { escape } from './views';
 
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
-export const referenceUrl = (id: string, mtime: number) => `/assets/references/${id.split('/').map(encodeURIComponent).join('/')}?v=${mtime}`;
+export const referenceUrl = (id: string, version: number | string) => `/assets/references/${id.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(version)}`;
 
 /** Every image under the reference folder (symlinks are never followed), as forward-slash ids. */
 export function listReferences(root: string): string[] {

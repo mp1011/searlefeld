@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import sharp from 'sharp';
 import type { Codex } from '../codex';
 import { loadPanels } from '../panels';
@@ -21,6 +21,9 @@ import { COMIC_SRC_DIR } from '../scaffold';
 import { join as joinPath } from 'node:path';
 import { preparePanelDetail } from '../detailStrip';
 import { secondaryReferences } from './secondaryReferences';
+import { anonymousDetailPrompt, anonymousDetailReferences, committedAnonymousPlacements, isAnonymousDetailReference } from './anonymousPanelDetail';
+import { placementRecordName } from './panelPlacement';
+import { PanelError } from './panelEditor';
 /** Browser operation: generates and publishes immediately. */
 export async function generateCharacterScene(root: string, dir: string, i: number, codex: Codex): Promise<void> {
   const staged = await stageCharacterScene(root, dir, i, codex);
@@ -78,7 +81,10 @@ async function fitSceneToPanel(destination: string, background: string, panel: P
 }
 
 /** Prepares a reviewable full-scene request from the committed placement or the legacy background. */
-export function prepareCharacterScene(root: string, comic: string, panelNumber: number, instructions = '', usePrevious = true): OnepassPlan {
+export function prepareCharacterScene(
+  root: string, comic: string, panelNumber: number, instructions = '', usePrevious = true,
+  candidate?: { source: string; copy: string },
+): OnepassPlan {
   const dir = confined(joinPath(root, COMIC_SRC_DIR), comic);
   if (!dir) throw new Error('Comic not found.');
   const i = panelNumber - 1, text = readFileSync(join(dir, 'panels.json'), 'utf8');
@@ -88,13 +94,19 @@ export function prepareCharacterScene(root: string, comic: string, panelNumber: 
   const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
   const background = confined(dir, backgroundName);
   if (!background) throw new Error('Generate a background first.');
-  const scene = join(dir, characterFileName(i)), previous = existsSync(scene) ? scene : undefined;
+  const scene = join(dir, characterFileName(i)), previous = candidate?.copy ?? (existsSync(scene) ? scene : undefined);
   const destination = join(dir, `${randomUUID()}.character.png`);
   const references = join(root, 'agent_docs/comic_notes/reference_images');
   // Instructions on an existing scene revise it, so it is attached as the previous image; otherwise it is only available as context.
   const revising = !!(usePrevious && previous && instructions.trim());
   const placementName = placementFileName(i);
+  const watched = ['panels.json', 'status.json', backgroundName, placementName, placementRecordName(i), characterFileName(i)];
+  if (candidate) watched.push(relative(dir, candidate.source));
+  const context = contextDigests(dir, watched);
   const placement = confinedFile(dir, placementName);
+  const anonymous = committedAnonymousPlacements(dir, i);
+  if (anonymous.length && !placement) throw new PanelError('The committed placement image is missing. Open Place Characters and recommit the panel.', 409);
+  const stance = anonymousDetailReferences(root, dir, anonymous, panelNumber);
   const inputs: OnepassPlan['inputs'] = [placement
     ? { path: placement, role: 'Background with Characters: committed placement and intended composition' }
     : { path: background, role: 'scene: retain this background, its objects and shadows' }];
@@ -111,15 +123,26 @@ export function prepareCharacterScene(root: string, comic: string, panelNumber: 
   }
   const request = panelRequestFields(dir, panelNumber, revising ? 'tweak' : 'render', 'scene', instructions);
   if (placement) request.committedPlacement = true;
-  return { prompt: renderImagePrompt(request), destination, temporaryInputs: [], inputs, request, available: availablePanelImages(dir, inputs), context: contextDigests(dir, ['panels.json', 'status.json', backgroundName, placementName, characterFileName(i)]) };
+  if (anonymous.length) request.anonymousPlacements = anonymousDetailPrompt(anonymous);
+  for (const input of stance.images) if (!inputs.some(x => x.path === input.path)) inputs.push(input);
+  return { prompt: renderImagePrompt(request), destination, temporaryInputs: candidate ? [candidate.copy] : [], inputs, request, available: availablePanelImages(dir, inputs), context: { ...context, ...stance.context } };
+}
+
+export function scenePlacementInputs(i: number, context: OnepassPlan['context']): StagedTemp['inputs'] {
+  return Object.entries(context)
+    .filter(([name]) => name === placementFileName(i) || name === placementRecordName(i) || isAnonymousDetailReference(name))
+    .map(([name, digest]) => ({ name, digest }));
 }
 
 /** Validates a reviewed scene render and returns it as a held, unpublished candidate. */
-export async function finishCharacterScene(dir: string, i: number, destination: string): Promise<StagedTemp> {
+export async function finishCharacterScene(dir: string, i: number, destination: string, context: OnepassPlan['context']): Promise<StagedTemp> {
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel) throw new Error('Panel no longer exists');
   const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
   if (!existsSync(destination)) throw new Error('The reviewed generation did not write the scene.');
   await fitSceneToPanel(destination, join(dir, backgroundName), panel);
-  return { files: [{ name: characterFileName(i), temp: destination }], inputs: inputDigests(dir, ['panels.json', backgroundName], [placementFileName(i)]) };
+  return {
+    files: [{ name: characterFileName(i), temp: destination }],
+    inputs: [...inputDigests(dir, ['panels.json', backgroundName]), ...scenePlacementInputs(i, context)],
+  };
 }

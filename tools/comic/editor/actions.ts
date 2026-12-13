@@ -31,6 +31,7 @@ import { cancelCliReview, cliReviewView, saveCliReview } from '../cliReview';
 import { routeFullDetailSelection } from './fullDetailSelection';
 import { routePoseEditor } from './poseEditor';
 import { routePanelPlacement } from './panelPlacement';
+import { routeAnonymousCharacters } from './anonymousCharacters';
 
 export async function routeEditorRequest(jobs: EditorJobs, method: string, path: string, body = ''): Promise<EditorResponse> {
   return await routePoseEditor(jobs.root, jobs.codex, method, path, body)
@@ -149,6 +150,8 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
   const redirect = (location: string): EditorResponse => ({ status: 303, type: 'text/plain', body: '', location });
   const path = rawPath.split('?')[0];
   try {
+    const anonymous = routeAnonymousCharacters(jobs.anonymousCharacters, method, rawPath, body);
+    if (anonymous) return anonymous;
     if (method === 'POST' && path === '/layer-splitter') {
       try {
         const request = parseSplitRequest(jobs.root, new URLSearchParams(body));

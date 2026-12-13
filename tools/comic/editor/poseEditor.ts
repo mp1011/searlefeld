@@ -96,6 +96,17 @@ export function poseLayers(root: string, source: string) {
   });
 }
 
+export function placementLayerOptions(layers: ReturnType<typeof poseLayers>, selected = 0): string {
+  const names = new Map<number, string>();
+  for (const { order, name } of layers) {
+    const existing = names.get(order);
+    names.set(order, existing ? `${existing}, ${name}` : name);
+  }
+  const unavailable = selected && !names.has(selected) ? option(selected, `Layer ${selected} (unavailable)`, selected) : '';
+  return option(0, 'In front of everything', selected)
+    + [...names].map(([order, name]) => option(order, `In front of ${name}`, selected)).join('') + unavailable;
+}
+
 export function poseArtwork(root: string, source: string, id: string, character: string) {
   const ref = poseCutoutRef(source, id, character);
   const file = confinedFile(join(root, REFERENCE_DIR), ref);
@@ -122,15 +133,8 @@ function editPose(
     y: Math.min(size.height, Math.max(0, scale.quad.reduce((sum, p) => sum + p.y / 4, 0))),
   };
   const layerOrder = pose?.layerOrder ?? 0;
-  const layerNames = new Map<number, string>();
-  for (const layer of layers) {
-    const name = layerNames.get(layer.order);
-    layerNames.set(layer.order, name ? `${name}, ${layer.name}` : layer.name);
-  }
   const unavailableCharacter = characters.some(c => c.slug === selected) ? '' : option(selected, `${selected} (unavailable)`, selected);
-  const unavailableLayer = layerOrder && !layerNames.has(layerOrder) ? option(layerOrder, `Layer ${layerOrder} (unavailable)`, layerOrder) : '';
-  const layerOptions = option(0, 'In front of everything', layerOrder)
-    + [...layerNames].map(([order, name]) => option(order, `In front of ${name}`, layerOrder)).join('') + unavailableLayer;
+  const layerOptions = placementLayerOptions(layers, layerOrder);
   const id = pose?.id ?? randomUUID();
   const cutout = poseArtwork(root, source, id, selected);
   const config = {

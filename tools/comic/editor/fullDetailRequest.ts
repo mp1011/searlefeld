@@ -14,11 +14,13 @@ import { speechFileName, speechLayerFileName } from '../stages/speech';
 import { FULL_BACKGROUND_FILE, panelRect, readComicLayout } from '../stages/stitch';
 import { sceneRecord } from '../uiCharacter';
 import { confinedFile } from './app';
+import { anonymousDetailPrompt, anonymousDetailReferences, committedAnonymousPlacements } from './anonymousPanelDetail';
 import type { CharacterPromptReview } from './characterPromptReview';
 import { characterJsonName } from './characterStore';
 import type { FullDetailSelection } from './fullDetailSelection';
 import { detailComposition, type RequestImage } from './imageRequest';
 import { PanelError } from './panelEditor';
+import { placementRecordName } from './panelPlacement';
 import { panelVisualFields } from './panelRequest';
 import { contextDigests, preparedPrompt } from './promptReview';
 import { addTextReferences, REFERENCE_ROOT, stageReference } from './referenceChoice';
@@ -28,7 +30,7 @@ import { referenceSheet } from './referenceSlots';
 export function fullDetailContext(dir: string, panels: Panel[]) {
   return contextDigests(dir, [
     'panels.json', 'status.json', 'stage-references.json', ...detailInputFiles(),
-    ...panels.flatMap((_, i) => [placementFileName(i), characterFileName(i), characterJsonName(i), sceneRecord(i), speechFileName(i), speechLayerFileName(i)]),
+    ...panels.flatMap((_, i) => [placementFileName(i), placementRecordName(i), characterFileName(i), characterJsonName(i), sceneRecord(i), speechFileName(i), speechLayerFileName(i)]),
   ]);
 }
 
@@ -79,7 +81,7 @@ async function basisImage(dir: string, panels: Panel[], selection: FullDetailSel
   return layers.length ? replaceRegions(background, layers) : background;
 }
 
-function referenceSources(root: string, dir: string, ordered: { panel: Panel; number: number }[], rules: string) {
+function referenceSources(root: string, dir: string, ordered: { panel: Panel; number: number }[], rules: string, stanceImages: RequestImage[]) {
   const library = join(root, REFERENCE_ROOT);
   const sources: RequestImage[] = [];
   const namedCast = new Set<string>();
@@ -114,6 +116,7 @@ function referenceSources(root: string, dir: string, ordered: { panel: Panel; nu
     const chosen = stageReference(dir, 5, number);
     if (chosen) sources.push({ path: join(library, chosen), role: `visual reference for panel ${number} (${basename(chosen)})` });
   }
+  sources.push(...stanceImages);
   addTextReferences(root, dir, sources, visualText.join('\n'), 'panel description');
   addTextReferences(root, dir, sources, rules, 'comic rules');
   const unique = new Map<string, RequestImage>();
@@ -136,8 +139,18 @@ export async function prepareFullDetailRequest(
   const layout = readComicLayout(dir, panels);
   const ordered = panels.map((panel, i) => ({ panel, number: i + 1 })).sort((a, b) =>
     a.panel.row - b.panel.row || a.panel.column - b.panel.column);
+  const kept = new Set(selection.filter(({ choice }) => choice === 'keep').map(({ panel }) => panel));
+  const anonymous = new Map(ordered.filter(({ number }) => !kept.has(number)).map(({ number }) =>
+    [number, committedAnonymousPlacements(dir, number - 1)]));
+  const watched = { ...context };
+  const stanceImages = Array.from(anonymous, ([number, placements]) => {
+    const stance = anonymousDetailReferences(root, dir, placements, number);
+    // Keep the earliest digest if the same source appears in several panels.
+    for (const [path, digest] of Object.entries(stance.context)) watched[path] ??= digest;
+    return stance.images;
+  }).flat();
   const rules = readGenerationRules(dir);
-  const { characters, objects, missing } = referenceSources(root, dir, ordered, rules);
+  const { characters, objects, missing } = referenceSources(root, dir, ordered, rules, stanceImages);
   const destination = join(dir, `${randomUUID()}.full-detail.png`);
   const basis = join(dir, `${randomUUID()}.full-detail-basis.png`);
   const temporaryInputs = [basis];
@@ -149,7 +162,6 @@ export async function prepareFullDetailRequest(
     ];
     if (characters.length) inputs.push(await referenceSheet(dir, characters, 'Character Reference', temporaryInputs, 2));
     if (objects.length) inputs.push(await referenceSheet(dir, objects, 'Object Reference', temporaryInputs, 2));
-    const kept = new Set(selection.filter(({ choice }) => choice === 'keep').map(({ panel }) => panel));
     const instructions = ordered.map(({ panel, number }) => {
       if (kept.has(number)) return `Panel ${number} is already drawn in reference image #1. Preserve it and use it for continuity.`;
       const { panelDescription, characters, style } = panelVisualFields(panel);
@@ -158,10 +170,11 @@ export async function prepareFullDetailRequest(
         `### Panel ${number} (x=${x}, y=${y}, width=${width}, height=${height})`,
         panelDescription, panel.background.foreground, style,
         ...characters.map(c => `- ${c.name.trim()}. Action: ${c.action.trim() || 'none'}. Mood: ${c.mood.trim() || 'neutral'}.${c.look ? ` Look: ${c.look}.` : ''}`),
+        anonymousDetailPrompt(anonymous.get(number) ?? []),
       ].filter(Boolean).join('\n');
     });
     const basisInstruction = 'Use this image for character position and size, panel positions and sizes, camera framing, perspective, and lighting. ' + detailComposition + ' Preserve kept panels for continuity.';
-    const backgroundInstruction = 'Preserve this background in generated panels, including foreground objects, except for contact shadows and couch depressions or creases caused by seated characters. Use it as a reference when repositioning a character. Keep borders and gutters unchanged.';
+    const backgroundInstruction = 'Preserve this background in generated panels, including foreground objects, except for contact shadows and couch depressions or creases caused by seated characters. Use it to restore any areas revealed by redrawing a character. Keep borders and gutters unchanged.';
     const references = inputs.map(({ role }, i) =>
       `${i + 1}. Image #${i + 1}, ${role}${i === 0 ? `\n    ${basisInstruction}` : i === 1 ? `\n    ${backgroundInstruction}` : ''}`);
     const prompt = [
@@ -171,7 +184,7 @@ export async function prepareFullDetailRequest(
     ].join('\n\n') + (rules ? rulesBlock(rules) : '');
     const request = preparedPrompt(root, dir, { prompt, destination, inputs, options: { transparent_background: false }, unresolved: [] }, destination);
     if (missing.length) request.missingReferences = [...new Set(missing)];
-    return { flow: 'full-detail', plan: { prompt, destination, temporaryInputs, inputs, context }, request };
+    return { flow: 'full-detail', plan: { prompt, destination, temporaryInputs, inputs, context: watched }, request };
   } catch (error) {
     for (const path of temporaryInputs) rmSync(path, { force: true });
     throw error;

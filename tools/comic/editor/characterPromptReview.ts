@@ -20,7 +20,7 @@ import { placementFileName } from '../navigation';
 import { backgroundFileName, panelPixelSize } from '../stages/background';
 import { characterReference } from '../stages/character_references';
 import { availablePanelImages, panelRequestFields, renderImagePrompt } from './panelRequest';
-import { prepareCharacterScene, finishCharacterScene } from './characterScene';
+import { prepareCharacterScene, finishCharacterScene, scenePlacementInputs } from './characterScene';
 import type { StagedTemp } from '../staged';
 import type { Job } from './jobs';
 import { finishCandidate, isCandidateFlow, prepareCandidatePlan, type CandidateFlow } from './candidateReview';
@@ -31,6 +31,7 @@ import { FULL_BACKGROUND_FILE } from '../stages/stitch';
 import { emptySlotRole, DETAIL_REFERENCE_SLOTS, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSheet, referenceSlot } from './referenceSlots';
 import { publishFullDetail } from './fullDetailPublish';
 import { secondaryReferences } from './secondaryReferences';
+import { assertAnonymousDetailCurrent, committedAnonymousPlacements } from './anonymousPanelDetail';
 
 /** `scene`: full-scene render held for acceptance; `candidate`: tweak of the held candidate, which stays in place until a generation succeeds. */
 export interface CharacterPromptReview { plan: OnepassPlan; request: PreparedPrompt; message?: string; flow?: 'basic' | 'scene' | 'full-detail' | CandidateFlow; target?: string }
@@ -82,7 +83,8 @@ export function cleanPromptReview(plan: OnepassPlan, keepDestination = false): v
 export function assertReviewContext(root: string, job: Job, plan: OnepassPlan): void {
   const current = contextDigests(join(root, COMIC_SRC_DIR, job.comic), Object.keys(plan.context));
   if (JSON.stringify(current) !== JSON.stringify(plan.context)) {
-    if (Object.keys(current).some(name => name.endsWith('_character_placement.png') && current[name] !== plan.context[name])) {
+    assertAnonymousDetailCurrent(current, plan.context);
+    if (Object.keys(current).some(name => /_character_placement\.(png|json)$/.test(name) && current[name] !== plan.context[name])) {
       throw new PanelError('The committed placement changed. Prepare a new image request.', 409);
     }
     if (job.kind === 'full-detail') throw new PanelError('The comic inputs changed. Choose panels again.', 409);
@@ -113,8 +115,11 @@ async function prepareReferenceSlots(root: string, dir: string, plan: OnepassPla
   const basis = detail ? 'Background with Characters' : isolated || plan.request?.committedPlacement ? 'Panel Basis Image' : 'Basis Image';
   const measurement = !plan.request?.committedPlacement && inputs.some((input, index) => referenceSlot(input, index) === 'measurement')
     ? ' Use the Measurement image only for positioning and scale.' : '';
+  const target = plan.request?.anonymousPlacements
+    ? `Match the exact anonymous character positions and scale in ${basis}. ${plan.request.operation === 'tweak' ? 'Revise the previous image, correcting any drift from those placements.' : 'Draw the finished scene using Background without Characters as the clean background.'}`
+    : `Use the ${basis} as the edit target.`;
   return { ...request, inputs, referenceSlots: true, missingReferences: effective.missing,
-    prompt: `${request.prompt}\n\n# Reference images\n${roles}\nUse the ${basis} as the edit target.${measurement} Each tile in a reference sheet is a separate source.` };
+    prompt: `${request.prompt}\n\n# Reference images\n${roles}\n${target}${measurement} Each tile in a reference sheet is a separate source.` };
 }
 
 /** Builds a direct image request from the form and the currently displayed panel or character image. */
@@ -146,7 +151,7 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
   const text = job.onepass?.tweak ?? job.instructions ?? '';
   const rules = readGenerationRules(dir);
   const placement = confinedFile(dir, placementFileName(i));
-  if (placement || (job.onepass && existsSync(join(dir, FULL_BACKGROUND_FILE)))) {
+  if (placement || (job.onepass ? existsSync(join(dir, FULL_BACKGROUND_FILE)) : committedAnonymousPlacements(dir, i).length)) {
     const plan = job.onepass
       ? await prepareOnepass(root, job.comic, job.panel!, job.onepass.character, text, previous ? { current: previous } : undefined, true)
       : prepareCharacterScene(root, job.comic, job.panel!, text, !!previous);
@@ -186,6 +191,9 @@ function prepareCandidateTweak(root: string, job: Job, target: string, text: str
   const copy = join(dir, `${randomUUID()}.candidate-input.png`), destination = join(dir, `${randomUUID()}.candidate-tweak.png`);
   copyFileSync(target, copy);
   try {
+    if (committedAnonymousPlacements(dir, i).length) {
+      return prepareCharacterScene(root, job.comic, job.panel!, text, true, { source: target, copy });
+    }
     const published = join(dir, characterFileName(i)), background = join(dir, backgroundFileName(i));
     const inputs: OnepassPlan['inputs'] = [{ path: copy, role: 'previous image' }];
     if (existsSync(published)) inputs.push({ path: published, role: 'approved scene (currently published)' });
@@ -321,13 +329,18 @@ export async function generateCharacterPrompt(root: string, job: Job, run: Revie
       return undefined;
     }
     if (review.flow === 'scene') {
-      const staged = await finishCharacterScene(join(root, COMIC_SRC_DIR, job.comic), job.panel! - 1, review.plan.destination);
+      const staged = await finishCharacterScene(dir, job.panel! - 1, review.plan.destination, review.plan.context);
       assertCurrent();
       keepDestination = true; // The caller holds (moves) it.
       return staged;
     }
     if (isCandidateFlow(review.flow)) {
       await finishCandidate(root, job, review.flow, review.target!, review.plan.destination, assertCurrent);
+      if (job.candidate && review.plan.request?.anonymousPlacements) {
+        const placement = scenePlacementInputs(job.panel! - 1, review.plan.context);
+        const names = new Set(placement.map(({ name }) => name));
+        job.candidate.inputs = [...job.candidate.inputs.filter(({ name }) => !names.has(name)), ...placement];
+      }
       return undefined;
     }
     if (review.flow === 'basic' || holdsGenerated(job)) { job.generated = await holdGenerated(root, job, review.plan.destination, assertCurrent); keepPlan = true; return undefined; }

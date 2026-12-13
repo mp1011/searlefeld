@@ -104,6 +104,27 @@ refresh, approve panels through the Background transition, revisit Panel Review,
 and verify later artwork remains. Open Full Comic before assembly to see its
 pending state. Do not approve real work merely to test navigation.
 
+## Anonymous character library
+
+Open **Anonymous Characters** from the Image Creator home page. **Add New**
+opens a form for an identifier and a visual prompt. Existing identifiers warn
+while typing, and the server asks for fresh confirmation if the saved files
+changed after the form loaded. The job result retains the prompt and shows both
+saved cutouts with another Generate button.
+
+The standing image provides the sitting image's identity reference. The editor
+validates both PNGs before publishing the pair under
+`reference_images/character/background/anonymous/` with `_stand.png` and
+`_sit.png` suffixes. New identifiers use lowercase, and lookup ignores case.
+The gallery shows complete filename pairs. Its versioned URLs follow the saved
+image bytes. If one replacement fails, the editor restores any file already
+replaced. Job pages are available for the lifetime of the editor process.
+
+The route tests exercise generation with a fake runner and real PNGs. With the
+user-managed editor restarted, generate a pair and check identity, full-figure
+framing and transparent edges. Regenerate that identifier and reopen the gallery
+to verify both previews use the replacement artwork.
+
 ## Background generation
 
 `POST /comics/:name/background` starts a persisted `background` job with a
@@ -686,9 +707,34 @@ the panel to continue from the saved positions. Commit an empty selection to
 use the saved background by itself, including at locations without any poses.
 Next unlocks once every panel has a placement PNG.
 
+**Anonymous characters** lists the generated standing and sitting pairs from
+the library, even when the source has no saved poses or floor scale. Each
+selection adds an independent placement with its own stance, scene layer,
+pixel height and placement instructions. Drag the cutout to move it or drag
+the top handle to resize it around its bottom-center anchor. The selected
+stance's original aspect ratio determines the width. **In front of
+everything** is available for every location.
+
+The placement record's optional `anonymous` array stores each placement ID,
+library identifier, stance, layer order, anchor, height and instructions.
+The route resolves the artwork by library identifier and checks selected
+image revisions before publishing. The placement PNG includes both kinds of
+cutout in the shared layer order. Tests in `panelAnonymousPlacement.test.ts`
+drive the preview controls and decode the PNG written by the placement route.
+
 Panel Detail uses the committed composition for whole-panel generation even
 when the panel description has no scripted cast. Saved poses can supply the
-visible characters in that case.
+visible characters in that case. Anonymous placements add one instruction
+per instance to the whole-panel prompt and one reference per selected stance
+image to the character slot or sheet. Full Comic applies those instructions
+to regenerated panels and uses saved artwork from kept panels for continuity.
+Prompt review tracks the placement PNG, its JSON record and the original
+stance images, including images bundled into a sheet. If a cutout disappears,
+return to **Place Characters**, update or remove the placement and recommit.
+
+The route tests in `anonymousPanelDetail.test.ts` and
+`editorFullDetailSelection.test.ts` inspect the requests and reference pixels
+and exercise stale review rejection.
 
 `editor/panelPlacement.ts` translates the floor calibration and saved anchors
 into panel pixels. The shared `/assets/measure.js` renderer recalculates a

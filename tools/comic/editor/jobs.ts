@@ -6,6 +6,7 @@ import { stitchComic, COMIC_FILE, readComicLayout } from '../stages/stitch';
 import { preparePanelDetail, stitchFullBackground } from '../detailStrip';
 import { validateCharacterPrerequisites } from '../characterValidity';
 import { stageCharacterScene, writeCharacterRecord } from './characterScene';
+import { committedAnonymousPlacements } from './anonymousPanelDetail';
 import { assertInputsUnchanged, candidateDir, holdStaged, inputDigests, publishHeld, type Staged, type StagedTemp } from '../staged';
 import { validScene } from '../uiCharacter';
 import type { Codex, CodexResult, RunHooks } from '../codex';
@@ -37,6 +38,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { LayerJobs } from './layerJobs';
 import { CharacterSizeJobs } from './characterSizes';
 import { FloorEstimateJobs } from './floorEstimate';
+import { AnonymousCharacterJobs } from './anonymousCharacterJobs';
 import { scaffoldComic, SITUATIONS_DIR, COMIC_SRC_DIR } from '../scaffold';
 import { fileDigest, writeFileAtomic } from '../fsutil';
 import { discardReviewedSave, reviewedSaveRecovery } from '../reviewedImage';
@@ -132,10 +134,12 @@ export class EditorJobs {
   readonly sizes: CharacterSizeJobs;
   /** AI floor-scale estimates for location images (drafts only; project-level). */
   readonly estimates: FloorEstimateJobs;
+  readonly anonymousCharacters: AnonymousCharacterJobs;
   constructor(readonly root: string, readonly codex: Codex) {
     this.layers = new LayerJobs(root, codex);
     this.sizes = new CharacterSizeJobs(root, codex);
     this.estimates = new FloorEstimateJobs(root, codex);
+    this.anonymousCharacters = new AnonymousCharacterJobs(root, codex);
     for (const comic of this.comics()) {
       const dir = join(root, COMIC_SRC_DIR, comic);
       recoverFullDetailPublish(dir);
@@ -342,7 +346,11 @@ export class EditorJobs {
     }).then(async staged => {
       delete job.error;
       if (job.generated) { job.state = job.basic ? 'awaiting_review' : 'awaiting_prompt_review'; }
-      else if (isCandidateFlow(flow)) { job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak; job.tweaking = false; job.state = 'awaiting_review'; if (this.autoAccepts(job)) await this.accept(job.id); }
+      else if (isCandidateFlow(flow)) {
+        job.tweaks = (job.tweaks ?? 0) + 1; delete job.lastTweak; job.tweaking = false;
+        if (this.autoAccepts(job)) await this.publishCandidate(job, job.candidate!);
+        else job.state = 'awaiting_review';
+      }
       else if (staged) await this.hold(job, staged);
       else job.state = 'succeeded';
     }).catch(error => {
@@ -622,9 +630,13 @@ The previous image is unchanged.`; return; }
   /** Folder holding the candidate for a reviewable job. */
   candidatePath(job: Pick<Job, 'comic' | 'kind' | 'panel'>): string { return candidateDir(join(this.root, COMIC_SRC_DIR, job.comic), job.kind, job.panel ?? 0); }
   private async hold(job: Job, staged: StagedTemp): Promise<void> {
-    job.candidate = holdStaged(this.candidatePath(job), staged);
+    const candidate = holdStaged(this.candidatePath(job), staged);
+    if (this.autoAccepts(job)) {
+      await this.publishCandidate(job, candidate);
+      return;
+    }
+    job.candidate = candidate;
     job.state = 'awaiting_review';
-    if (this.autoAccepts(job)) await this.accept(job.id);
   }
   /** Stage images are saved as soon as they are generated (the previous one is kept); only region edits are held for review. */
   private autoAccepts(job: Job): boolean { return !job.region; }
@@ -638,15 +650,19 @@ The previous image is unchanged.`; return; }
     const job = this.reviewable(id);
     if (!job) return this.get(id);
     if (job.tweaking) throw new Error('A tweak is running. Wait for it to finish.');
+    await this.publishCandidate(job, job.candidate!);
+    return { ...job };
+  }
+  private async publishCandidate(job: Job, candidate: Staged): Promise<void> {
     const dir = join(this.root, COMIC_SRC_DIR, job.comic), held = this.candidatePath(job);
     if (job.kind === 'speech' && !job.referenceCrop && !validScene(dir, job.panel! - 1)) throw new Error('Character scene changed since generation. Reject this image and generate again.');
-    const candidate = job.candidate!;
     if (job.kind === 'character') {
+      const { state, candidate: review } = job;
       const index = job.panel! - 1;
       const source = join(held, characterFileName(index));
       const bytes = readFileSync(source);
       const publishDetail = await preparePanelDetail(dir, index, bytes);
-      if (this.reviewable(id)?.candidate !== candidate || job.tweaking || !readFileSync(source).equals(bytes)) throw new PanelError('The candidate changed while saving. Retry.', 409);
+      if (this.jobs.get(job.id) !== job || job.state !== state || job.candidate !== review || job.tweaking || !readFileSync(source).equals(bytes)) throw new PanelError('The candidate changed while saving. Retry.', 409);
       assertInputsUnchanged(dir, candidate.inputs);
       publishDetail();
     }
@@ -655,7 +671,6 @@ The previous image is unchanged.`; return; }
     rmSync(held, { recursive: true, force: true });
     delete job.candidate; job.state = 'succeeded'; job.resolution = 'accepted'; this.busy = false;
     this.save(job);
-    return { ...job };
   }
   /** Starts a tweak of the published image of a stage: a copy is held as a candidate and tweaked; the published file is untouched until Accept. */
   tweakImage(comic: string, panel: number, kind: 'character' | 'speech', request: string, region?: RegionBox): Job {
@@ -806,6 +821,7 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
     const castPanel = job.kind === 'character' && !job.referenceCrop ? (() => { try { return loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[job.panel! - 1]; } catch { return undefined; } })() : undefined;
     const sceneReview = !!castPanel && castPanel.style !== 'sketch' && (
       !!confinedFile(dir, placementFileName(job.panel! - 1)) || castPanel.characters.some(c => c.character.trim())
+      || committedAnonymousPlacements(dir, job.panel! - 1).length > 0
     );
     if (job.onepass || job.tweakImage || job.extract || sceneReview) {
       job.promptReview = await prepareCharacterPrompt(this.root, job, (prompt, label, hooks) => this.reviewRun(job, prompt, label, hooks));

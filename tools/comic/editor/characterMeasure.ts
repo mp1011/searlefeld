@@ -145,14 +145,22 @@ export const MEASURE_SCRIPT = `(function () {
   function init(root) {
     var cfg = JSON.parse(root.getAttribute('data-config')), svg = root.querySelector('[data-ms-svg]');
     var character = root.querySelector('[data-ms-character]'), layer = root.querySelector('[data-ms-layer]');
-    var W = cfg.size.width, H = cfg.size.height, images = {}, drag = -1, pointerId, grab;
+    var W = cfg.size.width, H = cfg.size.height, images = {}, requested = new Set(), failed = new Set(), drag;
     var crop = cfg.crop;
     var choices = cfg.chars.map(function (_, i) { return root.querySelector('[data-ms-select="' + i + '"]'); });
     var positions = root.querySelector('[data-ms-positions]');
+    var anonymousField = root.querySelector('[data-ms-anonymous]');
+    var anonymous = cfg.anonymous || [], rows = new Map();
+    var commit = positions && root.querySelector('[data-ms-commit]');
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     if (crop) svg.setAttribute('preserveAspectRatio', 'none');
     function preloadImage(url) {
-      var im = new Image(); im.onload = function () { images[url] = { width: im.naturalWidth, height: im.naturalHeight }; draw(); }; im.src = url;
+      if (requested.has(url)) return;
+      requested.add(url);
+      var im = new Image();
+      im.onload = function () { images[url] = { width: im.naturalWidth, height: im.naturalHeight }; draw(); };
+      im.onerror = function () { failed.add(url); draw(); };
+      im.src = url;
     }
     function preload(c) {
       Object.values(c.url).forEach(preloadImage);
@@ -188,17 +196,114 @@ export const MEASURE_SCRIPT = `(function () {
         status.textContent = '';
       });
     }
-    function draw() {
+    function anonymousArt(c) {
+      return Object.hasOwn(cfg.anonymousLibrary, c.identifier) && cfg.anonymousLibrary[c.identifier][c.stance];
+    }
+    function preloadAnonymous(c) {
+      var art = anonymousArt(c);
+      if (art) preloadImage(art.url);
+    }
+    if (anonymousField) {
+      var add = root.querySelector('[data-ms-anonymous-add]');
+      var template = root.querySelector('[data-ms-anonymous-row]');
+      var rowList = root.querySelector('[data-ms-anonymous-rows]');
+      function addRow(c) {
+        var row = template.content.firstElementChild.cloneNode(true);
+        row.querySelector('legend').textContent = c.identifier;
+        var stance = row.querySelector('[data-ms-anonymous-stance]');
+        var sceneLayer = row.querySelector('[data-ms-anonymous-layer]');
+        var instructions = row.querySelector('[data-ms-anonymous-instructions]');
+        stance.value = c.stance;
+        sceneLayer.value = String(c.layerOrder);
+        if (sceneLayer.value === '') {
+          var option = document.createElement('option');
+          option.value = c.layerOrder;
+          option.textContent = 'Layer ' + c.layerOrder + ' (unavailable)';
+          sceneLayer.appendChild(option);
+          sceneLayer.value = String(c.layerOrder);
+        }
+        instructions.value = c.instructions;
+        stance.addEventListener('change', function () { c.stance = stance.value; preloadAnonymous(c); draw(); });
+        sceneLayer.addEventListener('change', function () { c.layerOrder = Number(sceneLayer.value); draw(); });
+        instructions.addEventListener('input', function () { c.instructions = instructions.value; syncForm(); });
+        row.querySelector('[data-ms-anonymous-remove]').addEventListener('click', function () {
+          anonymous.splice(anonymous.indexOf(c), 1);
+          rows.delete(c);
+          row.remove();
+          draw();
+        });
+        rows.set(c, row.querySelector('[data-ms-anonymous-error]'));
+        rowList.appendChild(row);
+      }
+      anonymous.forEach(addRow);
+      anonymous.forEach(preloadAnonymous);
+      if (add) add.addEventListener('change', function () {
+        if (!add.value) return;
+        var c = {
+          id: crypto.randomUUID(), identifier: add.value, stance: 'stand', layerOrder: 0,
+          anchor: { x: W * (0.5 + (anonymous.length % 5) * 0.05), y: H * 0.75 },
+          heightPx: Math.max(cfg.minHeightPx, Math.round(H / 3)), instructions: ''
+        };
+        add.value = '';
+        anonymous.push(c);
+        addRow(c);
+        preloadAnonymous(c);
+        draw();
+      });
+    }
+    function syncForm() {
       if (positions) {
         positions.value = JSON.stringify(cfg.chars.flatMap(function (c, i) {
           return choices[i].checked ? [{ id: c.id, anchor: c.anchor }] : [];
         }));
+        commit.disabled = false;
       }
+      if (anonymousField) {
+        anonymousField.value = JSON.stringify(anonymous.map(function (c) {
+          var art = anonymousArt(c);
+          var error = !art || failed.has(art.url) ? 'Artwork unavailable. Remove this placement or choose another stance.'
+            : c.layerOrder !== 0 && !cfg.layers.some(function (l) { return l.order === c.layerOrder; }) ? 'Choose an available scene layer.' : '';
+          var status = rows.get(c);
+          if (status) {
+            status.textContent = error;
+            status.hidden = !error;
+          }
+          if (error || !images[art.url]) commit.disabled = true;
+          return { ...c, version: art ? art.version : undefined };
+        }));
+      }
+    }
+    function draw() {
+      syncForm();
       svg.innerHTML = '';
       var order = stackKey(layer ? Number(layer.value) : cfg.layerOrder);
       var u = Math.max(W / 600, 1);
       var stack = [];
       var backmost = Infinity;
+      function drawCharacter(c, i, url, b, depth, name, opaque) {
+        backmost = Math.min(backmost, depth);
+        var im = document.createElementNS(NS, 'image');
+        ['x', 'y', 'width', 'height'].forEach(function (k) { im.setAttribute(k, b[k]); });
+        im.setAttribute('href', url); im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('opacity', opaque ? '1' : '0.8');
+        stack.push({ depth: depth, node: im });
+        if (cfg.readOnly) return;
+        im.style.cursor = 'grab';
+        im.addEventListener('pointerdown', function (e) {
+          var start = pointerPosition(e);
+          var grabX = crop ? b.anchor.x - start.x : 0, grabY = crop ? b.anchor.y - start.y : 0;
+          beginDrag(e, function (point) {
+            c.anchor = { x: coordinate(point.x + grabX, W), y: coordinate(point.y + grabY, H) };
+            if (!crop) {
+              root.querySelector('[data-ms-x="' + i + '"]').value = c.anchor.x;
+              root.querySelector('[data-ms-y="' + i + '"]').value = c.anchor.y;
+            }
+          });
+        });
+        var t = document.createElementNS(NS, 'text');
+        t.setAttribute('x', b.anchor.x); t.setAttribute('y', b.anchor.y + 16 * u); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#fff'); t.setAttribute('stroke', '#000'); t.setAttribute('stroke-width', 0.6 * u); t.setAttribute('font-size', 13 * u); t.setAttribute('pointer-events', 'none');
+        t.textContent = name + ' · ' + Math.round(b.height) + ' px';
+        stack.push({ depth: depth, node: t });
+      }
       cfg.chars.forEach(function (c, i) {
         if (crop && (!cfg.scale || !choices[i].checked || !c.heightCm)) return;
         var identity = character && Object.hasOwn(cfg.characters, character.value) ? cfg.characters[character.value] : c;
@@ -206,27 +311,28 @@ export const MEASURE_SCRIPT = `(function () {
         var url = cutout || (identity.url && identity.url[c.pose]), size = images[url]; if (!size) return;
         var aspect = size.width / size.height * (crop ? crop.kx / crop.ky : 1);
         var b = silhouetteBox(cfg.scale, c.anchor, c.heightCm || identity.cm[c.pose], aspect);
-        var depth = crop ? stackKey(c.layerOrder) : order;
-        backmost = Math.min(backmost, depth);
-        var im = document.createElementNS(NS, 'image');
-        ['x', 'y', 'width', 'height'].forEach(function (k) { im.setAttribute(k, b[k]); });
-        im.setAttribute('href', url); im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('opacity', cutout ? '1' : '0.8');
-        stack.push({ depth: depth, node: im });
-        if (cfg.readOnly) return;
-        im.style.cursor = 'grab';
-        im.addEventListener('pointerdown', function (e) {
-          if (drag >= 0) return;
-          e.preventDefault(); drag = i; pointerId = e.pointerId;
-          if (crop) {
-            var point = pointerPosition(e);
-            grab = { x: b.anchor.x - point.x, y: b.anchor.y - point.y };
-          }
-          svg.setPointerCapture(pointerId);
+        drawCharacter(c, i, url, b, crop ? stackKey(c.layerOrder) : order, identity.name, cutout);
+      });
+      var handles = [];
+      anonymous.forEach(function (c) {
+        var art = anonymousArt(c), size = art && images[art.url];
+        if (!size) return;
+        var b = pixelBox(c.anchor, c.heightPx, size.width / size.height);
+        drawCharacter(c, -1, art.url, b, stackKey(c.layerOrder), c.identifier, true);
+        var handle = document.createElementNS(NS, 'circle'), radius = 6 * u;
+        handle.setAttribute('cx', Math.max(radius, Math.min(W - radius, c.anchor.x)));
+        handle.setAttribute('cy', Math.max(radius, Math.min(H - radius, b.y)));
+        handle.setAttribute('r', radius);
+        handle.setAttribute('fill', '#ffd34d');
+        handle.setAttribute('stroke', '#252730');
+        handle.style.cursor = 'ns-resize';
+        handle.addEventListener('pointerdown', function (e) {
+          var start = pointerPosition(e), height = c.heightPx;
+          beginDrag(e, function (point) {
+            c.heightPx = Math.min(H, resizeHeightPx(c.anchor, { y: c.anchor.y - height + point.y - start.y }));
+          });
         });
-        var t = document.createElementNS(NS, 'text');
-        t.setAttribute('x', b.anchor.x); t.setAttribute('y', b.anchor.y + 16 * u); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#fff'); t.setAttribute('stroke', '#000'); t.setAttribute('stroke-width', 0.6 * u); t.setAttribute('font-size', 13 * u); t.setAttribute('pointer-events', 'none');
-        t.textContent = identity.name + ' · ' + Math.round(b.height) + ' px';
-        stack.push({ depth: depth, node: t });
+        handles.push(handle);
       });
       (cfg.layers || []).forEach(function (l, i) {
         if (l.order <= (crop ? backmost : order)) return;
@@ -252,26 +358,26 @@ export const MEASURE_SCRIPT = `(function () {
       });
       stack.sort(function (a, b) { return a.depth - b.depth; });
       stack.forEach(function (item) { svg.appendChild(item.node); });
+      handles.forEach(function (handle) { svg.appendChild(handle); });
     }
     function pointerPosition(e) {
       var r = svg.getBoundingClientRect();
       return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
     }
+    function beginDrag(e, move) {
+      if (drag) return;
+      e.preventDefault();
+      drag = { id: e.pointerId, move: move };
+      svg.setPointerCapture(drag.id);
+    }
+    function coordinate(value, limit) { return Math.min(limit, Math.max(0, Math.round(value * 10) / 10)); }
     svg.addEventListener('pointermove', function (e) {
-      if (drag < 0 || e.pointerId !== pointerId) return;
-      function coordinate(value, limit) { return Math.min(limit, Math.max(0, Math.round(value * 10) / 10)); }
-      var point = pointerPosition(e);
-      var anchor = { x: coordinate(point.x + (grab ? grab.x : 0), W), y: coordinate(point.y + (grab ? grab.y : 0), H) };
-      cfg.chars[drag].anchor = anchor;
-      if (!crop) {
-        root.querySelector('[data-ms-x="' + drag + '"]').value = anchor.x;
-        root.querySelector('[data-ms-y="' + drag + '"]').value = anchor.y;
-      }
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.move(pointerPosition(e));
       draw();
     });
-    svg.addEventListener('lostpointercapture', function (e) { if (e.pointerId === pointerId) drag = -1; });
+    svg.addEventListener('lostpointercapture', function (e) { if (drag && e.pointerId === drag.id) drag = undefined; });
     draw();
-    if (positions) root.querySelector('[data-ms-commit]').disabled = false;
   }
   document.addEventListener('DOMContentLoaded', function () { document.querySelectorAll('[data-measure]').forEach(init); });
 })();`;

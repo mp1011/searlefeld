@@ -1,0 +1,13 @@
+{
+  "source": "city_street/city-sidewalk-v4.png",
+  "name": "tree",
+  "order": 2,
+  "region": {
+    "x": 1088,
+    "y": 219,
+    "width": 126,
+    "height": 452
+  },
+  "prompt": "front tree trunk. no need to include leaves",
+  "created": "2026-12-13T00:30:34.452Z"
+}

@@ -73,14 +73,17 @@ function clampBelowHorizon(s, p) {
   return d >= 1 ? p : { x: p.x + (1 - d) * h.a, y: p.y + (1 - d) * h.b };
 }
 function silhouetteBox(s, anchor, heightCm, aspect) {
-  var p = clampBelowHorizon(s, anchor), height = heightCm * pxPerCmAt(s, p), width = height * aspect;
-  return { anchor: p, x: p.x - width / 2, y: p.y - height, width: width, height: height };
+  var p = clampBelowHorizon(s, anchor);
+  return pixelBox(p, heightCm * pxPerCmAt(s, p), aspect);
+}
+function pixelBox(anchor, height, aspect) {
+  var width = height * aspect;
+  return { anchor: anchor, x: anchor.x - width / 2, y: anchor.y - height, width: width, height: height };
 }
 function scaleFactor(s, anchor, heightCm, heightPx) { return heightPx / (heightCm * pxPerCmAt(s, clampBelowHorizon(s, anchor))); }
 function sizedBox(s, anchor, heightCm, aspect, heightPx) {
   if (!(heightPx > 0)) return silhouetteBox(s, anchor, heightCm, aspect);
-  var p = clampBelowHorizon(s, anchor), width = heightPx * aspect;
-  return { anchor: p, x: p.x - width / 2, y: p.y - heightPx, width: width, height: heightPx };
+  return pixelBox(clampBelowHorizon(s, anchor), heightPx, aspect);
 }
 function resizeHeightPx(anchor, pointer) { return Math.max(anchor.y - pointer.y, 4); }
 function fitResiduals(s, obs) { return obs.map(function (o) { return silhouetteBox(s, o.anchor, o.heightCm, 1).height / o.heightPx - 1; }); }
@@ -187,13 +190,14 @@ function floorGridLines(s, step, bounds) {
   return out;
 }`;
 
-const math = new Function(`${FLOOR_MATH}; return { floorToImage: floorToImage, imageToFloor: imageToFloor, horizon: horizon, pxPerCmAt: pxPerCmAt, isCalibrated: isCalibrated, silhouetteBox: silhouetteBox, scaleFactor: scaleFactor, sizedBox: sizedBox, resizeHeightPx: resizeHeightPx, fitFloor: fitFloor, stackKey: stackKey, cropScale: cropScale, validateScale: validateScale, floorGridLines: floorGridLines };`)() as {
+const math = new Function(`${FLOOR_MATH}; return { floorToImage: floorToImage, imageToFloor: imageToFloor, horizon: horizon, pxPerCmAt: pxPerCmAt, isCalibrated: isCalibrated, silhouetteBox: silhouetteBox, pixelBox: pixelBox, scaleFactor: scaleFactor, sizedBox: sizedBox, resizeHeightPx: resizeHeightPx, fitFloor: fitFloor, stackKey: stackKey, cropScale: cropScale, validateScale: validateScale, floorGridLines: floorGridLines };`)() as {
   floorToImage: (s: FloorScale, f: Pt) => Pt;
   imageToFloor: (s: FloorScale, p: Pt) => Pt;
   horizon: (s: FloorScale) => HorizonLine | undefined;
   pxPerCmAt: (s: FloorScale, p: Pt) => number;
   isCalibrated: (s: FloorScale) => boolean;
   silhouetteBox: (s: FloorScale, anchor: Pt, heightCm: number, aspect: number) => SilhouetteBox;
+  pixelBox: (anchor: Pt, height: number, aspect: number) => SilhouetteBox;
   scaleFactor: (s: FloorScale, anchor: Pt, heightCm: number, heightPx: number) => number;
   sizedBox: (s: FloorScale, anchor: Pt, heightCm: number, aspect: number, heightPx?: number) => SilhouetteBox;
   resizeHeightPx: (anchor: Pt, pointer: Pt) => number;
@@ -203,7 +207,7 @@ const math = new Function(`${FLOOR_MATH}; return { floorToImage: floorToImage, i
   validateScale: (s: FloorScale) => string | undefined;
   floorGridLines: (s: FloorScale, step: number, bounds: { width: number; height: number }) => Pt[][];
 };
-export const { floorToImage, imageToFloor, horizon, pxPerCmAt, isCalibrated, silhouetteBox, scaleFactor, sizedBox, resizeHeightPx, fitFloor, stackKey, cropScale, validateScale, floorGridLines } = math;
+export const { floorToImage, imageToFloor, horizon, pxPerCmAt, isCalibrated, silhouetteBox, pixelBox, scaleFactor, sizedBox, resizeHeightPx, fitFloor, stackKey, cropScale, validateScale, floorGridLines } = math;
 
 /** Sidecar path for a location image id (relative to the location folder): `a/b.png` → `a/b.scale.json`. */
 export const scaleSidecar = (id: string): string => id.replace(/\.[^./\\]+$/, '') + '.scale.json';
