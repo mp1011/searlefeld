@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/december_2026/crowd_generation/01_anonymous_character_library.md
   - plans/december_2026/crowd_generation/02_place_anonymous_characters.md

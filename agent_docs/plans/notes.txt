@@ -1,2 +1,7 @@
-- protection against deleting images 
-- ability to go back to earlier phase without deleting current progress
+- fix cafe interior
+    - fix window sign
+- fix other street view once first view looks right
+- redo background layer splitter
+- add a "flip" option for anonymous characters
+- fix the "need to click generate twice" bug 
+- try again to generate the scene with anonymous characters in proper positions
