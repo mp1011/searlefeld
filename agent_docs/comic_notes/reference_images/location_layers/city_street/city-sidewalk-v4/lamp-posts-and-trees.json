@@ -1,0 +1,13 @@
+{
+  "source": "city_street/city-sidewalk-v4.png",
+  "name": "lamp posts and trees",
+  "order": 1,
+  "region": {
+    "x": 998,
+    "y": 57,
+    "width": 595,
+    "height": 700
+  },
+  "prompt": "lamp posts and trees on either side of the street",
+  "created": "2026-12-15T12:38:39.414Z"
+}

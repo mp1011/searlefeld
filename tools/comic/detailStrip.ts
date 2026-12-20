@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { fileDigest, writeFileAtomic } from './fsutil';
 import { loadPanels } from './panels';
-import { backgroundFileName } from './stages/background';
+import { effectiveBackgroundName } from './adjustedBackground';
 import { characterFileName } from './stages/character';
 import {
   defaultComicLayout, FULL_BACKGROUND_FILE, FULL_BACKGROUND_LAYOUT_FILE, panelRect,
@@ -107,11 +107,12 @@ export async function preparePanelDetail(dir: string, i: number, image: Buffer):
 /** Rebase speech-free panel regions on the new background and preserve its gutters. */
 export async function stitchFullBackground(dir: string): Promise<void> {
   const { panels } = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
-  const check = watchArtwork(dir, ['panels.json', ...detailInputFiles(), ...panels.flatMap((_, i) => [backgroundFileName(i), characterFileName(i)])]);
+  const backgrounds = panels.map((_, i) => effectiveBackgroundName(dir, i));
+  const check = watchArtwork(dir, ['panels.json', ...detailInputFiles(), ...backgrounds, ...panels.map((_, i) => characterFileName(i))]);
   const layout = defaultComicLayout(panels);
   const oldBackground = join(dir, FULL_BACKGROUND_FILE);
   const oldDetail = detailArtworkName(dir);
-  const background = await renderComicStitch(dir, panels, layout, (_, i) => backgroundFileName(i));
+  const background = await renderComicStitch(dir, panels, layout, (_, i) => backgrounds[i]);
   const layers = [];
   if (oldDetail) {
     const oldLayout = readComicLayout(dir, panels, true);
@@ -134,6 +135,10 @@ export async function stitchFullBackground(dir: string): Promise<void> {
   }
   const detail = oldDetail || layers.length ? await replaceRegions(background, layers) : undefined;
   check();
+  if (backgrounds.some((name, i) => name !== effectiveBackgroundName(dir, i))) {
+    throw new Error('Accepted backgrounds changed during stitching. Retry.');
+  }
+  layout.backgroundDigests = backgrounds.map(name => fileDigest(join(dir, name)));
   writeFileAtomic(oldBackground, background);
   writeFileAtomic(join(dir, FULL_BACKGROUND_LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
   if (detail) writeFileAtomic(join(dir, FULL_DETAIL_ARTIFACT), detail);

@@ -15,5 +15,19 @@
         "y": 649.5
       }
     }
+  ],
+  "anonymous": [
+    {
+      "id": "81eb2312-5220-4109-9c78-e504cf501ecc",
+      "identifier": "pedestrian_6_old_man",
+      "stance": "stand",
+      "layerOrder": 0,
+      "anchor": {
+        "x": 423.3,
+        "y": 777
+      },
+      "heightPx": 523.9171838974369,
+      "instructions": "walking into the cafe"
+    }
   ]
 }

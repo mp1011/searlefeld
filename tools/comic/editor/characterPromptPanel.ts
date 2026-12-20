@@ -2,9 +2,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { placementFileName } from '../navigation';
 import { confinedFile } from './app';
+import { panelModifierUrl } from './imageModification';
 import { measureHref, savedMeasure, splitMeasurable } from './characterMeasure';
 import { measuredEntry } from './characterGuide';
 import { readCharacterRecord, renderImageName } from './characterStore';
+import { escape } from './views';
 
 interface PromptPanelState {
   root: string;
@@ -15,7 +17,7 @@ interface PromptPanelState {
   characters: { character: string }[];
   /** Index of the selected character; undefined or -1 means "All". */
   only?: number;
-  /** Whether the whole-panel scene image exists (used for "All"). */
+  /** Whether the whole-panel scene image exists. */
   sceneImage?: boolean;
 }
 
@@ -35,5 +37,8 @@ export function characterPromptPanel(s: PromptPanelState): string {
   } else has = !!s.sceneImage;
   const ids = `<input type="hidden" name="panel" value="${s.panelNumber}">${index >= 0 ? `<input type="hidden" name="character" value="${index}">` : ''}`;
   const link = needMeasure ? ` <a href="${measureHref(s.comicName, s.panelNumber)}" data-needs-measure>Measure panel ${s.panelNumber} first</a>` : '';
-  return `<form method="post" action="${s.base}/character-generate" class="prompt-panel">${ids}<label>Prompt<textarea name="tweak" rows="1" placeholder="Describe what you want"></textarea></label><div class="row"><label><input type="checkbox" name="context" value="1"${has ? '' : ' disabled'}> Use Existing Image as Context</label><button name="generation" value="advanced"${needMeasure ? ' disabled' : ''}>Generate (advanced)</button><button name="generation" value="basic">Generate (basic)</button>${link}</div></form>`;
+  const modifier = s.sceneImage
+    ? `<a href="${escape(panelModifierUrl(s.comicName, s.panelNumber))}" role="button">Open in Image Modifier</a>`
+    : '<button type="button" disabled title="Generate panel artwork first">Open in Image Modifier</button>';
+  return `<form method="post" action="${s.base}/character-generate" class="prompt-panel">${ids}<label>Prompt<textarea name="tweak" rows="1" placeholder="Describe what you want"></textarea></label><div class="row"><label><input type="checkbox" name="context" value="1"${has ? '' : ' disabled'}> Use Existing Image as Context</label><button name="generation" value="advanced"${needMeasure ? ' disabled' : ''}>Generate (advanced)</button><button name="generation" value="basic">Generate (basic)</button>${modifier}${link}</div></form>`;
 }

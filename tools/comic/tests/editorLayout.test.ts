@@ -68,8 +68,12 @@ it.each([['panel=1&stage=5', false], ['panel=1&stage=5&character=roko', true]])(
   expect(art).toBeGreaterThan(image);
   expect(art).toBeLessThan(prompt);
   expect(zoomable(images(html.slice(image, prompt))[0])).toBe(true);
-  const approve = html.indexOf(withCharacter ? 'Approve Panel Character' : 'Accept Panel');
+  const approve = html.indexOf(withCharacter ? 'Approve Panel Character' : 'Approve Panel Detail');
   expect(approve).toBeGreaterThan(controls);
+  if (!withCharacter) {
+    expect(html).not.toContain('popovertarget="character-actions"');
+    expect(html).toContain('<button disabled>Approve Panel Detail</button>');
+  }
 });
 
 it('stage 4 does not use the character workspace', async () => {

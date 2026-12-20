@@ -1,0 +1,38 @@
+[
+  {
+    "id": "e755b0d4-eb19-4e0e-95d5-b4d7d07345a4",
+    "name": "ailan open door",
+    "character": "ailan",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 732.9,
+      "y": 556.8
+    },
+    "description": "entering the room, opening the door. Don't render the door, draw the pose using the door in the image"
+  },
+  {
+    "id": "fccf99f7-3724-4531-9b98-47c19365dca9",
+    "name": "max stand facing door",
+    "character": "max",
+    "stance": "standing",
+    "layerOrder": 1,
+    "anchor": {
+      "x": 540.7,
+      "y": 682.2
+    },
+    "description": "standing, facing the door"
+  },
+  {
+    "id": "43cc71c2-37e7-4fbf-b66c-9b01a177733f",
+    "name": "roko stand facing door",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 1010.4,
+      "y": 646.3
+    },
+    "description": "standing, turned to the left, facing the door"
+  }
+]

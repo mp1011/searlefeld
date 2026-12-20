@@ -4,41 +4,41 @@
     {
       "id": "0376d127-2864-4ac5-9c83-25aff98c88d7",
       "anchor": {
-        "x": 935,
-        "y": 742.1
+        "x": 1048,
+        "y": 792
       }
     },
     {
       "id": "ce0e6013-5606-4788-9809-ebfd663d518b",
       "anchor": {
-        "x": 1091.1,
-        "y": 620.8
+        "x": 1238.7,
+        "y": 660.9
       }
     }
   ],
   "anonymous": [
     {
-      "id": "1d5479ab-7c25-4788-a12e-676aa7a145b4",
-      "identifier": "pedestrian_3_robo",
-      "stance": "stand",
-      "layerOrder": 1,
-      "anchor": {
-        "x": 1482,
-        "y": 366.3
-      },
-      "heightPx": 234.84701307431015,
-      "instructions": "walking toward horizon"
-    },
-    {
       "id": "fb2d3c41-52b5-4d99-bef9-8b0d9f6fc3f5",
       "identifier": "pedestrian_8_woman",
       "stance": "stand",
+      "layerOrder": 1,
+      "anchor": {
+        "x": 1565.7,
+        "y": 502.3
+      },
+      "heightPx": 336.8825298698256,
+      "instructions": "walking toward front"
+    },
+    {
+      "id": "2153e5f3-326a-4ef0-b945-56c9fc8e0296",
+      "identifier": "pedestrian_3_robo",
+      "stance": "stand",
       "layerOrder": 0,
       "anchor": {
-        "x": 1374.2,
-        "y": 528.5
+        "x": 627.4,
+        "y": 1390.1
       },
-      "heightPx": 367.85766136454237,
+      "heightPx": 1169.16724220979,
       "instructions": "walking toward front"
     }
   ]

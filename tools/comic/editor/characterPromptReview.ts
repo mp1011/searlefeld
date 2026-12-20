@@ -1,3 +1,4 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -17,7 +18,7 @@ import { copyFileSync, existsSync } from 'node:fs';
 import { loadPanels } from '../panels';
 import { characterFileName } from '../stages/character';
 import { placementFileName } from '../navigation';
-import { backgroundFileName, panelPixelSize } from '../stages/background';
+import { panelPixelSize } from '../stages/background';
 import { characterReference } from '../stages/character_references';
 import { availablePanelImages, panelRequestFields, renderImagePrompt } from './panelRequest';
 import { prepareCharacterScene, finishCharacterScene, scenePlacementInputs } from './characterScene';
@@ -128,7 +129,7 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
   const i = job.panel! - 1;
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel || panel.style === 'sketch') throw new PanelError('Character generation requires a non-sketch panel.', 400);
-  const backgroundName = backgroundFileName(i);
+  const backgroundName = effectiveBackgroundName(dir, i);
   const background = confined(dir, backgroundName);
   if (!background) throw new PanelError('Generate a background first.', 409);
 
@@ -194,7 +195,7 @@ function prepareCandidateTweak(root: string, job: Job, target: string, text: str
     if (committedAnonymousPlacements(dir, i).length) {
       return prepareCharacterScene(root, job.comic, job.panel!, text, true, { source: target, copy });
     }
-    const published = join(dir, characterFileName(i)), background = join(dir, backgroundFileName(i));
+    const published = join(dir, characterFileName(i)), background = join(dir, effectiveBackgroundName(dir, i));
     const inputs: OnepassPlan['inputs'] = [{ path: copy, role: 'previous image' }];
     if (existsSync(published)) inputs.push({ path: published, role: 'approved scene (currently published)' });
     if (existsSync(background)) inputs.push({ path: background, role: 'background' });
@@ -207,7 +208,7 @@ function prepareCandidateTweak(root: string, job: Job, target: string, text: str
     }
     const request = panelRequestFields(dir, job.panel!, 'tweak', 'scene', text);
     const relative = (path: string) => path.slice(dir.length + 1);
-    return { prompt: renderImagePrompt(request), request, available: availablePanelImages(dir, inputs), destination, temporaryInputs: [copy], inputs, context: contextDigests(dir, ['panels.json', 'status.json', backgroundFileName(i), characterFileName(i), relative(target)]) };
+    return { prompt: renderImagePrompt(request), request, available: availablePanelImages(dir, inputs), destination, temporaryInputs: [copy], inputs, context: contextDigests(dir, ['panels.json', 'status.json', effectiveBackgroundName(dir, i), characterFileName(i), relative(target)]) };
   } catch (error) { rmSync(copy, { force: true }); throw error; }
 }
 

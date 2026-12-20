@@ -1,0 +1,15 @@
+{
+  "source": "apartment/door_closed.png",
+  "region": {
+    "x": 424,
+    "y": 177,
+    "width": 676,
+    "height": 376
+  },
+  "blur": {
+    "_base": 0,
+    "chair": 0,
+    "table": 0,
+    "couch": 0
+  }
+}

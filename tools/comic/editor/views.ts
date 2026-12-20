@@ -6,11 +6,22 @@ export const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&
 const artwork = (url?: string, title = 'Comic artwork') => url ? `<img src="${escape(url)}" alt="${escape(title)}" data-zoom>` : '<div class="placeholder">No artwork yet — panel descriptions are ready to browse.</div>';
 const error = (comic: Comic) => comic.error ? `<p role="alert">${escape(comic.error)}</p>` : '';
 export function catalog(comics: Comic[]): string {
-  return `<h1>Image Creator</h1><p><a href="/new">Start New Comic</a> · <a href="/references">Compare references</a> · <a href="/layer-splitter">Background Layer Splitter</a> · <a href="/character-sizes">Character Sizes</a> · <a href="/background-measurement">Background Measurement</a> · <a href="/pose-editor">Pose Editor</a> · <a href="/anonymous-characters">Anonymous Characters</a></p><p>Select a comic to open its current panels and artwork.</p><div class="catalog">${comics.map(comic => `<article><h2><a href="/comics/${encodeURIComponent(comic.name)}">${escape(comic.title)}</a></h2><p>${escape(comic.name)} · ${finished(comic) ? 'Finished' : 'In progress'}</p>${artwork(comic.image)}${error(comic)}</article>`).join('') || '<p>No comics yet. Choose Start New Comic to begin.</p>'}</div>`;
+  return `<h1>Image Creator</h1><p><a href="/new">Start New Comic</a> · <a href="/modify-image">Modify Image</a> · <a href="/references">Compare references</a> · <a href="/layer-splitter">Background Layer Splitter</a> · <a href="/character-sizes">Character Sizes</a> · <a href="/background-measurement">Background Measurement</a> · <a href="/pose-editor">Pose Editor</a> · <a href="/anonymous-characters">Anonymous Characters</a></p><p>Select a comic to open its current panels and artwork.</p><div class="catalog">${comics.map(comic => `<article><h2><a href="/comics/${encodeURIComponent(comic.name)}">${escape(comic.title)}</a></h2><p>${escape(comic.name)} · ${finished(comic) ? 'Finished' : 'In progress'}</p>${artwork(comic.image)}${error(comic)}</article>`).join('') || '<p>No comics yet. Choose Start New Comic to begin.</p>'}</div>`;
 }
 export function comicView(comic: Comic, query = new URLSearchParams(), job?: JobOverride): string {
   return `<header class="topbar"><nav><a href="/">← All comics</a></nav><h1>${escape(comic.title)}</h1></header>${error(comic)}${comic.panels && comic.status ? panelView(comic, query, job) : ''}`;
 }
+
+type ComparisonImage = { label: string; url?: string; message?: string };
+
+/** Shared full-size comparison controlled by /assets/comparison.js. */
+export function imageComparisonDialog(left: ComparisonImage, right: ComparisonImage, back: string): string {
+  const side = ({ url, label, message }: ComparisonImage, id: string) => url
+    ? `<img id="${id}" class="full-image" src="${escape(url)}" alt="${escape(label)}">`
+    : `<p id="${id}" class="full-image" role="status">${escape(message ?? label)}</p>`;
+  return `<div id="full-comparison" class="modal" role="dialog" aria-modal="true" aria-label="Full-size comparison" data-mode="side" data-shown="panel"><div class="full-images">${side(left, 'full-panel')}${side(right, 'full-compare')}</div><div class="full-controls"><a href="${escape(back)}" role="button">Back</a><button type="button" data-full-mode="side">Side by Side</button><button type="button" data-full-mode="flip">Flip</button></div></div>`;
+}
+
 /** Editor stylesheet. Only `img[data-zoom]` opens the full-size viewer, so only it gets the zoom-in cursor. */
 const STYLE = [
   'body{font:16px system-ui,sans-serif;margin:0;background:#f4f1eb;color:#252730}main{max-width:1680px;margin:auto;padding:16px 24px}h1{font-size:2rem}a{color:#264f88}',
@@ -23,8 +34,10 @@ const STYLE = [
   '.editor{display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px;align-items:start}',
   '.panels{display:flex;flex-direction:column;gap:8px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}',
   '.panels a{padding:8px 10px;border:1px solid #bdb7aa;border-radius:8px;background:white;text-decoration:none}.panels a{display:flex;flex-direction:column;gap:4px;font-size:.9rem}.panels img{max-height:72px;cursor:pointer}',
+  '.revision-editor{grid-template-columns:220px minmax(0,1fr)}.revision-list{display:grid;gap:12px;list-style:none;margin:0;padding:0}.revision-select{display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid #bdb7aa;border-radius:8px;text-decoration:none;font-size:.9rem;overflow-wrap:anywhere}.revision-select img{height:72px}.revision-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.revision-actions a[role=button],.revision-actions button{margin:0;padding:4px 6px;font-size:.85rem}',
   '.comic-stages{margin-bottom:12px}.comic-stages ol{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0}.comic-stages li,.comic-stages button{border:1px solid #bdb7aa;border-radius:8px;padding:6px 9px;font-size:.9rem}.comic-stages button{margin:0}.comic-stages li[data-state=completed]{padding:0;border:0}.comic-stages li[data-state=completed] button{background:#e3efe6;border-color:#83a48a;color:#254a30}.comic-stages li[data-state=active]{background:#264f88;border-color:#264f88;color:#fff;font-weight:700;outline:none}.comic-stages li[data-state=upcoming]{background:#ece8df;color:#5c5b59}.comic-stages>form{margin-top:6px}[aria-current]{outline:3px solid #264f88}',
   '.split{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}.split h2{font-size:1.15rem;margin:0 0 10px}.split h3{font-size:1rem;margin:8px 0}',
+  '.comic-stages li>a{display:block;color:inherit}.comic-stages li[data-state=completed]>a{padding:6px 9px;border:1px solid #83a48a;border-radius:8px;background:#e3efe6;color:#254a30}',
   '.split>section[aria-label=Comparison]{position:sticky;top:12px}',
   // Artwork is capped to the viewport so the whole image is visible without scrolling.
   '.split img[data-zoom]{max-height:calc(100vh - 190px)}.stage-art{text-align:center;background:#eae7df;border-radius:8px;padding:4px;margin-bottom:8px}.stage-art .placeholder{margin:0}',

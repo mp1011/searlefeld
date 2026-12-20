@@ -12,3 +12,6 @@ output/
 
 # comic_src logs
 comic_src/**/logs/
+
+# Local reference image revisions
+/agent_docs/comic_notes/reference_images/**/*_revisions/

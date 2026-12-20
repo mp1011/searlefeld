@@ -126,22 +126,88 @@ it('adds, changes, drags, resizes and removes placements through the served prev
   }]);
 });
 
-it('commits a saved pose alongside an anonymous placement', async () => {
-  const { commit, ref, record, pixels, width, height } = await fixture();
+it('clips saved poses and anonymous placements at the panel edges and restores their anchors', async () => {
+  const { get, commit, ref, record, pixels, image, width, height } = await fixture(false);
   const id = 'f83348f0-6168-4aaa-a0ed-65a0b3e36a00';
-  const anchor = { x: width / 2, y: height - 10 };
+  const anchor = { x: 30, y: 50 };
   ref('location/' + scaleSidecar(source), {
     source, widthCm: width, depthCm: height, quad: [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }],
   });
   ref('character/character_sizes.json', { characters: { Roko: { standingCm: 195, sittingCm: 135 } } });
   ref('location/hall.png.poses.json', [{ id, name: 'Roko waits', character: 'roko', stance: 'standing', layerOrder: 0, anchor, description: '' }]);
   ref(poseCutoutRef(source, id, 'roko'), await sharp({ create: { width: 10, height: 20, channels: 4, background: 'magenta' } }).png().toBuffer());
-  const positions = [{ id, anchor }];
-  expect(await commit([standing], positions)).toMatchObject({ status: 303 });
-  expect(JSON.parse(record())).toMatchObject({ positions, anonymous: [standing] });
+  expect(await commit([sitting], [{ id, anchor }])).toMatchObject({ status: 303 });
+  const script = await get('/assets/measure.js');
+  const stage = preview(script, await get(), width, height);
+  stage.drag(stage.images()[0], -20, 0);
+  stage.drag(stage.images()[1], (width + 10 - sitting.anchor.x) / 2, (height + 10 - sitting.anchor.y) / 2);
+  const positions = [{ id, anchor: { x: -10, y: 50 } }];
+  const croppedSitting = { ...sitting, anchor: { x: width + 10, y: height + 10 } };
+  expect(stage.positions()).toEqual(positions);
+  expect(stage.entries()).toEqual([expect.objectContaining(croppedSitting)]);
+  expect(await commit(stage.entries(), stage.positions())).toMatchObject({ status: 303 });
+  expect(JSON.parse(record())).toMatchObject({ positions, anonymous: [croppedSitting] });
+  expect(await sharp(image()).metadata()).toMatchObject({ width, height });
   const pixel = await pixels();
-  expect(pixel(Math.floor(anchor.x), height - 20)).toEqual([255, 0, 255]);
-  expect(pixel(50, 60)).toEqual([255, 0, 0]);
+  expect(pixel(0, 0)).toEqual([255, 0, 255]);
+  expect(pixel(width - 1, height - 1)).toEqual([0, 0, 255]);
+  const reopened = preview(script, await get(), width, height);
+  expect(reopened.positions()).toEqual(positions);
+  expect(reopened.entries()).toEqual([expect.objectContaining(croppedSitting)]);
+  expect(reopened.images()).toEqual(stage.images());
+
+  reopened.drag(reopened.images()[0], -width, 0);
+  expect(reopened.positions()).toEqual(positions);
+  reopened.drag(reopened.handles()[0], 0, 20);
+  expect(reopened.entries()[0].heightPx).toBe(sitting.heightPx);
+
+  const moves = reopened.moveHandles();
+  expect(moves).toHaveLength(2);
+  for (const { cx, cy, r } of moves) {
+    expect(Number(cx) - Number(r)).toBeGreaterThan(0);
+    expect(Number(cx) + Number(r)).toBeLessThan(width);
+    expect(Number(cy) - Number(r)).toBeGreaterThan(0);
+    expect(Number(cy) + Number(r)).toBeLessThan(height);
+  }
+  reopened.drag(moves[0], 10, 0);
+  reopened.drag(reopened.moveHandles()[1], -10, -10);
+  expect(reopened.positions()).toEqual([{ id, anchor: { x: 10, y: 50 } }]);
+  expect(reopened.entries()[0].anchor).toEqual({ x: width - 10, y: height - 10 });
+});
+
+it('keeps a side-cropped anonymous cutout reachable after switching to a narrower stance', async () => {
+  const { get, commit, width, height } = await fixture(false);
+  const anchor = { x: -25, y: 100 };
+  expect(await commit([{ ...sitting, anchor }])).toMatchObject({ status: 303 });
+  const stage = preview(await get('/assets/measure.js'), await get(), width, height);
+  stage.edit(0, 'stance', 'stand');
+  expect(stage.entries()[0]).toMatchObject({ stance: 'stand', anchor: { x: 0, y: 100 } });
+  expect(await commit(stage.entries())).toMatchObject({ status: 303 });
+});
+
+it('resizes an anonymous cutout beyond both panel dimensions and restores its full size', async () => {
+  const { get, commit, pixels, image, record, width, height } = await fixture(false);
+  const anchor = { x: width / 2, y: height };
+  expect(await commit([{ ...sitting, anchor }])).toMatchObject({ status: 303 });
+  const script = await get('/assets/measure.js');
+  const stage = preview(script, await get(), width, height);
+  const heightPx = height + 30;
+  stage.drag(stage.handles()[0], 0, (sitting.heightPx - heightPx) / 2);
+  const oversized = { ...sitting, anchor, heightPx };
+  expect(stage.entries()).toEqual([expect.objectContaining(oversized)]);
+  expect(stage.images()[0]).toMatchObject({
+    x: String(anchor.x - heightPx), y: '-30', width: String(heightPx * 2), height: String(heightPx),
+  });
+  expect(await commit(stage.entries())).toMatchObject({ status: 303 });
+  expect(JSON.parse(record()).anonymous).toEqual([oversized]);
+  expect(await sharp(image()).metadata()).toMatchObject({ width, height });
+  const pixel = await pixels();
+  expect(pixel(0, 0)).toEqual([0, 0, 255]);
+  expect(pixel(width - 1, height - 1)).toEqual([0, 0, 255]);
+  const reopened = preview(script, await get(), width, height);
+  expect(reopened.images()).toEqual(stage.images());
+  reopened.drag(reopened.handles()[0], 0, 5);
+  expect(reopened.entries()[0].heightPx).toBe(heightPx - 10);
 });
 
 it('keeps the saved image and record after invalid submissions or unavailable artwork', async () => {
@@ -153,8 +219,8 @@ it('keeps the saved image and record after invalid submissions or unavailable ar
   const savedImage = image(), savedRecord = record();
   for (const invalid of [
     { ...sitting, identifier: 'unknown' }, { ...sitting, stance: 'crawl' },
-    { ...sitting, layerOrder: 1 }, { ...sitting, anchor: { x: -1, y: 100 } },
-    { ...sitting, heightPx: 99999 },
+    { ...sitting, layerOrder: 1 }, { ...sitting, anchor: { x: -100, y: 100 } },
+    { ...sitting, heightPx: 3 }, { ...sitting, heightPx: Number.MAX_VALUE },
   ]) expect(await commit([invalid])).toMatchObject({ status: 400 });
   expect(await commit([sitting, sitting])).toMatchObject({ status: 400 });
   expect(await commit([{ ...sitting, version: 'stale' }])).toMatchObject({ status: 409 });
@@ -199,11 +265,14 @@ function preview(script: string, html: string, W: number, H: number) {
     setPointerCapture() {}
     getBoundingClientRect() { return { left: 0, top: 0, width: W / 2, height: H / 2 }; }
   }
-  const svg = new Element(), rowList = new Element(), add = new Element(), field = new Element();
+  const svg = new Element(), rowList = new Element(), add = new Element(), field = new Element(), poses = new Element();
   const selectors = new Map<string, unknown>([
     ['[data-ms-svg]', svg], ['[data-ms-anonymous-add]', add], ['[data-ms-anonymous-rows]', rowList],
-    ['[data-ms-anonymous]', field], ['[data-ms-positions]', new Element()], ['[data-ms-commit]', new Element()],
+    ['[data-ms-anonymous]', field], ['[data-ms-positions]', poses], ['[data-ms-commit]', new Element()],
   ]);
+  for (const [, index, checked] of html.matchAll(/data-ms-select="(\d+)"( checked)?/g)) {
+    selectors.set(`[data-ms-select="${index}"]`, Object.assign(new Element(), { checked: Boolean(checked) }));
+  }
   const rowSelector = (name: string) => `[data-ms-anonymous-${name}]`;
   function cloneRow() {
     const row = new Element(rowList);
@@ -241,8 +310,10 @@ function preview(script: string, html: string, W: number, H: number) {
     },
     remove: (index: number) => control(rowList.children[index], 'remove').events.get('click')!(),
     entries: () => JSON.parse(field.value) as (typeof standing & { version: string })[],
+    positions: () => JSON.parse(poses.value),
     images: () => svg.children.filter(child => child.tag === 'image').map(child => child.attrs),
-    handles: () => svg.children.filter(child => child.tag === 'circle').map(child => child.attrs),
+    handles: () => svg.children.filter(child => child.tag === 'circle' && !('data-ms-move' in child.attrs)).map(child => child.attrs),
+    moveHandles: () => svg.children.filter(child => 'data-ms-move' in child.attrs).map(child => child.attrs),
     drag: (attrs: Record<string, string>, dx: number, dy: number) => {
       const pointer = { pointerId: 1, clientX: 30, clientY: 30, preventDefault() {} };
       svg.children.find(child => child.attrs === attrs)!.events.get('pointerdown')!(pointer);

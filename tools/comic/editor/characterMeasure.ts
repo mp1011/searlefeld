@@ -1,3 +1,4 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -6,7 +7,7 @@ import { FLOOR_MATH, cropScale, horizon, silhouetteBox, isCalibrated, type Floor
 import { readMeasure, writeMeasure, type MeasureRecord, type MeasuredCharacter } from '../measureStore';
 import { loadPanels } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
-import { panelPixelSize, backgroundFileName } from '../stages/background';
+import { panelPixelSize } from '../stages/background';
 import { confined } from './app';
 import { readBackgroundRecord } from './backgroundCrop';
 import { readScale, measureLink } from './floorScale';
@@ -129,7 +130,8 @@ export function measureView(root: string, comic: string, panelNumber: number, em
   const start = initialAnchors(measurable.length, c.panelSize, saved);
   const config = { scale: c.scale, size: c.panelSize, chars: measurable.map((m, i) => ({
     ...measurementCharacter(root, m.size, m.name), ...start[i] })) };
-  const bg = `/assets/comics/${encodeURIComponent(comic)}/${backgroundFileName(c.index)}?v=${Math.floor(statSync(join(c.dir, backgroundFileName(c.index))).mtimeMs)}`;
+  const backgroundName = effectiveBackgroundName(c.dir, c.index);
+  const bg = `/assets/comics/${encodeURIComponent(comic)}/${backgroundName}?v=${Math.floor(statSync(join(c.dir, backgroundName)).mtimeMs)}`;
   const fields = measurable.map((m, i) => `<label>${escape(m.name)}<select name="pose${i}" data-ms-pose="${i}">${POSES.map(p => `<option value="${p}"${p === start[i].pose ? ' selected' : ''}>${p}</option>`).join('')}</select></label>${measurementFields(i, start[i].anchor)}`).join('');
   const returnStage = embedded ? `<input type="hidden" name="stage" value="${CHARACTER_MEASUREMENT_VIEW}">` : '';
   const cancel = embedded ? '' : ` <a role="button" href="${back}">Cancel</a>`;
@@ -274,31 +276,55 @@ export const MEASURE_SCRIPT = `(function () {
       }
     }
     function draw() {
-      syncForm();
       svg.innerHTML = '';
       var order = stackKey(layer ? Number(layer.value) : cfg.layerOrder);
       var u = Math.max(W / 600, 1);
+      var radius = Math.min(7 * u, W / 12, H / 12), inset = 1.5 * radius;
       var stack = [];
+      var handles = [];
       var backmost = Infinity;
-      function drawCharacter(c, i, url, b, depth, name, opaque) {
+      function handleCoordinate(value, limit) {
+        return Math.max(inset, Math.min(limit - inset, value));
+      }
+      function drawCharacter(c, i, url, boxAt, depth, name, opaque) {
+        var b = boxAt(c.anchor);
         backmost = Math.min(backmost, depth);
         var im = document.createElementNS(NS, 'image');
         ['x', 'y', 'width', 'height'].forEach(function (k) { im.setAttribute(k, b[k]); });
         im.setAttribute('href', url); im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('opacity', opaque ? '1' : '0.8');
         stack.push({ depth: depth, node: im });
         if (cfg.readOnly) return;
-        im.style.cursor = 'grab';
-        im.addEventListener('pointerdown', function (e) {
+        function startMove(e) {
           var start = pointerPosition(e);
-          var grabX = crop ? b.anchor.x - start.x : 0, grabY = crop ? b.anchor.y - start.y : 0;
+          // A previously hidden cutout can be brought back by dragging its handle into the panel.
+          var keepOffset = crop && boxIntersectsPanel(b, cfg.size);
+          var grabX = keepOffset ? c.anchor.x - start.x : 0, grabY = keepOffset ? c.anchor.y - start.y : 0;
           beginDrag(e, function (point) {
-            c.anchor = { x: coordinate(point.x + grabX, W), y: coordinate(point.y + grabY, H) };
-            if (!crop) {
+            if (crop) {
+              var next = { x: roundCoordinate(point.x + grabX), y: roundCoordinate(point.y + grabY) };
+              if (boxIntersectsPanel(boxAt(next), cfg.size)) c.anchor = next;
+            } else {
+              c.anchor = { x: coordinate(point.x, W), y: coordinate(point.y, H) };
               root.querySelector('[data-ms-x="' + i + '"]').value = c.anchor.x;
               root.querySelector('[data-ms-y="' + i + '"]').value = c.anchor.y;
             }
           });
-        });
+        }
+        im.style.cursor = 'grab';
+        im.addEventListener('pointerdown', startMove);
+        if (crop) {
+          var move = document.createElementNS(NS, 'circle');
+          move.setAttribute('data-ms-move', '');
+          move.setAttribute('cx', handleCoordinate(b.anchor.x, W));
+          move.setAttribute('cy', handleCoordinate(b.anchor.y, H));
+          move.setAttribute('r', radius);
+          move.setAttribute('fill', '#1764c0');
+          move.setAttribute('stroke', '#fff');
+          move.setAttribute('stroke-width', radius / 4);
+          move.style.cursor = 'grab';
+          move.addEventListener('pointerdown', startMove);
+          handles.push(move);
+        }
         var t = document.createElementNS(NS, 'text');
         t.setAttribute('x', b.anchor.x); t.setAttribute('y', b.anchor.y + 16 * u); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#fff'); t.setAttribute('stroke', '#000'); t.setAttribute('stroke-width', 0.6 * u); t.setAttribute('font-size', 13 * u); t.setAttribute('pointer-events', 'none');
         t.textContent = name + ' · ' + Math.round(b.height) + ' px';
@@ -310,18 +336,27 @@ export const MEASURE_SCRIPT = `(function () {
         var cutout = c.artwork || (cfg.cutout && (!character || character.value === cfg.cutout.character) && images[cfg.cutout.url] && cfg.cutout.url);
         var url = cutout || (identity.url && identity.url[c.pose]), size = images[url]; if (!size) return;
         var aspect = size.width / size.height * (crop ? crop.kx / crop.ky : 1);
-        var b = silhouetteBox(cfg.scale, c.anchor, c.heightCm || identity.cm[c.pose], aspect);
-        drawCharacter(c, i, url, b, crop ? stackKey(c.layerOrder) : order, identity.name, cutout);
+        function boxAt(anchor) { return silhouetteBox(cfg.scale, anchor, c.heightCm || identity.cm[c.pose], aspect); }
+        drawCharacter(c, i, url, boxAt, crop ? stackKey(c.layerOrder) : order, identity.name, cutout);
       });
-      var handles = [];
       anonymous.forEach(function (c) {
         var art = anonymousArt(c), size = art && images[art.url];
         if (!size) return;
-        var b = pixelBox(c.anchor, c.heightPx, size.width / size.height);
-        drawCharacter(c, -1, art.url, b, stackKey(c.layerOrder), c.identifier, true);
-        var handle = document.createElementNS(NS, 'circle'), radius = 6 * u;
-        handle.setAttribute('cx', Math.max(radius, Math.min(W - radius, c.anchor.x)));
-        handle.setAttribute('cy', Math.max(radius, Math.min(H - radius, b.y)));
+        var aspect = size.width / size.height;
+        function boxAt(anchor) { return pixelBox(anchor, c.heightPx, aspect); }
+        var b = boxAt(c.anchor);
+        // A narrower stance can put a cutout that crossed a side edge fully out of view.
+        if (c.anchor.y > 0 && (c.anchor.x < 0 || c.anchor.x > W) && !boxIntersectsPanel(b, cfg.size)) {
+          c.anchor.x = Math.max(0, Math.min(W, c.anchor.x));
+          b = boxAt(c.anchor);
+        }
+        drawCharacter(c, -1, art.url, boxAt, stackKey(c.layerOrder), c.identifier, true);
+        var handle = document.createElementNS(NS, 'circle');
+        var top = handleCoordinate(b.y, H), bottom = handleCoordinate(b.anchor.y, H), gap = 3 * radius;
+        // Keep both handles reachable when the cutout is short or clipped to an edge.
+        if (bottom - top < gap) top = bottom - gap >= inset ? bottom - gap : bottom + gap;
+        handle.setAttribute('cx', handleCoordinate(b.anchor.x, W));
+        handle.setAttribute('cy', top);
         handle.setAttribute('r', radius);
         handle.setAttribute('fill', '#ffd34d');
         handle.setAttribute('stroke', '#252730');
@@ -329,7 +364,8 @@ export const MEASURE_SCRIPT = `(function () {
         handle.addEventListener('pointerdown', function (e) {
           var start = pointerPosition(e), height = c.heightPx;
           beginDrag(e, function (point) {
-            c.heightPx = Math.min(H, resizeHeightPx(c.anchor, { y: c.anchor.y - height + point.y - start.y }));
+            var next = resizeHeightPx(c.anchor, { y: c.anchor.y - height + point.y - start.y });
+            if (boxIntersectsPanel(pixelBox(c.anchor, next, aspect), cfg.size)) c.heightPx = next;
           });
         });
         handles.push(handle);
@@ -359,6 +395,7 @@ export const MEASURE_SCRIPT = `(function () {
       stack.sort(function (a, b) { return a.depth - b.depth; });
       stack.forEach(function (item) { svg.appendChild(item.node); });
       handles.forEach(function (handle) { svg.appendChild(handle); });
+      syncForm();
     }
     function pointerPosition(e) {
       var r = svg.getBoundingClientRect();
@@ -370,7 +407,8 @@ export const MEASURE_SCRIPT = `(function () {
       drag = { id: e.pointerId, move: move };
       svg.setPointerCapture(drag.id);
     }
-    function coordinate(value, limit) { return Math.min(limit, Math.max(0, Math.round(value * 10) / 10)); }
+    function roundCoordinate(value) { return Math.round(value * 10) / 10; }
+    function coordinate(value, limit) { return Math.min(limit, Math.max(0, roundCoordinate(value))); }
     svg.addEventListener('pointermove', function (e) {
       if (!drag || e.pointerId !== drag.id) return;
       drag.move(pointerPosition(e));

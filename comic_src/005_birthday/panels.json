@@ -1,0 +1,142 @@
+{
+  "source": "agent_docs/comic_notes/situations/birthday.md",
+  "title": "Happy Birthday Ailan!",
+  "panels": [
+    {
+      "width": 100,
+      "height": 33.333333,
+      "row": 0,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "The apartment is decorated for a birthday, with a banner reading 'Happy Birthday Ailan!' and gifts ready to give."
+      },
+      "characters": [
+        {
+          "character": "chinese room",
+          "action": "Joins the birthday greeting.",
+          "mood": "celebratory",
+          "dialogue": "Happy Birthday!"
+        },
+        {
+          "character": "roko",
+          "action": "Joins the birthday greeting.",
+          "mood": "celebratory",
+          "dialogue": "Happy Birthday!"
+        },
+        {
+          "character": "max",
+          "action": "Joins the birthday greeting.",
+          "mood": "celebratory",
+          "dialogue": "Happy Birthday!"
+        },
+        {
+          "character": "ailan",
+          "action": "Takes in the surprise party.",
+          "mood": "touched and surprised",
+          "dialogue": "Aw guys you shouldn't have!"
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 33.333333,
+      "row": 1,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "The birthday-decorated apartment, with a gift of scented candles.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "chinese room",
+          "action": "Presents the scented candles to Ailan.",
+          "mood": "earnest",
+          "dialogue": "I know that humans enjoy celebrating their birthday so we all got you something. I ordered you scented candles, because that's the most popular gift humans give eachother."
+        },
+        {
+          "character": "ailan",
+          "action": "Looks at the candles.",
+          "mood": "appreciative",
+          "dialogue": ""
+        }
+      ]
+    },
+    {
+      "width": 50,
+      "height": 33.333333,
+      "row": 1,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "The birthday-decorated apartment.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "max",
+          "action": "Holds up a handmade garment of linked paperclips for Ailan.",
+          "mood": "proud and eager",
+          "dialogue": "I know humans like sweaters so I made you this!"
+        },
+        {
+          "character": "ailan",
+          "action": "Examines the paperclip garment.",
+          "mood": "delighted",
+          "dialogue": "Oh, a paperclip chainmail!"
+        }
+      ]
+    },
+    {
+      "width": 40,
+      "height": 33.333333,
+      "row": 2,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "The birthday-decorated apartment.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Offers Ailan a lock of human hair.",
+          "mood": "matter-of-fact",
+          "dialogue": "Here's a lock of geniune human hair."
+        },
+        {
+          "character": "ailan",
+          "action": "Looks at the unusual gift.",
+          "mood": "curious",
+          "dialogue": ""
+        }
+      ]
+    },
+    {
+      "width": 60,
+      "height": 33.333334,
+      "row": 2,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
+        "description": "The birthday-decorated apartment.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "ailan",
+          "action": "Admires the lock of hair and turns to Roko. Still holding the lock, Ailan is taken aback by his answer.",
+          "mood": "delighted and curious, then taken aback",
+          "dialogue": "I love it! Where did you find it?"
+        },
+        {
+          "character": "roko",
+          "action": "Faces Ailan and answers plainly.",
+          "mood": "matter-of-fact",
+          "dialogue": "It's original owner no longer has the use for it."
+        }
+      ]
+    }
+  ]
+}

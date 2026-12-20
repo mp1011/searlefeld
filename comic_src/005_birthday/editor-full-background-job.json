@@ -1,0 +1,8 @@
+{
+  "id": "full-background/005_birthday",
+  "comic": "005_birthday",
+  "kind": "full-background",
+  "source": "agent_docs/comic_notes/situations/birthday.md",
+  "state": "succeeded",
+  "prompts": []
+}

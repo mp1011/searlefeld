@@ -13,7 +13,7 @@ import { estimateJobView } from './floorEstimate';
 import { characterSizesView, characterSizeJobView, saveSecondarySize, SIZES_BASE } from './characterSizes';
 import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
-import { approvePanel, editorStageForNavigation, PanelError, savePanel } from './panelEditor';
+import { acceptBackgroundImage, approvePanel, BACKGROUND_ADJUST_VIEW, editorStageForNavigation, PanelError, savePanel } from './panelEditor';
 import { advanceStage, returnToStage } from '../navigation';
 import { applyCrop, previewCrop } from './backgroundCrop';
 import { applyLayers, previewLayers } from './backgroundLayers';
@@ -32,9 +32,11 @@ import { routeFullDetailSelection } from './fullDetailSelection';
 import { routePoseEditor } from './poseEditor';
 import { routePanelPlacement } from './panelPlacement';
 import { routeAnonymousCharacters } from './anonymousCharacters';
+import { routeImageModification } from './imageModification';
 
 export async function routeEditorRequest(jobs: EditorJobs, method: string, path: string, body = ''): Promise<EditorResponse> {
-  return await routePoseEditor(jobs.root, jobs.codex, method, path, body)
+  return routeImageModification(jobs.imageRevisions, method, path, body)
+    ?? await routePoseEditor(jobs.root, jobs.codex, method, path, body)
     ?? await routePanelPlacement(jobs.root, method, path, body)
     ?? await routeFullDetailSelection(jobs, method, path, body)
     ?? await routeCropAction(jobs, method, path, body)
@@ -311,6 +313,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
     const navigate = /^\/comics\/([^/]+)\/navigate$/.exec(path);
     if (method === 'POST' && navigate) {
       const name = decodeURIComponent(navigate[1]);
+      jobs.backgroundAdjustments.assertIdle(name);
       if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_review' || job.state === 'awaiting_prompt_review'))) throw new PanelError('Wait for the current generation or review to finish.', 409);
       const form = new URLSearchParams(body);
       const dir = confined(join(jobs.root, COMIC_SRC_DIR), name);
@@ -320,6 +323,34 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       catch (error) { throw new PanelError((error as Error).message, 409); }
       const panel = Number(form.get('panel'));
       return redirect(`/comics/${encodeURIComponent(name)}?panel=${Number.isSafeInteger(panel) && panel > 0 ? panel : 1}&stage=${editorStageForNavigation(stage)}`);
+    }
+    const backgroundAdjustment = /^\/comics\/([^/]+)\/(accept-background|adjust-background)$/.exec(path);
+    if (method === 'POST' && backgroundAdjustment) {
+      const name = decodeURIComponent(backgroundAdjustment[1]);
+      const form = new URLSearchParams(body);
+      jobs.backgroundAdjustments.assertIdle(name);
+      if (backgroundAdjustment[2] === 'adjust-background') {
+        const { panel, id } = jobs.backgroundAdjustments.submit(name, form);
+        return redirect(id ? `/background-adjustments/${id}` : `/comics/${encodeURIComponent(name)}?panel=${panel}&stage=${BACKGROUND_ADJUST_VIEW}`);
+      }
+      const panel = acceptBackgroundImage(jobs.root, name, form);
+      return redirect(`/comics/${encodeURIComponent(name)}?panel=${panel}&stage=${BACKGROUND_ADJUST_VIEW}`);
+    }
+    const adjustmentJob = /^\/background-adjustments\/([a-f0-9-]+)$/.exec(path);
+    if (method === 'GET' && adjustmentJob) {
+      const job = jobs.backgroundAdjustments.get(adjustmentJob[1]);
+      if (!job) return html(404, 'Background adjustment unavailable', '<p>Reopen the comic to continue adjusting its backgrounds.</p><a href="/">All comics</a>');
+      const panelUrl = (panel: number) => `/comics/${encodeURIComponent(job.comic)}?panel=${panel}&stage=${BACKGROUND_ADJUST_VIEW}`;
+      const back = panelUrl(job.panel);
+      if (job.state === 'succeeded') return redirect(back);
+      if (job.remaining && job.state === 'failed') {
+        const failures = job.failures.map(({ panel, error }) => `<li>Panel ${panel}: ${escape(error)}</li>`).join('');
+        const links = job.remaining.map(panel => `<li><a href="${escape(panelUrl(panel))}">Open Panel ${panel}</a></li>`).join('');
+        return html(409, 'Background adjustments', `<p role="alert">Some background adjustments failed.</p><ul>${failures}</ul><ul>${links}</ul>`);
+      }
+      const status = job.state === 'running' ? '<meta http-equiv="refresh" content="2"><p role="status">Adjusting background…</p>'
+        : `<p role="alert">${escape(job.failures[0]?.error ?? 'Generation failed.')}</p>`;
+      return html(job.state === 'running' ? 200 : 409, 'Background adjustment', `${status}<a href="${escape(back)}">Back to panel</a>`);
     }
     const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
@@ -460,7 +491,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
       return { ...html(200, 'Generation progress', review ?? progressView(job, recovery)) };
     }
     return routeEditor(jobs.root, rawPath);
-  } catch (error) { return html(error instanceof PanelError ? error.status : 409, 'Cannot complete action', `<p role="alert">${escape((error as Error).message)}</p><p>Your last valid files are preserved. Use Back to recover your form entries, or reopen to load current data.</p><a href="${/^\/comics\/[^/]+\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.test(path) ? escape(path.replace(/\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/, '')) : '/new'}">Reopen</a>`); }
+  } catch (error) { return html(error instanceof PanelError ? error.status : 409, 'Cannot complete action', `<p role="alert">${escape((error as Error).message)}</p><p>Your last valid files are preserved. Use Back to recover your form entries, or reopen to load current data.</p><a href="${escape(/^\/comics\/[^/]+(?=\/(?:save|approve|accept-background|adjust-background|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$)/.exec(path)?.[0] ?? '/new')}">Reopen</a>`); }
 }
 
 

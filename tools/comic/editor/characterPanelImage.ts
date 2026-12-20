@@ -1,3 +1,4 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { confined } from './app';
@@ -7,7 +8,6 @@ import { writeCharacterRecord } from './characterScene';
 import { loadPanels } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { characterFileName } from '../stages/character';
-import { backgroundFileName } from '../stages/background';
 import { writeFileAtomic } from '../fsutil';
 import { readStatus, writeStatus } from '../status';
 import { revisitPanel } from '../revisit';
@@ -29,7 +29,7 @@ export async function acceptPanelCharacterImage(root: string, comic: string, pan
   }).filter(path => existsSync(path));
   // Later characters win timestamp ties because their images contain earlier characters.
   candidates.sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
-  const source = candidates.at(-1) ?? (panel.characters.length === 0 ? join(dir, backgroundFileName(i)) : undefined);
+  const source = candidates.at(-1) ?? (panel.characters.length === 0 ? join(dir, effectiveBackgroundName(dir, i)) : undefined);
   if (!source || !existsSync(source)) throw new PanelError('Render a character before accepting the panel image.', 400);
   const check = watchArtwork(dir, ['status.json', basename(source)]);
   const bytes = readFileSync(source);

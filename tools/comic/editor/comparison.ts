@@ -4,7 +4,7 @@ import type { Panel } from '../panels';
 import { resolveReference } from '../stages/background';
 import { characterReference } from '../stages/character_references';
 import { confined } from './app';
-import { escape } from './views';
+import { escape, imageComparisonDialog } from './views';
 import { listReferences, referenceUrl } from './referenceCompare';
 
 export interface Comparison { id: string; label: string; url?: string; message?: string; /** Hierarchical menu path, e.g. "Reference Images / location / home"; rendered as an optgroup. */ group?: string }
@@ -85,14 +85,15 @@ const fallbackMessage = (option: Comparison) => option.message || 'No reference 
 /** The page-state params (character, phase, adjust, effect, edit, ...) that must survive a trip into the comparison and back. */
 const KEEP_EXCLUDED = new Set(['panel', 'stage', 'compare', 'full']);
 const keptParams = (query: URLSearchParams): [string, string][] => [...query.entries()].filter(([k]) => !KEEP_EXCLUDED.has(k));
-const keptQuery = (query: URLSearchParams) => keptParams(query).map(([k, v]) => `&amp;${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
+const keptQuery = (query: URLSearchParams) => keptParams(query).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
 
 export function comparisonView(options: Comparison[], base: string, panel: number, stage: number, query: URLSearchParams): string {
   const selected = selectOption(options, query);
   const index = options.indexOf(selected);
   const link = (offset: number, label: string) => {
     const option = options[index + offset];
-    return option ? `<a href="${base}?panel=${panel}&amp;stage=${stage}${keptQuery(query)}&amp;compare=${encodeURIComponent(option.id)}">${label}</a>` : `<span>${label}</span>`;
+    const href = option && `${base}?panel=${panel}&stage=${stage}${keptQuery(query)}&compare=${encodeURIComponent(option.id)}`;
+    return href ? `<a href="${escape(href)}">${label}</a>` : `<span>${label}</span>`;
   };
   const choice = (option: Comparison) => `<option value="${escape(option.id)}"${option === selected ? ' selected' : ''} data-url="${escape(option.url || '')}" data-message="${escape(fallbackMessage(option))}">${escape(option.label)}</option>`;
   const status = selected.url ? 'Loading comparison image…' : fallbackMessage(selected);
@@ -102,12 +103,12 @@ export function comparisonView(options: Comparison[], base: string, panel: numbe
 /** Full-screen modal: panel image left, comparison right; Back / Side by Side / Flip. Behavior lives in COMPARISON_SCRIPT (CSP forbids inline scripts). */
 export function fullComparisonView(options: Comparison[], base: string, panel: number, stage: number, query: URLSearchParams, panelImage?: string): string {
   const selected = selectOption(options, query);
-  const back = `${base}?panel=${panel}&amp;stage=${stage}${keptQuery(query)}&amp;compare=${encodeURIComponent(selected.id)}`;
-  const side = (url: string | undefined, label: string, message: string, id: string) => url
-    ? `<img id="${id}" class="full-image" src="${escape(url)}" alt="${escape(label)}">` : `<p id="${id}" class="full-image" role="status">${escape(message)}</p>`;
-  const left = side(panelImage, 'Panel image', 'No artwork for this phase yet.', 'full-panel');
-  const right = side(selected.url, selected.label, fallbackMessage(selected), 'full-compare');
-  return `<div id="full-comparison" class="modal" role="dialog" aria-modal="true" aria-label="Full-size comparison" data-mode="side" data-shown="panel"><div class="full-images">${left}${right}</div><div class="full-controls"><a href="${back}" role="button">Back</a><button type="button" data-full-mode="side">Side by Side</button><button type="button" data-full-mode="flip">Flip</button></div></div>`;
+  const back = `${base}?panel=${panel}&stage=${stage}${keptQuery(query)}&compare=${encodeURIComponent(selected.id)}`;
+  return imageComparisonDialog(
+    { url: panelImage, label: 'Panel image', message: 'No artwork for this phase yet.' },
+    { ...selected, message: fallbackMessage(selected) },
+    back,
+  );
 }
 
 export const COMPARISON_SCRIPT = `document.addEventListener('change', function (e) {

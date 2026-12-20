@@ -99,7 +99,7 @@ it('view: an uncalibrated scale warns but allows commit; skipped characters are 
 
 it('keeps the saved measurement visible after re-saving the background crop', async () => {
   const { root, dir, jobs } = await fixture();
-  const stage5 = () => String(routeEditor(root, '/comics/000_test?panel=1&stage=5').body);
+  const stage5 = () => String(routeEditor(root, '/comics/000_test?panel=1&stage=5&character=max').body);
   expect(stage5()).toContain('Not measured');
   await commit(jobs);
   expect(stage5()).toMatch(/Measured 20/);

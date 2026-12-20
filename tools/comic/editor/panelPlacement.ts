@@ -1,14 +1,15 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { heightCm, loadCharacterSizes, REFERENCE_DIR, type CharacterSize } from '../characterSizes';
-import { cropScale, isCalibrated, pixelBox, silhouetteBox, stackKey, type Pt } from '../floorScale';
+import { boxIntersectsPanel, cropScale, isCalibrated, pixelBox, silhouetteBox, stackKey, type Pt, type SilhouetteBox } from '../floorScale';
 import { fileDigest } from '../fsutil';
 import { currentStage, navigationEpoch, placementFileName, rememberCurrentStage } from '../navigation';
 import { loadPanels, type Panel } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
-import { backgroundFileName, panelPixelSize } from '../stages/background';
+import { panelPixelSize } from '../stages/background';
 import { assetUrl, confined, confinedFile, type EditorResponse } from './app';
 import { ANONYMOUS_STANCES, anonymousImageUrl, listAnonymousCharacters, type AnonymousCharacter } from './anonymousLibrary';
 import { backgroundJsonName, readBackgroundRecord, type BackgroundRecord } from './backgroundCrop';
@@ -77,7 +78,7 @@ function anonymousControls(library: AnonymousCharacter[], layers: PlacementConfi
   const options = library.map(({ identifier }) => `<option value="${escape(identifier)}">${escape(identifier)}</option>`).join('');
   return `<fieldset><legend>Anonymous characters</legend>`
     + (options ? `<label>Add anonymous character<select data-ms-anonymous-add><option value="">Choose a character</option>${options}</select></label>`
-      + '<p>Drag a cutout to move it. Drag its top handle to resize it.</p>' : '<p>No generated anonymous characters available.</p>')
+      + '<p>Drag the yellow handle to resize an anonymous cutout.</p>' : '<p>No generated anonymous characters available.</p>')
     + stage + `<div data-ms-anonymous-rows></div><template data-ms-anonymous-row><fieldset><legend></legend>
       <div class="numbers"><label>Stance<select data-ms-anonymous-stance><option value="stand">Standing</option><option value="sit">Sitting</option></select></label>
       <label>Scene layer<select data-ms-anonymous-layer>${placementLayerOptions(layers)}</select></label></div>
@@ -90,7 +91,7 @@ export function panelPlacementView(root: string, comic: string, dir: string, num
   const heading = `<h2>Place Characters · Panel ${number}</h2>`;
   const index = number - 1;
   const record = readBackgroundRecord(dir, index);
-  const filename = backgroundFileName(index);
+  const filename = effectiveBackgroundName(dir, index);
   const image = confinedFile(dir, filename);
   if (!record || !image) return heading + '<p role="alert">Finish the panel background crop first.</p>';
   const background = `${assetUrl(comic, filename)}?v=${Math.floor(statSync(image).mtimeMs)}`;
@@ -132,7 +133,8 @@ export function panelPlacementView(root: string, comic: string, dir: string, num
       ])),
     }) };
     const stage = measurementStage(background, 'Panel background');
-    return heading + notice + libraryError + (scale ? '<p>Select saved poses, then drag them into position.</p>' : '')
+    return heading + notice + libraryError + '<p>' + (scale ? 'Select saved poses to add them. ' : '')
+      + 'Drag a cutout or its blue handle to move it. The panel edges crop any overhang.</p>'
       + `<script src="/assets/measure.js" defer></script><div data-measure data-config="${escape(JSON.stringify(preview))}">`
       + form + (chars.length ? `<fieldset><legend>Saved poses</legend>${options}</fieldset>` : '')
       + (hasAnonymous ? '<input type="hidden" name="anonymous" value="[]" data-ms-anonymous>' + anonymousControls(library, config.layers, stage) : stage)
@@ -142,8 +144,8 @@ export function panelPlacementView(root: string, comic: string, dir: string, num
   }
 }
 
-function parsePositions(value: string | null, { chars, size, scale }: PlacementConfig): Map<string, Position> {
-  const invalid = new PanelError('Choose available poses and place their anchors inside the panel.', 400);
+function parsePositions(value: string | null, { chars, scale }: PlacementConfig): Map<string, Position> {
+  const invalid = new PanelError('Choose available poses and supply valid placement coordinates.', 400);
   let positions: Position[];
   try { positions = JSON.parse(value ?? 'null'); } catch { throw invalid; }
   if (!Array.isArray(positions)) throw invalid;
@@ -152,16 +154,15 @@ function parsePositions(value: string | null, { chars, size, scale }: PlacementC
   for (const position of positions) {
     const { id, anchor } = position ?? {};
     if (!scale || !available.has(id) || selected.has(id) || !anchor ||
-      !Number.isFinite(anchor.x) || anchor.x < 0 || anchor.x > size.width ||
-      !Number.isFinite(anchor.y) || anchor.y < 0 || anchor.y > size.height) throw invalid;
+      !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) throw invalid;
     selected.set(id, { id, anchor: { x: anchor.x, y: anchor.y } });
   }
   return selected;
 }
 
-function parseAnonymous(root: string, value: string | null, { size, layers }: PlacementConfig): SelectedAnonymous[] {
+function parseAnonymous(root: string, value: string | null, { layers }: PlacementConfig): SelectedAnonymous[] {
   if (value === null) return [];
-  const invalid = new PanelError('Choose available anonymous characters, stances and layers, and place their anchors and sizes within the panel limits.', 400);
+  const invalid = new PanelError('Choose available anonymous characters, stances and layers, and supply valid placement coordinates and heights.', 400);
   let entries: (AnonymousPlacement & { version?: string })[];
   try { entries = JSON.parse(value); } catch { throw invalid; }
   if (!Array.isArray(entries)) throw invalid;
@@ -174,9 +175,8 @@ function parseAnonymous(root: string, value: string | null, { size, layers }: Pl
     const { id, identifier, stance, layerOrder, anchor, heightPx, instructions, version } = entry;
     if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id) || seen.has(id) ||
       !ANONYMOUS_STANCES.includes(stance) || !orders.has(layerOrder) ||
-      !anchor || !Number.isFinite(anchor.x) || anchor.x < 0 || anchor.x > size.width ||
-      !Number.isFinite(anchor.y) || anchor.y < 0 || anchor.y > size.height ||
-      !Number.isFinite(heightPx) || heightPx < minHeightPx || heightPx > size.height ||
+      !anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y) ||
+      !Number.isFinite(heightPx) || heightPx < minHeightPx ||
       typeof instructions !== 'string' || instructions.length > maxInstructions) throw invalid;
     const artwork = library.get(identifier)?.[stance];
     if (!artwork) throw new PanelError('Choose an available anonymous character. The selected artwork could not be found.', 400);
@@ -210,14 +210,22 @@ async function renderPlacement(root: string, background: Buffer, config: Placeme
   };
   const image = (data: Buffer, box: { x: number; y: number; width: number; height: number }, filter = '') =>
     `<image x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}"${filter} preserveAspectRatio="none" xlink:href="data:image/png;base64,${data.toString('base64')}"/>`;
+  const cutout = (data: Buffer, box: SilhouetteBox, anchor: Pt) => {
+    // Preserve existing in-panel anchors, including anchors on the boundary.
+    if ((anchor.x < 0 || anchor.x > size.width || anchor.y < 0 || anchor.y > size.height) && !boxIntersectsPanel(box, size)) {
+      throw new PanelError('Keep part of each cutout inside the panel.', 400);
+    }
+    return image(data, box);
+  };
   const selected = chars.filter(pose => positions.has(pose.id));
   const backmost = Math.min(...selected.map(pose => stackKey(pose.layerOrder)), ...anonymous.map(({ placement }) => stackKey(placement.layerOrder)));
   const stack = await Promise.all([
     ...selected.map(async pose => {
       const { data, info } = await load(pose.ref);
       const aspect = info.width / info.height * (crop.kx / crop.ky);
-      const box = silhouetteBox(scale!, positions.get(pose.id)!.anchor, pose.heightCm!, aspect);
-      return { depth: stackKey(pose.layerOrder), svg: image(data, box) };
+      const { anchor } = positions.get(pose.id)!;
+      const box = silhouetteBox(scale!, anchor, pose.heightCm!, aspect);
+      return { depth: stackKey(pose.layerOrder), svg: cutout(data, box, anchor) };
     }),
     ...anonymous.map(async item => {
       const { placement, artwork } = item;
@@ -225,13 +233,12 @@ async function renderPlacement(root: string, background: Buffer, config: Placeme
       if (createHash('sha256').update(bytes).digest('hex') !== artwork.version) {
         throw new Error(`Artwork for "${placement.identifier}" changed while saving. Reopen the panel and commit again.`);
       }
-      try {
-        const { data, info } = await sharp(bytes).png().toBuffer({ resolveWithObject: true });
-        const box = pixelBox(placement.anchor, placement.heightPx, info.width / info.height);
-        return { depth: stackKey(placement.layerOrder), svg: image(data, box) };
-      } catch {
+      const { data, info } = await sharp(bytes).png().toBuffer({ resolveWithObject: true }).catch(() => {
         throw new Error(`Artwork for "${placement.identifier}" could not be read.`);
-      }
+      });
+      const box = pixelBox(placement.anchor, placement.heightPx, info.width / info.height);
+      if (!Number.isFinite(box.width)) throw new PanelError('Choose a valid size for the anonymous cutout.', 400);
+      return { depth: stackKey(placement.layerOrder), svg: cutout(data, box, placement.anchor) };
     }),
     ...layers.filter(layer => layer.order > backmost).map(async (layer, i) => {
       const { data, info } = await load(layer.ref);
@@ -281,7 +288,7 @@ export async function routePanelPlacement(root: string, method: string, path: st
     const panel = loadPanels(readFileSync(panelsFile, 'utf8')).panels[index];
     if (!Number.isInteger(number) || !panel) throw new PanelError('Choose a valid panel.', 400);
     if (currentStage(dir) !== 4) throw new Error('Open Place Characters before committing positions.');
-    const background = confinedFile(dir, backgroundFileName(index));
+    const background = confinedFile(dir, effectiveBackgroundName(dir, index));
     const crop = confinedFile(dir, backgroundJsonName(index));
     const record = crop && readBackgroundRecord(dir, index);
     if (!background || !crop || !record) throw new Error('Finish the panel background crop first.');

@@ -1,0 +1,17 @@
+{
+  "source": "apartment/monitor_wall.png",
+  "region": {
+    "x": 552,
+    "y": 170,
+    "width": 864,
+    "height": 576
+  },
+  "blur": {
+    "_base": 0,
+    "back-wall": 0,
+    "workbench-wall": 0,
+    "couch": 0,
+    "table": 0,
+    "chair": 0
+  }
+}

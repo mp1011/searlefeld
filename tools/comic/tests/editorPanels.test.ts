@@ -80,6 +80,27 @@ it('starts from the first unapproved review, completes the stage only after ever
   expect(readStatus(f.dir).completed).toContain(3);
   expect(readStatus(f.dir).stage).toBe(4);
 });
+it('shows the first unfinished review step for each panel in the sidebar', () => {
+  const f = fixture();
+  const labels = (accepted?: Record<string, number[]>, completed = [1, 2, 3, 4, 5]) => {
+    writeFileSync(join(f.dir, 'status.json'), JSON.stringify({ stage: 6, completed, accepted }));
+    const html = String(routeEditor(f.root, '/comics/000_test?panel=1&stage=3').body);
+    const sidebar = html.match(/<aside class="panels"[^>]*>(.*?)<\/aside>/)?.[1] ?? '';
+    return [...sidebar.matchAll(/<small>\s*([^<]+)<\/small>/g)].map(match => match[1]);
+  };
+
+  expect(labels()).toEqual(['Pending Panel Approval', 'Pending Panel Approval']);
+  expect(labels({ '3': [0, 1], '4': [1], '5': [0, 1] })).toEqual([
+    'Pending Background Approval', 'Pending Character Placement',
+  ]);
+  expect(labels({ '3': [0, 1], '4': [0, 1], '5': [0, 1], '6': [0, 1] }, [1, 2, 3, 4, 5, 6, 7]))
+    .toEqual(['Reviewed', 'Reviewed']);
+
+  for (const index of ['00', '01']) writeFileSync(join(f.dir, `${index}_character_placement.png`), 'fixture');
+  const approved = { '3': [0, 1], '4': [0, 1], '5': [1] };
+  expect(labels(approved)).toEqual(['Pending Panel Detail Approval', 'Pending Speech Approval']);
+  expect(labels({ ...approved, '6': [1] })).toEqual(['Pending Panel Detail Approval', 'Reviewed']);
+});
 it('routes rendered forms through save/approve redirects and reports conflict or validation errors', () => {
   const f = fixture(); const jobs = new EditorJobs(f.root, {} as never);
   const form = f.form(); form.set('mode', 'generate');

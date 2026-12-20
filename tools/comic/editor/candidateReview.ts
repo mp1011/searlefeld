@@ -1,9 +1,9 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { COMIC_SRC_DIR } from '../scaffold';
-import { backgroundFileName } from '../stages/background';
 import { characterFileName } from '../stages/character';
 import { imageSize } from '../stages/background_reference';
 import { KEY_COLOR, KEY_COLOR_HEX, keyToAlpha, composite as compositeLayer } from '../stages/layers';
@@ -52,7 +52,7 @@ export async function prepareCandidatePlan(root: string, job: Job, flow: Exclude
       const published = join(dir, relative(target).split(/[\\/]/).at(-1)!), size = await imageSize(published), copy = temp(dir, 'region-input');
       copyFileSync(published, copy); created.push(copy);
       inputs.push({ path: copy, role: `edit target: published image; change only the region at x=${job.region!.x}, y=${job.region!.y}, ${job.region!.width}x${job.region!.height}` });
-      watched.push(relative(published), backgroundFileName(i));
+      watched.push(relative(published), effectiveBackgroundName(dir, i));
       const mask = temp(dir, 'region-mask'), r = job.region!;
       writeFileSync(mask, await sharp({ create: { width: size.width, height: size.height, channels: 3, background: '#000000' } }).composite([{ input: { create: { width: r.width, height: r.height, channels: 3, background: '#ffffff' } }, left: r.x, top: r.y }]).png().toBuffer());
       created.push(mask);

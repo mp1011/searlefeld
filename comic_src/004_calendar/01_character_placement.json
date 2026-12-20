@@ -15,5 +15,31 @@
         "y": 734.6
       }
     }
+  ],
+  "anonymous": [
+    {
+      "id": "b7a2da1c-8d87-44c4-bc35-b0e45967f646",
+      "identifier": "pedestrian_1",
+      "stance": "stand",
+      "layerOrder": 0,
+      "anchor": {
+        "x": 311,
+        "y": 764.8
+      },
+      "heightPx": 407.8969844917996,
+      "instructions": "walking left, talking on a cell phone"
+    },
+    {
+      "id": "e94c24ef-6e7f-4708-bf2b-81578355f5dc",
+      "identifier": "pedestrian_4_robo",
+      "stance": "stand",
+      "layerOrder": 0,
+      "anchor": {
+        "x": 1136.1,
+        "y": 776.5
+      },
+      "heightPx": 411.4066772286065,
+      "instructions": "walking right"
+    }
   ]
 }

@@ -1,0 +1,69 @@
+{
+  "stage": 5,
+  "completed": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "accepted": {
+    "3": [
+      1,
+      0,
+      2,
+      3,
+      4
+    ],
+    "4": [
+      0,
+      1,
+      2,
+      4,
+      3
+    ],
+    "5": [
+      0
+    ]
+  },
+  "editorSelection": {
+    "stage": 4,
+    "panel": 5
+  },
+  "navigation": {
+    "stage": 2,
+    "epoch": 9
+  },
+  "backgroundAdjust": {
+    "0": "7344ad3a893fa98d891262805c784d2a0894cceb66fde4f0b4fee6ee593f60b6",
+    "1": "231c5224b93e4146bd00c8d5507b2a3e2da678850790f23894190ba31e1f7eb2",
+    "2": "579e5232c169c252132112a0854792557b61bac1fb81bf4e675031dd6b0e09af",
+    "3": "d5f18123e63234283a5266ca6cfd94dd76ad032bae225e2099786b98013965e2",
+    "4": "7f583607ed32f67910fa8313eff31b60b7f535959c4d32705c7f57c69dd32ae1"
+  },
+  "backgroundAdjustment": {
+    "global": "Remove the paperclip centerpiece from the table.\r\nGift reference: agent_docs\\comic_notes\\reference_images\\objects\\present\\gift.png",
+    "prompts": {
+      "0": "The apartment is decorated in simple birthday decorations. ",
+      "1": "The apartment is decorated in simple birthday decorations. ",
+      "3": "add birthday decorations as shown in Panel 2"
+    },
+    "previews": {
+      "2": {
+        "original": "579e5232c169c252132112a0854792557b61bac1fb81bf4e675031dd6b0e09af",
+        "image": "be3c9f348647c8e59c65d2d4d4748cc7525a1ce11a4067e40d2f391be58410a4"
+      },
+      "3": {
+        "original": "d5f18123e63234283a5266ca6cfd94dd76ad032bae225e2099786b98013965e2",
+        "image": "44b2d0f5f2da7d80a12f4952e49a398b805872ff72c2e2e8ea7e2cd35ae09801"
+      },
+      "4": {
+        "original": "7f583607ed32f67910fa8313eff31b60b7f535959c4d32705c7f57c69dd32ae1",
+        "image": "98a82c50fef0e28b8351cd897532fc18aa692fc8af21342028f431565343b114"
+      }
+    },
+    "accepted": {
+      "0": "93be24c6d7844bf791b755fe097ccb9112139e4c20047241263cbc33b75f385b",
+      "1": "1ab7d088b41dbf919257bc2a03efdecd8fcf224b44072d6708754289f7e1f5dc"
+    }
+  }
+}

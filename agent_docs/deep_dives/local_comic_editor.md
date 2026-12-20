@@ -68,6 +68,31 @@ to `completed` without lowering later progress or removing downstream files.
 Earlier-phase links remain accessible. Image-stage approval is reserved for the
 generation subtasks, so description approval cannot fabricate image acceptance.
 
+Background Adjust follows Background Generation. **Global prompt** is shared
+across the strip and **Panel prompt** is saved separately for each panel. Choose
+**Save prompts** to keep edits or **Adjust this panel** to save and generate a
+preview. Generation edits the latest preview, accepted adjustment, or original,
+in that order. The other panels contribute their accepted adjustments or their
+originals. When the attachment limit would be exceeded, those references share
+a labeled contact sheet.
+
+**Adjust remaining panels** saves the visible prompt fields and runs the same
+edit for each pending panel in panel order. Each edit uses that panel's saved
+prompt and latest image. Other panels contribute their accepted adjustment or
+original background. Each successful preview is saved for individual review.
+If an edit fails, the batch continues and the result page lists the failed
+panels and links back to the panel views.
+
+Choose **Accept Preview** to use the adjustment downstream or **Accept Original
+Background** to use the generated PNG. The editor records the selection and the
+original digest in `status.json`. Prompt edits preserve acceptance. Regenerating
+the original with different pixels requires another acceptance. Full Background
+and character work use the accepted image. Older strips keep their saved stage
+IDs, and existing downstream artwork satisfies the acceptance step for legacy
+strips with no adjustment records.
+When a later acceptance changes the images used by an existing Full Background
+stitch, rebuild it before advancing to Place Characters.
+
 Discovery compares normalized `panels.json.source` paths, including Windows
 separators. Scaffolding, prompts, validation and three repair attempts reuse CLI
 helpers. Nonzero Codex exits fail the job. Success writes stage 3 (Panel Review)
@@ -103,6 +128,32 @@ Manual review: restart the user-managed editor, open a comic, edit/save a panel,
 refresh, approve panels through the Background transition, revisit Panel Review,
 and verify later artwork remains. Open Full Comic before assembly to see its
 pending state. Do not approve real work merely to test navigation.
+
+## Modify Image
+
+Open **Modify Image** from the Image Creator home page. The gallery walks the
+reference image library recursively, skipping paths containing `revisions` or
+`location_layers`. The Character and Location filters show images under the
+corresponding folders.
+
+The editor opens with **Original** selected. Use the sidebar thumbnails to
+select an image for the next prompt. **Generate** shows progress and opens the
+new revision when it is ready. **Compare** opens the shared full-size viewer
+with **Side by Side** and **Flip** controls. When a revision is selected, the
+Original row also offers **Compare**.
+
+To attach another image, include its repository-relative path under
+`agent_docs/comic_notes/reference_images/` or `comic_src/` in the prompt.
+The editor attaches up to four additional images alongside the selected image.
+
+Revisions for `foo.png` live in the sibling `foo_revisions/` folder. Each new
+revision takes the highest number in the folder plus one. **Accept** publishes a
+revision to the original path and returns to the Original preview. The first
+acceptance saves `000.png` as a backup. Accept that backup to restore the
+original. Revision files stay on disk until deleted and are ignored by Git.
+
+`tools/comic/tests/editorImageModification.test.ts` exercises the routes with a
+fake Codex runner and real image files.
 
 ## Anonymous character library
 
@@ -711,8 +762,9 @@ Next unlocks once every panel has a placement PNG.
 the library, even when the source has no saved poses or floor scale. Each
 selection adds an independent placement with its own stance, scene layer,
 pixel height and placement instructions. Drag the cutout to move it or drag
-the top handle to resize it around its bottom-center anchor. The selected
-stance's original aspect ratio determines the width. **In front of
+the top handle to resize it around its bottom-center anchor. The cutout can
+grow taller or wider than the panel. The selected stance's original aspect
+ratio determines the width. **In front of
 everything** is available for every location.
 
 The placement record's optional `anonymous` array stores each placement ID,
@@ -740,7 +792,10 @@ and exercise stale review rejection.
 into panel pixels. The shared `/assets/measure.js` renderer recalculates a
 cutout's size as its anchor moves, clips the preview to the panel, and draws
 location layers between cutouts according to their saved depth order.
-The commit uses the same crop, scale and depth over the saved background.
+Drag saved poses and anonymous cutouts past a panel edge while part of the
+cutout remains in frame. Off-panel anchors stay in panel-pixel coordinates
+when saved and reopened. The commit uses the same crop, scale and depth over
+the saved background and clips the artwork to the panel dimensions.
 It prepares the placement PNG and positions together after rendering, so a
 failed render leaves the previous commit in place.
 

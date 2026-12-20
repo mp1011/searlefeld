@@ -1,3 +1,4 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -47,11 +48,12 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
   const panel = loadPanels(text).panels[i];
   if (!panel || panel.style === 'sketch') throw new Error('UI character generation requires a non-sketch panel.');
   if (!readStatus(dir).accepted?.['4']?.includes(i)) throw new Error('Approve the background before generating characters.');
-  const background = confined(dir, `${String(i).padStart(2, '0')}_background.png`);
+  const backgroundName = effectiveBackgroundName(dir, i);
+  const background = confined(dir, backgroundName);
   if (!background) throw new Error('Generate a background first.');
   const digest = fileDigest(background);
   const placementName = placementFileName(i);
-  const inputs = inputDigests(dir, ['panels.json', `${String(i).padStart(2, '0')}_background.png`], [placementName]);
+  const inputs = inputDigests(dir, ['panels.json', backgroundName], [placementName]);
   const destination = join(dir, `${randomUUID()}.character.png`);
   try {
     if (panel.characters.some(c => c.character.trim())) {
@@ -91,7 +93,7 @@ export function prepareCharacterScene(
   const panel = loadPanels(text).panels[i];
   if (!panel || panel.style === 'sketch') throw new Error('UI character generation requires a non-sketch panel.');
   if (!readStatus(dir).accepted?.['4']?.includes(i)) throw new Error('Approve the background before generating characters.');
-  const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
+  const backgroundName = effectiveBackgroundName(dir, i);
   const background = confined(dir, backgroundName);
   if (!background) throw new Error('Generate a background first.');
   const scene = join(dir, characterFileName(i)), previous = candidate?.copy ?? (existsSync(scene) ? scene : undefined);
@@ -138,7 +140,7 @@ export function scenePlacementInputs(i: number, context: OnepassPlan['context'])
 export async function finishCharacterScene(dir: string, i: number, destination: string, context: OnepassPlan['context']): Promise<StagedTemp> {
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel) throw new Error('Panel no longer exists');
-  const backgroundName = `${String(i).padStart(2, '0')}_background.png`;
+  const backgroundName = effectiveBackgroundName(dir, i);
   if (!existsSync(destination)) throw new Error('The reviewed generation did not write the scene.');
   await fitSceneToPanel(destination, join(dir, backgroundName), panel);
   return {

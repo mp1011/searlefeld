@@ -31,7 +31,7 @@ async function main(args: string[]): Promise<void> {
     return;
   }
   if (args[0] === 'stage') {
-    if (!args[1]) throw new Error('Usage: npm run comic -- stage <comic folder> [next|<stage 1-6>]');
+    if (!args[1]) throw new Error('Usage: npm run comic -- stage <comic folder> [next|<stage ID 1-7>]');
     const dir = resolve(args[1]);
     if (args[2] === 'next') advanceStage(dir); else if (args[2] !== undefined) returnToStage(dir, Number(args[2]));
     const stage = currentStage(dir);

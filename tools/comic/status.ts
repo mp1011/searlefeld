@@ -23,8 +23,16 @@ export interface Status {
   accepted?: Record<string, number[]>;
   /** Browser resume position, independent of approvals retained during a revisit. */
   editorSelection?: { stage: number; panel: number };
-  /** Comic-wide stage (1-6, see navigation.ts) and the counter that invalidates in-flight jobs on a return. */
+  /** Comic-wide stage ID (see navigation.ts) and the counter that invalidates in-flight jobs on a return. */
   navigation?: { stage: number; epoch: number };
+  /** Original background digest at acceptance, keyed by zero-based panel index. */
+  backgroundAdjust?: Record<string, string>;
+  backgroundAdjustment?: {
+    global: string;
+    prompts: Record<string, string>;
+    previews: Record<string, { original: string; image: string }>;
+    accepted: Record<string, string>;
+  };
 }
 
 export function statusPath(comicDir: string): string {
@@ -47,6 +55,8 @@ export function readStatus(comicDir: string): Status {
   if (s.accepted) status.accepted = s.accepted;
   if (s.editorSelection && Number.isInteger(s.editorSelection.stage) && Number.isInteger(s.editorSelection.panel)) status.editorSelection = s.editorSelection;
   if (s.navigation && Number.isInteger(s.navigation.stage) && Number.isInteger(s.navigation.epoch)) status.navigation = s.navigation;
+  if (s.backgroundAdjust && typeof s.backgroundAdjust === 'object' && !Array.isArray(s.backgroundAdjust)) status.backgroundAdjust = s.backgroundAdjust;
+  if (s.backgroundAdjustment) status.backgroundAdjustment = s.backgroundAdjustment;
   return status;
 }
 

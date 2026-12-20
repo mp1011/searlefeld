@@ -1,3 +1,4 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -6,7 +7,7 @@ import { loadPanels, type Panel } from '../panels';
 import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { placementFileName } from '../navigation';
-import { backgroundFileName, panelPixelSize } from '../stages/background';
+import { panelPixelSize } from '../stages/background';
 import { CAST_HEIGHT_REFERENCE, characterDescription, characterReference } from '../stages/character_references';
 import { stylePrompt } from '../stages/style';
 import { readGenerationRules } from '../generationRules';
@@ -92,7 +93,7 @@ export function sourceImagePath(dir: string, panelIndex: number, count: number, 
     const at = other.approvedAt ?? 0;
     if (!best || at > best.at || (at === best.at && k > best.k)) best = { image, at, k };
   });
-  return best ? join(dir, best.image) : join(dir, backgroundFileName(panelIndex));
+  return best ? join(dir, best.image) : join(dir, effectiveBackgroundName(dir, panelIndex));
 }
 
 /**
@@ -122,7 +123,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
   const count = panel.characters.length;
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is already approved. Send it back to Render first.', 409);
-  if (!existsSync(join(dir, backgroundFileName(i)))) throw new PanelError('Generate a background first.', 409);
+  if (!existsSync(join(dir, effectiveBackgroundName(dir, i)))) throw new PanelError('Generate a background first.', 409);
   const placementName = placementFileName(i);
   const committed = confinedFile(dir, placementName);
   if (!committed && !revising && !basic) requireMeasured(root, dir, comic, panelNumber, panel.characters, panel.characters[charIndex].character);
@@ -157,7 +158,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
     const context = full?.context ?? contextDigests(dir, [...watched, FULL_BACKGROUND_FILE]);
     inputs.push(...front.map(l => ({ path: l.path, role: `front layer ${l.order}: ${l.name}` })));
     const size = panelPixelSize(panel);
-    const placement = !committed && await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, size, join(dir, backgroundFileName(i)));
+    const placement = !committed && await preparePlacement(root, dir, i, panel.characters, panel.characters[charIndex].character, size, join(dir, effectiveBackgroundName(dir, i)));
     if (placement) {
       const guide = join(dir, guideImageName(i, panel.characters[charIndex].character));
       if (!full) inputs.push({ path: guide, role: 'placement guide' });

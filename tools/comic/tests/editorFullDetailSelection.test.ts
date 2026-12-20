@@ -337,9 +337,13 @@ it('reviews the exact speech-free strip references and submits the edited prompt
   const panelPage = String((await f.get(panelLink)).body);
   expect(panelPage).toContain('Panel 3 · Character Generation');
   expect(panelPage).toContain(characterFileName(2));
-  expect(panelPage).toContain('<button>Accept Panel</button>');
   expect(panelPage).toContain('name="context" value="1"> Use Existing Image as Context');
-  const approve = new URLSearchParams({ panel: '3', stage: '5', revision: revision(panelPage) });
+  const approvalForm = /<form method="post" action="\/comics\/000_test\/approve"[^>]*>([^]*?<button>Approve Panel Detail<\/button>)/.exec(panelPage)?.[1];
+  expect(approvalForm).toBeDefined();
+  const approve = new URLSearchParams();
+  for (const [, name, value] of approvalForm!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]+)">/g)) {
+    approve.set(name, value);
+  }
   expect(await routeEditorRequest(f.jobs, 'POST', `${base}/approve`, approve.toString())).toMatchObject({ status: 303 });
   expect(readStatus(f.dir).accepted?.['5']).toEqual([1, 2]);
 });

@@ -1,5 +1,6 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { requireMeasured } from './characterGuide';
-import { placementFileName } from '../navigation';
+import { fullBackgroundBlocked, placementFileName } from '../navigation';
 import { stagePanelSpeech, dialogueLines, speechFileName, speechLayerFileName } from '../stages/speech';
 import { characterFileName } from '../stages/character';
 import { stitchComic, COMIC_FILE, readComicLayout } from '../stages/stitch';
@@ -18,7 +19,7 @@ import { dropGenerated, publishGeneratedFullComic, publishGeneratedScene, type G
 import { clearPreviewTemp, generateSketch } from './sketchReview';
 import { isCandidateFlow, type CandidateFlow } from './candidateReview';
 import { withGenerationRules } from '../generationRules';
-import { backgroundFileName, panelPixelSize } from '../stages/background';
+import { panelPixelSize } from '../stages/background';
 import { loadPanels, type Panels } from '../panels';
 import { prepareFullDetailRequest } from './fullDetailRequest';
 import { recoverFullDetailPublish } from './fullDetailPublish';
@@ -39,6 +40,8 @@ import { LayerJobs } from './layerJobs';
 import { CharacterSizeJobs } from './characterSizes';
 import { FloorEstimateJobs } from './floorEstimate';
 import { AnonymousCharacterJobs } from './anonymousCharacterJobs';
+import { ImageRevisionJobs } from './imageRevisionJobs';
+import { BackgroundAdjustmentJobs } from './backgroundAdjustment';
 import { scaffoldComic, SITUATIONS_DIR, COMIC_SRC_DIR } from '../scaffold';
 import { fileDigest, writeFileAtomic } from '../fsutil';
 import { discardReviewedSave, reviewedSaveRecovery } from '../reviewedImage';
@@ -135,11 +138,15 @@ export class EditorJobs {
   /** AI floor-scale estimates for location images (drafts only; project-level). */
   readonly estimates: FloorEstimateJobs;
   readonly anonymousCharacters: AnonymousCharacterJobs;
+  readonly imageRevisions: ImageRevisionJobs;
+  readonly backgroundAdjustments: BackgroundAdjustmentJobs;
   constructor(readonly root: string, readonly codex: Codex) {
     this.layers = new LayerJobs(root, codex);
     this.sizes = new CharacterSizeJobs(root, codex);
     this.estimates = new FloorEstimateJobs(root, codex);
     this.anonymousCharacters = new AnonymousCharacterJobs(root, codex);
+    this.imageRevisions = new ImageRevisionJobs(root, codex);
+    this.backgroundAdjustments = new BackgroundAdjustmentJobs(root, codex);
     for (const comic of this.comics()) {
       const dir = join(root, COMIC_SRC_DIR, comic);
       recoverFullDetailPublish(dir);
@@ -533,6 +540,7 @@ The previous image is unchanged.`; return; }
     const dir = confined(join(this.root, COMIC_SRC_DIR), comic);
     if (!dir || !confined(dir, 'panels.json') || !confined(dir, 'status.json')) throw new Error('Comic not found');
     const id = kind === 'full-background' ? fullBackgroundJobId(comic) : comic;
+    if (kind === 'full-background' && fullBackgroundBlocked(dir)) throw new PanelError('Accept every background in Background Adjust first.', 409);
     const previous = this.jobs.get(id);
     if (previous?.state === 'running' && previous.kind === kind && !!previous.preview === preview) return { ...previous };
     if (kind !== 'full-background' && this.busy) throw new Error('Editor busy: wait for the current generation job.');
@@ -545,6 +553,9 @@ The previous image is unchanged.`; return; }
     if (!job) throw new Error('Job not found');
     if (job.state !== 'failed') return { ...job };
     if (job.kind === 'full-detail') throw new PanelError('Choose panels again to prepare a new full comic request.', 409);
+    if (job.kind === 'full-background' && fullBackgroundBlocked(join(this.root, COMIC_SRC_DIR, job.comic))) {
+      throw new PanelError('Accept every background in Background Adjust first.', 409);
+    }
     if (job.kind !== 'full-background' && this.busy) throw new Error('Editor busy: wait for the current generation job.');
     this.launch(job);
     return { ...job };
@@ -699,7 +710,7 @@ The previous image is unchanged.`; return; }
     // Speech publishes a layer plus a composite: both are held and stay consistent (layer first, composite last).
     const files = kind === 'speech' ? [layerName, name] : [name];
     for (const f of files) copyFileSync(join(dir, f), join(held, f));
-    job.candidate = { files, inputs: inputDigests(dir, ['panels.json', ...files, ...(kind === 'character' ? [backgroundFileName(panel - 1)] : kind === 'speech' ? [characterFileName(panel - 1)] : [])]) };
+    job.candidate = { files, inputs: inputDigests(dir, ['panels.json', ...files, ...(kind === 'character' ? [effectiveBackgroundName(dir, panel - 1)] : kind === 'speech' ? [characterFileName(panel - 1)] : [])]) };
     this.jobs.set(comic, job); this.busy = true;
     return this.tweak(comic, text);
   }
@@ -864,7 +875,7 @@ ADDITIONAL USER INSTRUCTIONS (a JSON string describing only the wanted visual re
     if (job.kind === 'background') throw new Error('The Background stage is manual: crop the image in the editor.');
     if (job.kind === 'character') {
       const panel = panelAt();
-      if (panel && !panel.characters.some(c => c.character.trim())) mechanical(backgroundFileName(job.panel! - 1));
+      if (panel && !panel.characters.some(c => c.character.trim())) mechanical(effectiveBackgroundName(dir, job.panel! - 1));
     } else if (job.kind === 'speech') {
       const panel = panelAt();
       if (panel && dialogueLines(panel).length === 0) mechanical(characterFileName(job.panel! - 1));

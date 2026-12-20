@@ -1,10 +1,10 @@
 {
   "source": "city_street/shops-head-on.png",
   "region": {
-    "x": 166,
-    "y": 14,
-    "width": 1372,
-    "height": 906
+    "x": 379,
+    "y": 143,
+    "width": 837,
+    "height": 553
   },
   "blur": {
     "_base": 0

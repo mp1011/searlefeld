@@ -7,12 +7,9 @@ export interface CharacterMainState {
   panel: number;
   /** The latest generated character image for the panel, if any. */
   image?: string;
-  characters: { character: string }[];
   /** The background stage is approved for this panel. */
   backgroundApproved: boolean;
   approved: boolean;
-  /** Every character can be accepted (enables the panel-level "Accept Characters"). */
-  canAcceptAll?: boolean;
   /** Link to the Measure page and the saved measurement's timestamp, when measured. */
   measure?: { href: string; measuredAt?: string };
 }
@@ -72,31 +69,24 @@ export interface MenuCharacter {
   accepted: boolean;
 }
 
-/**
- * Native popover actions menu: panel-level actions for the selection. With "All": Measure, Accept Panel and the
- * panel-level accepts. With a character: Measure, Extract, Accept Character, Reposition (when extracted), Back to Render (when accepted).
- */
-export function characterActionsMenu(s: CharacterMainState & { character?: MenuCharacter }): string {
+/** Actions for the individual character editor. */
+export function characterActionsMenu(s: CharacterMainState & { character: MenuCharacter }): string {
   const c = s.character;
-  const ids = c ? `<input type="hidden" name="panel" value="${s.panel}"><input type="hidden" name="character" value="${c.index}">` : '';
+  const ids = `<input type="hidden" name="panel" value="${s.panel}"><input type="hidden" name="character" value="${c.index}">`;
   const post = (action: string, label: string, fields: string, disabled = false) => `<li><form method="post" action="${s.base}/${action}">${fields}<button${disabled ? ' disabled' : ''}>${label}</button></form></li>`;
   const measure = s.measure ? `<li><a href="${s.measure.href}">Measure Characters<small data-measure-state>${s.measure.measuredAt ? `Measured ${escape(s.measure.measuredAt)}` : 'Not measured'}</small></a></li>` : '';
   const approveDisabled = !(s.image && s.backgroundApproved);
   const divider = '<li class="actions-divider" aria-hidden="true"></li>';
-  const approve = divider + post('approve', c ? 'Approve Panel Character' : 'Accept Panel', s.token + s.hiddenStage, approveDisabled) + (s.approved ? '<li class="actions-status"><small>Character scene approved.</small></li>' : '');
-  const items = c
-    ? [measure,
+  const approve = divider + post('approve', 'Approve Panel Character', s.token + s.hiddenStage, approveDisabled) + (s.approved ? '<li class="actions-status"><small>Character scene approved.</small></li>' : '');
+  const items = [measure,
       post('character-extract', 'Extract Current Character', ids, !c.hasImage),
       c.accepted ? post('character-back', 'Back to Render', ids) : post('character-image-accept', 'Accept Character', ids, !c.hasImage),
       c.extracted && !c.accepted ? `<li><a href="${s.base}/character-reposition?panel=${s.panel}&amp;character=${c.index}">Reposition Character</a></li>` : '',
-      approve]
-    : [measure, approve,
-      post('character-panel-image-accept', 'Accept Panel Character Image', s.token),
-      post('character-accept', 'Accept Characters', `<input type="hidden" name="panel" value="${s.panel}">`, !(s.canAcceptAll ?? true))];
+      approve];
   return `<div class="actions-menu"><button type="button" class="actions-toggle" popovertarget="character-actions" aria-label="Actions"><span aria-hidden="true">☰</span> Actions</button><div class="actions-popover" id="character-actions" popover="auto"><ul aria-label="Panel actions">${items.join('')}</ul></div></div>`;
 }
 
-/** Stage 5 main page: current panel image (the actions menu is placed by the caller). */
+/** Current artwork for the Panel Detail page. */
 export function characterMainView(s: CharacterMainState): { art: string; controls: string } {
   const art = s.image ? `<img src="${escape(s.image)}" alt="Current stage artwork" data-zoom>` : '<p class="placeholder">No artwork for this phase yet.</p>';
   return { art, controls: '' };

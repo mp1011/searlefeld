@@ -5,7 +5,7 @@ import { CHARACTER_PHASES, characterPhaseNav, currentPhase, characterSlug, resol
 import { guideImageName } from '../measureStore';
 import { guideExists, measuredEntry } from './characterGuide';
 import { savedMeasure } from './characterMeasure';
-import { canAccept, overlayImageName, layerOrderNames, readCharacterRecord, renderImageName, validLayerOrders } from './characterStore';
+import { overlayImageName, layerOrderNames, readCharacterRecord, renderImageName, validLayerOrders } from './characterStore';
 
 interface StageState {
   root: string;
@@ -62,9 +62,6 @@ export function characterLayerControl(s: StageState): string {
   const label = (o: number): string => o === 0 ? '0 (nothing in front)' : names.get(o) ? `${o} (${escape(names.get(o)!)})` : String(o);
   return `<form method="post" action="${s.base}/character-layer" class="character-layer">${hidden('panel', s.panelNumber)}${hidden('character', s.only)}<label>Character Layer<select name="layerOrder" data-autosubmit>${orders.map(o => `<option value="${o}"${o === current ? ' selected' : ''}>${label(o)}</option>`).join('')}</select></label></form>`;
 }
-
-/** Whether every character can be accepted (enables the menu's "Accept Characters"). */
-export const canAcceptCharacters = (s: StageState): boolean => canAccept(readCharacterRecord(s.comicDir, s.panelNumber - 1, s.characters.length));
 
 /** What the actions menu needs about the selected character (`s.only`). */
 export function characterMenuInfo(s: StageState): MenuCharacter | undefined {

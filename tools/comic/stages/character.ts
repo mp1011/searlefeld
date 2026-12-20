@@ -1,8 +1,9 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { copyFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { loadPanels, type Panel } from '../panels';
-import { backgroundFileName, panelPixelSize, tweakPrompt } from './background';
+import { panelPixelSize, tweakPrompt } from './background';
 import { characterDescription, characterReference } from './character_references';
 import { reviewPanels, type PanelResult } from './review';
 import { KEY_COLOR_HEX, decodeStrict, keyAndComposite, transparentLike } from './layers';
@@ -94,7 +95,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
   const saveComposite = async (index: number, layer: string, background: string, mask?: string) => {
     const dir = ctx.comicDir;
     const name = characterFileName(index);
-    const check = watchArtwork(dir, ['panels.json', backgroundFileName(index), name]);
+    const check = watchArtwork(dir, ['panels.json', effectiveBackgroundName(ctx.comicDir, index), name]);
     const temp = join(dir, `${randomUUID()}.cli-composite.png`);
     try {
       await keyAndComposite(layer, background, temp, mask);
@@ -129,7 +130,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       return { ok: false, message: (e as Error).message };
     }
     if (!panel) return { ok: false, message: `panels.json has no panel ${index}` };
-    const background = join(ctx.comicDir, backgroundFileName(index));
+    const background = join(ctx.comicDir, effectiveBackgroundName(ctx.comicDir, index));
     if (!existsSync(background)) return { ok: false, message: `background image not found: ${background}` };
     const composite = join(ctx.comicDir, characterFileName(index));
     const destination = join(ctx.comicDir, characterLayerFileName(index));
@@ -176,7 +177,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
         return {
           key: maskKey, title: `Foreground mask for panel ${index}`, destination: temp,
           request: cliRequestFields(ctx.comicDir, index, 'mask', panel.background.foreground!.trim(), ''), inputs: [{ path: background, role: 'background image' }],
-          temporaryInputs: [], contextFiles: ['panels.json', backgroundFileName(index)],
+          temporaryInputs: [], contextFiles: ['panels.json', effectiveBackgroundName(ctx.comicDir, index)],
         };
       });
       if (typeof made === 'string') return { ok: false, message: made };
@@ -193,7 +194,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
       const request = cliRequestFields(ctx.comicDir, index, 'render', 'characters', `Draw only the characters, in the positions and scale they have in the background image, on a flat ${KEY_COLOR_HEX} (pure magenta) background with no scene. Keep that colour out of the characters. Retain held objects and contact shadows.`);
       return {
         key: `render-${num(index)}`, title: `Character layer for panel ${index}`, destination: temp, request, inputs, temporaryInputs: [],
-        contextFiles: ['panels.json', backgroundFileName(index), ...(hasForeground ? [foregroundMaskFileName(index)] : [])],
+        contextFiles: ['panels.json', effectiveBackgroundName(ctx.comicDir, index), ...(hasForeground ? [foregroundMaskFileName(index)] : [])],
       };
     });
     if (typeof rendered === 'string') return { ok: false, message: rendered };
@@ -229,14 +230,14 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
           key, title: `Character layer tweak for panel ${index}`, destination: temp,
           request: cliRequestFields(ctx.comicDir, index, 'tweak', 'character layer', `${request} The image contains only the characters on a flat ${KEY_COLOR_HEX} (pure magenta) background; keep it that way, with no other background, and keep that colour out of the characters.${style ? ` The image must stay in this style: ${style}` : ''}`),
           inputs: [{ path: copy, role: 'edit target: current character layer (flat magenta background)' }],
-          temporaryInputs: [copy], contextFiles: ['panels.json', characterLayerFileName(index), backgroundFileName(index)],
+          temporaryInputs: [copy], contextFiles: ['panels.json', characterLayerFileName(index), effectiveBackgroundName(ctx.comicDir, index)],
         };
       });
       if (typeof outcome === 'string') { ctx.log(outcome); return; }
       writeFileAtomic(layer, outcome.bytes);
       outcome.complete();
       const mask = join(ctx.comicDir, foregroundMaskFileName(index));
-      await saveComposite(index, layer, join(ctx.comicDir, backgroundFileName(index)), loadCurrent().panels[index].background.foreground?.trim() ? mask : undefined);
+      await saveComposite(index, layer, join(ctx.comicDir, effectiveBackgroundName(ctx.comicDir, index)), loadCurrent().panels[index].background.foreground?.trim() ? mask : undefined);
     },
     exists: (index) => !['mask', 'render', 'restyle'].some(step => readPending(ctx.comicDir, `${step}-${num(index)}`)) && existsSync(join(ctx.comicDir, characterFileName(index))),
   });

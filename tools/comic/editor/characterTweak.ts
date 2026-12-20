@@ -1,3 +1,4 @@
+import { effectiveBackgroundName } from '../adjustedBackground';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -6,7 +7,7 @@ import type { Codex } from '../codex';
 import { loadPanels, type Panel } from '../panels';
 import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
-import { backgroundFileName, panelPixelSize } from '../stages/background';
+import { panelPixelSize } from '../stages/background';
 import { characterDescription } from '../stages/character_references';
 import { stylePrompt } from '../stages/style';
 import { confined } from './app';
@@ -75,14 +76,14 @@ export async function prepareTweak(root: string, comic: string, panelNumber: num
   };
   const pad = String(i).padStart(2, '0');
   try {
-    const watched = ['panels.json', 'status.json', `${pad}_character.json`, `${pad}_measure.json`, 'stage-references.json', currentName, backgroundFileName(i)];
+    const watched = ['panels.json', 'status.json', `${pad}_character.json`, `${pad}_measure.json`, 'stage-references.json', currentName, effectiveBackgroundName(dir, i)];
     writeFileAtomic(previous, readFileSync(current));
     let prompt: string;
     if (extractedBranch) {
       watched.push(sourceImagePath(dir, i, count, charIndex).slice(dir.length + 1));
       prompt = extractedTweakPrompt(panel, charIndex, size.width, size.height, previous, temp, resolveSheet, tweak, extractedPlacement(root, dir, i, panel.characters, name, size, entry.transform?.scale ?? 1));
     } else {
-      if (!existsSync(join(dir, backgroundFileName(i)))) throw new PanelError('Generate a background first.', 409);
+      if (!existsSync(join(dir, effectiveBackgroundName(dir, i)))) throw new PanelError('Generate a background first.', 409);
       const source = sourceImagePath(dir, i, count, charIndex);
       watched.push(source.slice(dir.length + 1));
       writeFileAtomic(sourceCopy, readFileSync(source));
@@ -92,7 +93,7 @@ export async function prepareTweak(root: string, comic: string, panelNumber: num
       const front = record ? listLayers(root, record.source).filter(l => entry.layerOrder > 0 && l.order > entry.layerOrder)
         .map(l => ({ name: l.name, order: l.order, path: join(sourceLayerDir(root, record.source), `${l.slug}.png`) })) : [];
       for (const l of front) inputs.push({ path: l.path, role: `foreground occlusion layer: ${l.name}` });
-      const placement = await preparePlacement(root, dir, i, panel.characters, name, size, join(dir, backgroundFileName(i)));
+      const placement = await preparePlacement(root, dir, i, panel.characters, name, size, join(dir, effectiveBackgroundName(dir, i)));
       if (placement) inputs.push({ path: join(dir, guideImageName(i, name)), role: 'placement and size guide' });
       prompt = onepassPrompt(panel, charIndex, entry, sourceCopy, front, temp, resolveSheet, '', placement)
         .replace(/\nStore the result as a PNG in /, `\nThe current version of this character's image, for context, is ${previous}. Redraw it as a revised version of that image with this change (a JSON string describing only the wanted visual result): ${JSON.stringify(tweak.trim())}\nStore the result as a PNG in `);

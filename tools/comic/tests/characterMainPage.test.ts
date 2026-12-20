@@ -3,7 +3,7 @@ import { characterActionsMenu, characterMainView, characterSlug } from '../edito
 
 const state = (over: Partial<Parameters<typeof characterMainView>[0]> = {}) => ({
   base: '/comics/000_test', token: '<input type="hidden" name="panel" value="1">', hiddenStage: '<input type="hidden" name="stage" value="5">', panel: 1,
-  characters: [{ character: 'Ailan' }, { character: 'Bea Smith' }], backgroundApproved: true, approved: false, ...over,
+  backgroundApproved: true, approved: false, ...over,
 });
 
 it('main view: one img when an image exists, none otherwise; no action buttons', () => {
@@ -14,7 +14,7 @@ it('main view: one img when an image exists, none otherwise; no action buttons',
 });
 
 const info = { index: 1, hasImage: true, extracted: false, accepted: false };
-const menu = (over: object = {}) => characterActionsMenu({ ...state({ image: '/x.png', measure: { href: '/comics/000_test/measure?panel=1' } }), ...over });
+const menu = (over: Partial<Parameters<typeof characterActionsMenu>[0]> = {}) => characterActionsMenu({ ...state({ image: '/x.png', measure: { href: '/comics/000_test/measure?panel=1' } }), character: info, ...over });
 
 it('actions toggle targets a closed native popover that escapes the dock clipping', () => {
   const html = menu();
@@ -24,17 +24,9 @@ it('actions toggle targets a closed native popover that escapes the dock clippin
   expect(html).toContain(`id="${target![1]}" popover="auto"`);
   expect(html).not.toContain('autofocus');
 });
-it('All: Measure and Accept Panel, no Extract', () => {
-  const html = menu();
-  expect(html).toContain('href="/comics/000_test/measure?panel=1"');
-  expect(html).toContain('Not measured');
-  expect(html).toMatch(/action="\/comics\/000_test\/approve"[^]*?<button>Accept Panel<\/button>/);
-  expect(html).toContain('action="/comics/000_test/character-panel-image-accept"');
-  expect(html).not.toContain('character-extract');
-});
-it('Accept Panel is disabled without a background approval or image', () => {
-  expect(menu({ backgroundApproved: false })).toMatch(/<button disabled>Accept Panel</);
-  expect(menu({ image: undefined })).toMatch(/<button disabled>Accept Panel</);
+it('Approve Panel Character is disabled without a background approval or image', () => {
+  expect(menu({ backgroundApproved: false })).toMatch(/<button disabled>Approve Panel Character</);
+  expect(menu({ image: undefined })).toMatch(/<button disabled>Approve Panel Character</);
 });
 it('character: Measure, Extract and Accept with the hidden character index', () => {
   const html = menu({ character: info });

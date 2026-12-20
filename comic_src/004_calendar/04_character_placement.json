@@ -4,16 +4,30 @@
     {
       "id": "0376d127-2864-4ac5-9c83-25aff98c88d7",
       "anchor": {
-        "x": 569.8723404255319,
-        "y": 789.3268765133172
+        "x": 729,
+        "y": 703.7
       }
     },
     {
       "id": "ce0e6013-5606-4788-9809-ebfd663d518b",
       "anchor": {
-        "x": 731.2669869595059,
-        "y": 676.6082324455206
+        "x": 833.8,
+        "y": 633.2
       }
+    }
+  ],
+  "anonymous": [
+    {
+      "id": "21da8632-d9af-464e-8ce1-9c09d12d882f",
+      "identifier": "pedestrian_7_man",
+      "stance": "stand",
+      "layerOrder": 0,
+      "anchor": {
+        "x": 985.1,
+        "y": 525.2
+      },
+      "heightPx": 193.6525453936892,
+      "instructions": "walking down the street"
     }
   ]
 }

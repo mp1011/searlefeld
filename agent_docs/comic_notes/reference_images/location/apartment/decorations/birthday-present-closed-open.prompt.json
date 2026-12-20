@@ -1,0 +1,5 @@
+{
+  "tool": "built-in image_gen",
+  "inputs": [{"path": "comic_src/005_birthday/00_background_and_character.png", "role": "present design and comic style reference"}],
+  "prompt": "Create a standalone prop reference sheet based on the supplied comic panel. Isolate one of the three identical presents on the coffee table. Show the same gift twice, side by side: on the left closed exactly as depicted; on the right open with the removable lid and bow set beside the box, an empty interior visible. Preserve the present's navy blue square box, small scattered golden stars, broad gold ribbon and large gold bow, proportions, inked outlines and warm polished 2D comic rendering. The open state is an inferred design, consistent with the closed original. No characters, furniture, other objects, captions or text. Isolated on a truly transparent background."
+}

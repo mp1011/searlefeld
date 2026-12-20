@@ -1,0 +1,13 @@
+{
+  "source": "apartment/workbench.png",
+  "name": "chair",
+  "order": 4,
+  "region": {
+    "x": 142,
+    "y": 573,
+    "width": 662,
+    "height": 451
+  },
+  "prompt": "chair, including the orange pillow on it",
+  "created": "2026-12-17T13:11:28.920Z"
+}

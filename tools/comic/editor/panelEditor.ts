@@ -9,14 +9,17 @@ import { join, relative } from 'node:path';
 import { loadPanels, validateLayout, validateReferences, type Panels } from '../panels';
 import { backgroundFileName, resolveReference } from '../stages/background';
 import { readStatus, writeStatus, type Status } from '../status';
-import { confined } from './app';
+import { confined, confinedFile } from './app';
+import { BACKGROUND_ADJUST_STAGE, currentStage, originalBackgroundDigest, pendingBackgrounds } from '../navigation';
+import { previewBackground } from '../adjustedBackground';
 
 export interface Selection { stage: number; panel: number }
 export const CHARACTER_MEASUREMENT_VIEW = 8;
+export const BACKGROUND_ADJUST_VIEW = 9;
 
 /** Maps comic-wide stages to the editor views used by panel tools and job links. */
 export function editorStageForNavigation(stage: number): number {
-  return [3, 4, 7, CHARACTER_MEASUREMENT_VIEW, 5, 6][stage - 1];
+  return [3, 4, 7, CHARACTER_MEASUREMENT_VIEW, 5, 6, BACKGROUND_ADJUST_VIEW][stage - 1];
 }
 export function initialSelection(status: Status, count: number): Selection {
   const saved = status.editorSelection;
@@ -114,6 +117,35 @@ export function commitPanels(root: string, path: string, text: string, panels: P
     renameSync(temp, path);
   } finally { rmSync(temp, { force: true }); }
 }
+export function acceptBackgroundImage(root: string, name: string, form: URLSearchParams): number {
+  const { dir, panels, panel } = open(root, name, form);
+  if (currentStage(dir) !== BACKGROUND_ADJUST_STAGE) throw new PanelError('Open Background Adjust before accepting a background.', 409);
+  const index = panel - 1;
+  const digest = confinedFile(dir, backgroundFileName(index)) && originalBackgroundDigest(dir, index);
+  if (!digest || digest !== form.get('background')) throw new PanelError('The background changed. Reopen the panel and review the current image.', 409);
+  const status: Status = { ...JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8')), ...readStatus(dir) };
+  const pending = pendingBackgrounds(dir, status, panels.panels.length);
+  const adjustment = status.backgroundAdjustment;
+  const preview = previewBackground(dir, status, index, digest);
+  if (!status.backgroundAdjust) {
+    status.backgroundAdjust = Object.fromEntries(panels.panels.flatMap((_, i) => {
+      const accepted = !pending.includes(i + 1) && originalBackgroundDigest(dir, i);
+      return accepted ? [[i, accepted]] : [];
+    }));
+  }
+  if (form.has('preview')) {
+    if (!adjustment || !preview || preview !== form.get('preview')) throw new PanelError('The preview changed. Reopen the panel and review the current image.', 409);
+    adjustment.accepted[index] = adjustment.previews[index].image;
+  } else if (adjustment) {
+    delete adjustment.accepted[index];
+  }
+  if (adjustment) delete adjustment.previews[index];
+  status.backgroundAdjust[index] = digest;
+  status.navigation ??= { stage: BACKGROUND_ADJUST_STAGE, epoch: 0 };
+  writeStatus(dir, status);
+  return pending.find(other => other > panel) ?? pending.find(other => other !== panel) ?? panel;
+}
+
 export function approvePanel(root: string, name: string, form: URLSearchParams): Selection {
   const { dir, panels, panel } = open(root, name, form);
   const stage = number(form, 'stage');
@@ -153,6 +185,9 @@ export function approvePanel(root: string, name: string, form: URLSearchParams):
     }
   }
   writeStatus(dir, status);
+  if (stage === 4 && status.editorSelection.stage === 5 && currentStage(dir) === BACKGROUND_ADJUST_STAGE) {
+    return { stage: BACKGROUND_ADJUST_VIEW, panel: pendingBackgrounds(dir, status, panels.panels.length)[0] ?? 1 };
+  }
   return status.editorSelection;
 }
 
