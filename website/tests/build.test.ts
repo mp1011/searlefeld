@@ -18,23 +18,45 @@ const comicFiles = () => comicNumbers().map((n) => `comic/${n}/index.html`);
 const meta = (html: string, property: string) =>
   html.match(new RegExp(`property="${property}" content="([^"]*)"`))?.[1];
 
+// Build from a fixture so tests do not depend on the in-progress comic_src content.
+function comicSourceFixture() {
+  const fixture = mkdtempSync(join(tmpdir(), 'comic-src-'));
+  const dir = join(fixture, '000_nvidia');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 8 }));
+  writeFileSync(join(dir, 'panels.json'), JSON.stringify({
+    title: 'Fixture comic',
+    panels: [{ characters: [
+      { character: 'roko', dialogue: 'Hello' },
+      { character: 'max', dialogue: 'Hi' },
+      { character: 'ailan', dialogue: 'Hey' },
+      { character: 'chinese_room', dialogue: 'Greetings' },
+    ] }],
+  }));
+  copyFileSync('public/comics/0001-nvidia.png', join(dir, 'comic_full.png'));
+  return fixture;
+}
+
 describe('build output', () => {
+  it('publishes social metadata and RSS URLs on the production hostname', () => {
+    const fixture = comicSourceFixture();
+    const outDir = join(fixture, 'dist');
+    const origin = 'https://www.searlefeld.com';
+    execSync(`npm run build -- --outDir "${outDir}"`, {
+      stdio: 'pipe',
+      env: { ...process.env, COMIC_SRC_DIR: fixture, SITE_URL: origin },
+    });
+    const html = readFileSync(join(outDir, 'comic/1/index.html'), 'utf8');
+    const feed = new XMLParser().parse(readFileSync(join(outDir, 'rss.xml'), 'utf8'));
+
+    expect(meta(html, 'og:url')).toBe(`${origin}/comic/1/`);
+    expect(meta(html, 'og:image')).toBe(`${origin}/comics/0001-nvidia.png`);
+    expect(html).toContain(`href="${origin}/rss.xml"`);
+    expect(feed.rss.channel.item.link).toBe(`${origin}/comic/1/`);
+  });
+
   it('index.html shows the latest comic image with its alt text', () => {
-    // Build from a fixture so the test does not depend on the in-progress comic_src content.
-    const fixture = mkdtempSync(join(tmpdir(), 'comic-src-'));
-    const dir = join(fixture, '000_nvidia');
-    mkdirSync(dir);
-    writeFileSync(join(dir, 'status.json'), JSON.stringify({ stage: 8 }));
-    writeFileSync(join(dir, 'panels.json'), JSON.stringify({
-      title: 'Fixture comic',
-      panels: [{ characters: [
-        { character: 'roko', dialogue: 'Hello' },
-        { character: 'max', dialogue: 'Hi' },
-        { character: 'ailan', dialogue: 'Hey' },
-        { character: 'chinese_room', dialogue: 'Greetings' },
-      ] }],
-    }));
-    copyFileSync('public/comics/0001-nvidia.png', join(dir, 'comic_full.png'));
+    const fixture = comicSourceFixture();
     execSync('npm run build', { stdio: 'pipe', env: { ...process.env, COMIC_SRC_DIR: fixture } });
     const strip = (file: string) =>
       readFileSync(file, 'utf8').match(/<figure\b[^>]*class="strip[^"]*"[^>]*>\s*(<img[^>]*>)/)?.[1];

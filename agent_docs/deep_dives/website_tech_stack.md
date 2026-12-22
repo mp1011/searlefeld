@@ -8,7 +8,7 @@ Searlefeld is a webcomic series featuring four AI thought experiments (Roko, Max
 
 1. **No backend in MVP**: All comic images and metadata must be statically pre-rendered and hosted directly.
 2. **Minimalist design**: The website has one primary function: cleanly display comic strips with intuitive navigation and fast load times.
-3. **Automated Cloudflare publishing**: The site must automatically build and deploy to Cloudflare on git push via GitHub Actions.
+3. **Cloudflare publishing**: GitHub Actions deploys development on pushes to `main` and production on manual dispatch.
 4. **Social & SEO friendliness**: Sharing a link to any comic strip must display rich Open Graph preview cards (title, thumbnail image, description).
 5. **Accessibility**: First-class support for image alt text, transcripts, and keyboard navigation.
 
@@ -22,7 +22,7 @@ Searlefeld is a webcomic series featuring four AI thought experiments (Roko, Max
 | **Language** | **TypeScript** | Type safety across comic schemas, metadata validation, and routing helpers. |
 | **Styling** | **Scoped Astro CSS & Custom Properties** | Zero styling dependencies or build plugin friction; clean, responsive layout with dark/light theme support. |
 | **Hosting Platform** | **Cloudflare Workers (static assets)** | Ultra-fast global edge CDN, unlimited bandwidth on free tier, instant cache invalidation, custom domains, and zero backend maintenance. |
-| **CI / CD** | **GitHub Actions** (`cloudflare/wrangler-action`) | Push-to-deploy workflow on `main` branch to automatically build and deploy to Cloudflare. |
+| **CI / CD** | **GitHub Actions** (`cloudflare/wrangler-action`) | Development deploys on pushes to `main`. Production deploys by manual dispatch from `main`. |
 | **Testing & Linting** | **Vitest** + **TypeScript compiler check** (`tsc --noEmit`) | Fast testing for comic navigation math, URL routing, schema validation, and RSS feed generation. |
 
 ---
@@ -117,7 +117,7 @@ Each comic strip permalink (`/comic/[slug]`) and the home page (`/`) provide a s
 
 ## Cloudflare Workers (Static Assets) & GitHub Actions CI/CD
 
-Deployment is fully automated using GitHub Actions. No manual FTP or server management is required. The dev site is deployed as a Cloudflare Worker serving static assets (not a Pages project).
+GitHub Actions builds the static site and deploys it to separate Cloudflare Workers for development and production.
 
 ### Deployment Workflow (`.github/workflows/deploy-dev.yml`)
 
@@ -130,6 +130,10 @@ Deployment is fully automated using GitHub Actions. No manual FTP or server mana
 2. `CLOUDFLARE_ACCOUNT_ID`: The Cloudflare Account ID that hosts the Worker.
 
 Add them under the GitHub repo's Settings > Secrets and variables > Actions.
+
+### Production workflow
+
+`.github/workflows/deploy-production.yml` accepts manual dispatches and runs the production job on `main`. It installs dependencies, runs the website tests, builds with `SITE_URL=https://www.searlefeld.com`, then publishes with `website/wrangler.production.jsonc`. This config serves `website/dist` from the `searlefeld-production` Worker on the `www.searlefeld.com` Custom Domain. See the [production setup and release instructions](../plans/december_2026/production_deploy/plan.md#cloudflare-setup).
 
 ---
 
@@ -204,8 +208,8 @@ the home page uses site defaults. The footer links to `/rss.xml`.
 
 `src/pages/rss.xml.ts` uses `@astrojs/rss` and reversed `sortedComics` results
 for a newest-first RSS 2.0 feed. Each description includes escaped text and
-an absolute image URL. All origins come from Astro's `site` config, currently
-`http://localhost:4321`; replace that placeholder when choosing hosting.
+an absolute image URL. All origins come from Astro's `site` config. It reads
+`SITE_URL` when set and otherwise defaults to `http://localhost:4321`.
 Unit tests cover metadata defaults and transcript fallback; build tests inspect
 rendered metadata and parse/validate the feed with `fast-xml-parser`.
 
