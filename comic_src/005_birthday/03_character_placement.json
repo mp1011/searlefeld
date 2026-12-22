@@ -1,0 +1,19 @@
+{
+  "source": "apartment/birthday/monitor_wall_birthday.png",
+  "positions": [
+    {
+      "id": "9f982150-6428-4e9e-8639-9af710bd9dac",
+      "anchor": {
+        "x": 263.7,
+        "y": 804.7
+      }
+    },
+    {
+      "id": "c95292db-22b6-4a0c-bf11-d857d7a6a515",
+      "anchor": {
+        "x": 701.1,
+        "y": 792.9
+      }
+    }
+  ]
+}

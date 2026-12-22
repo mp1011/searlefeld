@@ -1,17 +1,12 @@
 {
-  "source": "apartment/monitor_wall.png",
+  "source": "apartment/birthday/monitor_wall_birthday.png",
   "region": {
-    "x": 428,
-    "y": 239,
-    "width": 795,
-    "height": 663
+    "x": 291,
+    "y": 201,
+    "width": 842,
+    "height": 702
   },
   "blur": {
-    "_base": 0,
-    "back-wall": 0,
-    "workbench-wall": 0,
-    "couch": 0,
-    "table": 0,
-    "chair": 0
+    "_base": 0
   }
 }

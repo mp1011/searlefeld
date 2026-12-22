@@ -1,3 +1,4 @@
+import { routeBackgroundSet } from './backgroundSet';
 import { confined, routeEditor, renderComicWithJob, type EditorResponse } from './app';
 import { page, escape } from './views';
 import type { EditorJobs, Job } from './jobs';
@@ -35,7 +36,7 @@ import { routeAnonymousCharacters } from './anonymousCharacters';
 import { routeImageModification } from './imageModification';
 
 export async function routeEditorRequest(jobs: EditorJobs, method: string, path: string, body = ''): Promise<EditorResponse> {
-  return routeImageModification(jobs.imageRevisions, method, path, body)
+  return routeBackgroundSet(jobs.root, method, path, body, jobs.imageRevisions) ?? routeImageModification(jobs.imageRevisions, method, path, body)
     ?? await routePoseEditor(jobs.root, jobs.codex, method, path, body)
     ?? await routePanelPlacement(jobs.root, method, path, body)
     ?? await routeFullDetailSelection(jobs, method, path, body)

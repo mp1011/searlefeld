@@ -1,15 +1,12 @@
 {
-  "source": "apartment/door_closed.png",
+  "source": "apartment/birthday/door_closed_birthday.png",
   "region": {
-    "x": 424,
-    "y": 177,
-    "width": 676,
-    "height": 376
+    "x": 417,
+    "y": 38,
+    "width": 887,
+    "height": 493
   },
   "blur": {
-    "_base": 0,
-    "chair": 0,
-    "table": 0,
-    "couch": 0
+    "_base": 0
   }
 }

@@ -164,7 +164,7 @@ it('selects generated poses from each crop source and drags them independently i
   const open = await request('POST', '/comics/000_test/navigate', { to: 'next', panel: '1' });
   expect(open.status).toBe(303);
   const first = await get(open.location!);
-  expect(first).toContain('aria-current="step">5. Place Characters');
+  expect(first).toContain('aria-current="step">4. Place Characters');
   expect(first).toContain('<h2>Place Characters · Panel 1</h2>');
   expect(first).toContain('Reading &amp; notes');
   expect(first).toContain('Standing aside');
@@ -296,7 +296,7 @@ it('commits the panel preview, restores moved poses, and advances after an empty
   expect(await request('POST', action(empty), { panel: '2', positions: '[]' })).toMatchObject({ status: 303, location: url(2) });
   expect(readFileSync(join(dir, '01_character_placement.png'))).toEqual(background);
   const ready = await get(url(2));
-  expect(ready).toContain('aria-current="step">5. Place Characters');
+  expect(ready).toContain('aria-current="step">4. Place Characters');
   expect(ready).toContain('<button title="Next: Panel Detail">');
   expect(ready).not.toContain('Commit positions for panel 2.');
   expect(await next()).toMatchObject({ status: 303, location: '/comics/000_test?panel=2&stage=5' });

@@ -72,7 +72,7 @@ export class ImageRevisionJobs {
     finally { this.active.delete(key); }
   }
 
-  start(draft: ImageRevisionDraft): ImageRevisionJob {
+  start(draft: ImageRevisionDraft, completed?: (job: ImageRevisionJob) => void): ImageRevisionJob {
     if (!draft.prompt.trim()) throw new PanelError('Enter a prompt describing what to change.', 400);
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(draft.request)) {
       throw new PanelError('Reopen the editor to start a new generation.', 400);
@@ -92,9 +92,11 @@ export class ImageRevisionJobs {
     void this.exclusive(slot.folder, () => this.generate(job)).then(revision => {
       job.revision = revision;
       job.state = 'succeeded';
+      completed?.(job);
     }).catch(error => {
       job.error = (error as Error).message;
       job.state = 'failed';
+      completed?.(job);
     });
     return job;
   }

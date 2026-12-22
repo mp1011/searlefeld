@@ -1,0 +1,26 @@
+{
+  "source": "apartment/birthday/door_closed_birthday.png",
+  "positions": [
+    {
+      "id": "1e09c035-fac6-48d7-9e98-ffa34f1ac864",
+      "anchor": {
+        "x": 636.6,
+        "y": 1024.5
+      }
+    },
+    {
+      "id": "84492e36-c2de-4bfe-a507-809ec14d685c",
+      "anchor": {
+        "x": 976.8,
+        "y": 967.8
+      }
+    },
+    {
+      "id": "5ca1a1e8-ed9f-4d8c-89c5-32c6756b2d4e",
+      "anchor": {
+        "x": 320.5,
+        "y": 1021
+      }
+    }
+  ]
+}

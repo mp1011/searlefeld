@@ -1,0 +1,13 @@
+{
+  "source": "apartment/birthday/workbench_birthday.png",
+  "name": "chair",
+  "order": 3,
+  "region": {
+    "x": 135,
+    "y": 584,
+    "width": 675,
+    "height": 440
+  },
+  "prompt": "white chair, including the orange pillow",
+  "created": "2026-12-22T02:01:59.679Z"
+}

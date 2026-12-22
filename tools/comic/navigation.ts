@@ -5,14 +5,14 @@ import { readStatus, writeStatus, type Status } from './status';
 import { backgroundFileName } from './stages/background';
 import { COMIC_FILE, FULL_BACKGROUND_FILE, FULL_BACKGROUND_LAYOUT_FILE, type FullBackgroundLayout } from './stages/stitch';
 import { detailArtworkName } from './detailStrip';
-import { acceptedAdjustment, originalBackgroundDigest } from './adjustedBackground';
+import { acceptedAdjustment, originalBackgroundDigest, backgroundImageDigest, effectiveBackgroundName } from './adjustedBackground';
 export { originalBackgroundDigest } from './adjustedBackground';
 export { ALL_CHARACTERS_ARTIFACT, FULL_DETAIL_ARTIFACT } from './detailStrip';
 
 /** Stage IDs are persisted. Display order is separate so older workspaces keep their position. */
 export const BACKGROUND_ADJUST_STAGE = 7;
-export const NAV_STAGES = ['Panel Review', 'Background Generation', 'Full Background', 'Place Characters', 'Panel Detail', 'Speech', 'Background Adjust'] as const;
-export const NAV_STAGE_ORDER: readonly number[] = [1, 2, BACKGROUND_ADJUST_STAGE, 3, 4, 5, 6];
+export const NAV_STAGES = ['Panel Review', 'Background Generation', 'Full Background', 'Place Characters', 'Panel Detail', 'Speech'] as const;
+export const NAV_STAGE_ORDER: readonly number[] = [1, 2, 3, 4, 5, 6];
 export const LAST_NAV_STAGE = 6;
 
 export const FULL_BACKGROUND_ARTIFACT = 'full_background.png';
@@ -50,12 +50,9 @@ export function pendingBackgrounds(dir: string, status: Status, count: number): 
   return Array.from({ length: count }, (_, i) => i).filter(i => !backgroundAccepted(dir, status, i)).map(i => i + 1);
 }
 
-export function fullBackgroundBlocked(dir: string): boolean {
-  const status = readStatus(dir);
-  if (!status.backgroundAdjust && legacyBackgroundAccepted(dir, status)) return false;
-  const stage = currentStage(dir);
-  return (stage === BACKGROUND_ADJUST_STAGE || stage <= 2 || !!status.backgroundAdjust)
-    && !stageComplete(dir, BACKGROUND_ADJUST_STAGE);
+/** Background adjustment approval is no longer a prerequisite for stitching. */
+export function fullBackgroundBlocked(_dir: string): boolean {
+  return false;
 }
 
 /** Whether the artifact that completes `stage` exists. */
@@ -79,12 +76,13 @@ export function stageComplete(dir: string, stage: number): boolean {
 export function currentStage(dir: string): number {
   const status = readStatus(dir);
   const saved = status.navigation?.stage;
+  if (saved === BACKGROUND_ADJUST_STAGE) return 3;
   if (saved !== undefined) return NAV_STAGE_ORDER.includes(saved) ? saved : Math.min(LAST_NAV_STAGE, Math.max(1, saved));
   let stage = 1;
   while (stage < LAST_NAV_STAGE && stageComplete(dir, stage)) stage++;
   if (stage === 3 && !legacyBackgroundAccepted(dir, status)) {
     const approved = Array.from({ length: panelCount(dir) }, (_, i) => i).every(i => status.accepted?.['4']?.includes(i));
-    return approved ? BACKGROUND_ADJUST_STAGE : 2;
+    return approved ? 3 : 2;
   }
   return stage;
 }
@@ -97,7 +95,7 @@ function fullBackgroundMatchesAcceptance(dir: string): boolean {
   const status = readStatus(dir);
   if (!status.backgroundAdjust) return true;
   const digests = Array.from({ length: panelCount(dir) }, (_, i) =>
-    status.backgroundAdjustment?.accepted[i] ?? status.backgroundAdjust?.[i]);
+    backgroundImageDigest(dir, effectiveBackgroundName(dir, i, status)));
   let stitched: FullBackgroundLayout['backgroundDigests'];
   try {
     stitched = (JSON.parse(readFileSync(join(dir, FULL_BACKGROUND_LAYOUT_FILE), 'utf8')) as FullBackgroundLayout).backgroundDigests;
@@ -110,7 +108,7 @@ export interface Advance { ok: boolean; reason?: string }
 export function canAdvance(dir: string): Advance {
   const stage = currentStage(dir);
   if (stage === LAST_NAV_STAGE) return { ok: false, reason: 'Speech is the last stage.' };
-  if (stage === 3 && fullBackgroundBlocked(dir)) return { ok: false, reason: 'Return to Background Adjust and accept every background.' };
+  if (stage === 3 && fullBackgroundBlocked(dir)) return { ok: false, reason: 'Create every panel background before continuing.' };
   if (stage === 3 && stageComplete(dir, 3) && !fullBackgroundMatchesAcceptance(dir)) {
     return { ok: false, reason: 'Rebuild Full Background with the accepted panel backgrounds.' };
   }

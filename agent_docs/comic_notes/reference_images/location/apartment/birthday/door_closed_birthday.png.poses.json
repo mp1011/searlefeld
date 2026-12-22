@@ -1,0 +1,38 @@
+[
+  {
+    "id": "1e09c035-fac6-48d7-9e98-ffa34f1ac864",
+    "name": "ailan stand right",
+    "character": "ailan",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 787.3,
+      "y": 593
+    },
+    "description": "standing facing right"
+  },
+  {
+    "id": "84492e36-c2de-4bfe-a507-809ec14d685c",
+    "name": "roko stand left",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 1017.2,
+      "y": 612.7
+    },
+    "description": "standing facing left"
+  },
+  {
+    "id": "5ca1a1e8-ed9f-4d8c-89c5-32c6756b2d4e",
+    "name": "max stand right",
+    "character": "max",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 640.6,
+      "y": 686.8
+    },
+    "description": "standing facing right"
+  }
+]

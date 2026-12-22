@@ -104,7 +104,6 @@ it('updates the stitched background and measurements in separate explicit steps'
 
   const approval = new URLSearchParams({ panel: '1', stage: '4', revision: revision(read('panels.json').toString()) });
   expect(routeActions(jobs, 'POST', `${comic}/approve`, approval.toString()).status).toBe(303);
-  expect(navigate('next').location).toBe(`${comic}?panel=1&stage=9`);
   expect(navigate('next').location).toBe(`${comic}?panel=1&stage=7`);
   expect(routeActions(jobs, 'POST', `${comic}/full-background`).status).toBe(303);
   await expect.poll(() => jobs.get('full-background/000_test').state).toBe('succeeded');

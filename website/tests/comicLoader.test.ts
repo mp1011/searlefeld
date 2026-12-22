@@ -42,6 +42,11 @@ describe('buildTranscript', () => {
     expect(buildTranscript(panels)).toBe('Coffee Bot: More java?');
   });
 
+  it('formats character names with spaces and mixed case', () => {
+    expect(buildTranscript([{ characters: [{ character: 'Chinese Room', dialogue: 'Hello.' }] }]))
+      .toBe('Chinese Room: Hello.');
+  });
+
   it('returns empty string if no dialogue in comic', () => {
     expect(buildTranscript([{ characters: [{ character: 'max', dialogue: '' }] }])).toBe('');
   });
@@ -64,6 +69,15 @@ describe('extractCharacters', () => {
       },
     ];
     expect(extractCharacters(panels)).toEqual(['roko', 'max', 'chinese_room']);
+  });
+
+  it('recognizes and deduplicates character name variants', () => {
+    expect(extractCharacters([{ characters: [
+      { character: 'Chinese Room' },
+      { character: ' chinese_room ' },
+      { character: 'MAX' },
+      { character: 'unknown' },
+    ] }])).toEqual(['chinese_room', 'max']);
   });
 });
 

@@ -45,12 +45,17 @@ export interface ComicSrcRecord {
 }
 
 function formatSpeakerName(characterKey: string): string {
+  characterKey = normalizeCharacterKey(characterKey);
   if (characterKey in cast) {
     return cast[characterKey as keyof typeof cast].name;
   }
   return characterKey
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function normalizeCharacterKey(character: string): string {
+  return character.trim().toLowerCase().replace(/[\s_]+/g, '_');
 }
 
 export function buildTranscript(panels: RawPanel[] = []): string {
@@ -79,7 +84,7 @@ export function extractCharacters(panels: RawPanel[] = []): ComicData['character
   const result: ComicData['characters'] = [];
   for (const panel of panels) {
     for (const char of panel.characters ?? []) {
-      const key = char.character as ComicData['characters'][number];
+      const key = normalizeCharacterKey(char.character) as ComicData['characters'][number];
       if (VALID_CHARACTERS.has(key) && !seen.has(key)) {
         seen.add(key);
         result.push(key);

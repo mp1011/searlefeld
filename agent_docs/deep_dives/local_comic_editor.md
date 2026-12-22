@@ -68,30 +68,12 @@ to `completed` without lowering later progress or removing downstream files.
 Earlier-phase links remain accessible. Image-stage approval is reserved for the
 generation subtasks, so description approval cannot fabricate image acceptance.
 
-Background Adjust follows Background Generation. **Global prompt** is shared
-across the strip and **Panel prompt** is saved separately for each panel. Choose
-**Save prompts** to keep edits or **Adjust this panel** to save and generate a
-preview. Generation edits the latest preview, accepted adjustment, or original,
-in that order. The other panels contribute their accepted adjustments or their
-originals. When the attachment limit would be exceeded, those references share
-a labeled contact sheet.
-
-**Adjust remaining panels** saves the visible prompt fields and runs the same
-edit for each pending panel in panel order. Each edit uses that panel's saved
-prompt and latest image. Other panels contribute their accepted adjustment or
-original background. Each successful preview is saved for individual review.
-If an edit fails, the batch continues and the result page lists the failed
-panels and links back to the panel views.
-
-Choose **Accept Preview** to use the adjustment downstream or **Accept Original
-Background** to use the generated PNG. The editor records the selection and the
-original digest in `status.json`. Prompt edits preserve acceptance. Regenerating
-the original with different pixels requires another acceptance. Full Background
-and character work use the accepted image. Older strips keep their saved stage
-IDs, and existing downstream artwork satisfies the acceptance step for legacy
-strips with no adjustment records.
-When a later acceptance changes the images used by an existing Full Background
-stitch, rebuild it before advancing to Place Characters.
+Background Generation advances directly to Full Background. Saved navigation stage 7
+(the retired Background Adjust step) resumes at Full Background; stage IDs 1–6
+retain their meanings. Existing valid accepted adjustments remain the effective
+backgrounds for stitching and character work, with original backgrounds as fallback.
+No adjustment acceptance is required. Modified source backgrounds remain available
+through **Create Modified Backgrounds** on home.
 
 Discovery compares normalized `panels.json.source` paths, including Windows
 separators. Scaffolding, prompts, validation and three repair attempts reuse CLI
@@ -865,3 +847,42 @@ speech-free strip, scaled from panel pixels to the rectangles in
 in memory. `stagePanelSpeech` stages the result as `full_comic.png` beside
 the panel's speech files when shared detail exists. Accept checks that the
 artwork and layout still match the inputs used to render the strip.
+
+## Modified background draft
+
+The home-page **Create Modified Backgrounds** link opens `/modified-backgrounds`.
+The location library picker supports multiple views and one set name. Input events
+save the draft automatically; **Save draft** also works without JavaScript. Wait
+for **Draft saved** before closing. The single active draft lives in
+`background-set-draft.json` at the repository root and is read again on every
+request, including after restarting the editor. Missing selected images remain
+visible as unavailable so a library change does not silently discard selections.
+Generation, review, and publishing are available in the same draft form.
+
+### Per-view modified background review
+
+The draft stores a global prompt and each view's prompt, previous-image choice, latest numbered preview, and approval. **Generate view** combines both prompts with geometry-preservation instructions. The original is the first edit input by default; **Use previous image as context** chooses the latest preview when present. Approved selected peer views are attached as decoration references. Regeneration clears only that view's approval. **Approve view** approves the saved preview without publishing over the source. Original and preview images appear together for visual geometry review.
+
+Generation uses the existing Modify Image runner. Each generating view shows a
+spinner and checks its progress every two seconds. Completion updates that
+view's preview, status, and controls in place, preserving edits in the draft
+form. A failure displays its message and re-enables **Generate view**.
+Completion persists even if the page is closed. Restarted interrupted work
+offers regeneration. `backgroundSet.test.ts` checks attachments, persistence,
+and the page script's polling behavior. No separate heavy suite is configured.
+
+### Publish modified backgrounds
+
+**Publish All** requires a nonempty selection with every preview approved and no
+pending generation. The server checks these conditions again on submission.
+Set names use letters, numbers, underscores and hyphens. Each source publishes
+beside its original folder as `<set>/<stem>_<set>.png`. Publication copies the
+source scale (updating its source identifier), pose collection and available pose
+cutout artwork. Library discovery reads the new files on the next request.
+
+All images and metadata are prepared and staged before replacement. Matching
+files are overwritten. A replacement failure may leave part of the set updated;
+the saved approvals remain, and retry republishes the entire selection. Only a
+successful complete publication clears the draft. Tests in `backgroundSet.test.ts`
+exercise approval gating, separate source folders, replacement, metadata and
+cutout copying, discovery, failure retention and retry without a running server.

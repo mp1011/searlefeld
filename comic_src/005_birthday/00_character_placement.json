@@ -1,0 +1,26 @@
+{
+  "source": "apartment/birthday/door_open_birthday.png",
+  "positions": [
+    {
+      "id": "e755b0d4-eb19-4e0e-95d5-b4d7d07345a4",
+      "anchor": {
+        "x": 1032,
+        "y": 847.4
+      }
+    },
+    {
+      "id": "fccf99f7-3724-4531-9b98-47c19365dca9",
+      "anchor": {
+        "x": 585.9,
+        "y": 1005.9
+      }
+    },
+    {
+      "id": "43cc71c2-37e7-4fbf-b66c-9b01a177733f",
+      "anchor": {
+        "x": 1557.9,
+        "y": 1179
+      }
+    }
+  ]
+}

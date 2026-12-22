@@ -1,0 +1,19 @@
+{
+  "source": "apartment/birthday/workbench_birthday.png",
+  "positions": [
+    {
+      "id": "ab786115-0d38-4b37-bdc3-88e1dc89dd12",
+      "anchor": {
+        "x": 195.9,
+        "y": 835.4
+      }
+    },
+    {
+      "id": "bda1f22c-d593-4c2b-8193-6ff7c80145ea",
+      "anchor": {
+        "x": 421.1,
+        "y": 765.7
+      }
+    }
+  ]
+}

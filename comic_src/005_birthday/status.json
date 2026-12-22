@@ -1,10 +1,13 @@
 {
-  "stage": 5,
+  "stage": 8,
   "completed": [
     1,
     2,
     3,
-    4
+    4,
+    5,
+    6,
+    7
   ],
   "accepted": {
     "3": [
@@ -18,20 +21,31 @@
       0,
       1,
       2,
-      4,
-      3
+      3,
+      4
     ],
     "5": [
-      0
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "6": [
+      0,
+      1,
+      2,
+      3,
+      4
     ]
   },
   "editorSelection": {
-    "stage": 4,
-    "panel": 5
+    "stage": 7,
+    "panel": 0
   },
   "navigation": {
-    "stage": 2,
-    "epoch": 9
+    "stage": 6,
+    "epoch": 15
   },
   "backgroundAdjust": {
     "0": "7344ad3a893fa98d891262805c784d2a0894cceb66fde4f0b4fee6ee593f60b6",

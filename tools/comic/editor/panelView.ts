@@ -3,7 +3,7 @@ import { dialogueLines } from '../stages/speech';
 import { loadFont, reconcileBubbles } from '../stages/bubbles';
 import { assetUrl, type Comic } from './app';
 import { escape } from './views';
-import { BACKGROUND_ADJUST_VIEW, CHARACTER_MEASUREMENT_VIEW, editorStageForNavigation, initialSelection, type Selection } from './panelEditor';
+import { CHARACTER_MEASUREMENT_VIEW, editorStageForNavigation, initialSelection, type Selection } from './panelEditor';
 import { imageActions } from './imageActions';
 import { join } from 'node:path';
 import { COMIC_SRC_DIR } from '../scaffold';
@@ -17,7 +17,7 @@ import { characterMainView, characterActionsMenu, findCharacterIndex, imageSwitc
 import { measureHref, savedMeasure } from './characterMeasure';
 import { panelPlacementView } from './panelPlacement';
 import { comparisonView, fullComparisonView } from './comparison';
-import { BACKGROUND_ADJUST_STAGE, NAV_STAGES, NAV_STAGE_ORDER, backgroundAccepted, canAdvance, currentStage, fullBackgroundBlocked, originalBackgroundDigest, pendingBackgrounds, placementFileName } from '../navigation';
+import { BACKGROUND_ADJUST_STAGE, NAV_STAGES, NAV_STAGE_ORDER, canAdvance, currentStage, fullBackgroundBlocked, pendingBackgrounds, placementFileName } from '../navigation';
 import type { Status } from '../status';
 import { validScene } from '../uiCharacter';
 import { acceptedAdjustment, backgroundAdjustmentBatch, effectiveBackgroundName, previewBackground } from '../adjustedBackground';
@@ -62,8 +62,8 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   const highest = reviewedPanel ? 6 : Math.min(6, Math.max(3, status.stage, fallback.stage, panelStageLimit));
   const requestedPanelStage = Number.isInteger(requested.stage) && requested.stage >= 3 && requested.stage <= highest;
   const requestedPlacement = (placing || reviewedPanel) && requested.stage === CHARACTER_MEASUREMENT_VIEW;
-  const requestedAdjust = requested.stage === BACKGROUND_ADJUST_VIEW && (adjusting || reviewedPanel);
-  const viewStage = requested.stage === 7 || requestedPlacement || requestedPanelStage || requestedAdjust ? requested.stage : editorStage;
+  const requestedAdjust = false;
+  const viewStage = requested.stage === 7 || requestedPlacement || requestedPanelStage ? requested.stage : editorStage;
   const selected: Selection = job ? { panel: job.panel, stage: job.stage } : { panel: panelNumber, stage: viewStage };
   const base = `/comics/${encodeURIComponent(comic.name)}`;
   const url = (panel: number, stage: number) => `${base}?panel=${panel}&amp;stage=${stage}`;
@@ -106,29 +106,6 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
       <form method="post" action="${base}/preview-sketch"><button>Generate Preview Sketch</button></form><p>Generates a rough sketch of the entire comic.</p>
       ${ready || comic.fullImage ? `<form method="post" action="${base}/stitch"><button>${comic.fullImage ? 'Rebuild comic' : 'Assemble comic'}</button></form><p>Rebuild after revisiting and approving panel changes.</p>` : '<p>Complete and approve Speech for every panel to assemble the comic.</p>'}
     </section>`;
-  }
-  else if (selected.stage === BACKGROUND_ADJUST_VIEW && comicDir) {
-    const index = selected.panel - 1;
-    const image = comic.stageImages?.[4]?.[index];
-    const digest = image && originalBackgroundDigest(comicDir, index);
-    const accepted = !!digest && backgroundAccepted(comicDir, status, index, digest);
-    const preview = digest && previewBackground(comicDir, status, index, digest);
-    const adjusted = digest && acceptedAdjustment(comicDir, status, index, digest);
-    const prompts = status.backgroundAdjustment;
-    const common = hidden('panel', selected.panel) + hidden('revision', comic.revision || '') + hidden('background', digest || '');
-    const acceptForm = (label: string, input = '') => `<form method="post" action="${base}/accept-background" class="approve">${common}${input}<button>${label}</button></form>`;
-    content = `<section><h2>Panel ${selected.panel} · Background Adjust</h2>
-      <div class="stage-art">${image ? `<img src="${escape(image)}" alt="Generated background" data-zoom>` : '<p class="placeholder">Generate this panel’s background first.</p>'}</div>
-      ${adjusted ? `<div class="stage-art"><img src="${escape(assetUrl(comic.name, adjusted))}" alt="Accepted background adjustment" data-zoom></div>` : ''}
-      ${accepted ? '<p role="status">Background accepted.</p>' : ''}
-      ${preview ? `<div class="stage-art"><img src="${escape(assetUrl(comic.name, preview))}" alt="Background adjustment preview" data-zoom></div>` : ''}
-      ${adjusting && digest ? `<form method="post" action="${base}/adjust-background">${common}${hidden('basis', preview || effectiveBackgroundName(comicDir, index, status))}
-        ${area('global', 'Global prompt', prompts?.global ?? '')}${area('local', 'Panel prompt', prompts?.prompts[index] ?? '')}
-        <button>Adjust this panel</button>
-        ${backgroundAdjustmentBatch(comicDir, status, count) ? '<button name="action" value="remaining">Adjust remaining panels</button>' : ''}
-        <button name="action" value="save">Save prompts</button></form>
-        ${preview ? acceptForm('Accept Preview', hidden('preview', preview)) : ''}
-        ${!accepted || adjusted || preview ? acceptForm('Accept Original Background') : ''}` : ''}</section>`;
   }
   else if (selected.stage === CHARACTER_MEASUREMENT_VIEW && comic.root) {
     content = `<section>${panelPlacementView(comic.root, comic.name, comicDir!, selected.panel, panels.panels[selected.panel - 1])}</section>`;

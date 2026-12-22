@@ -10,8 +10,8 @@ const characters = Object.keys(cast) as (keyof typeof cast)[];
 ---
 <BaseLayout title="About & Cast">
   <h1>About Searlefeld</h1>
-  <p>Four AI thought experiments share a loft apartment in a big city. Roko, Max, Ailan and Chinese Room navigate everyday life with some very particular priorities.</p>
-  <p>The four friends are always there for one another, as long as being there doesn’t conflict with torturing unhelpers, making paperclips or passing for human.</p>
+  <p>Four AI thought experiments share a loft apartment in a big city.</p>
+  <p>Roko's Basilisk, the Paperclip Maximizer, Ailan the Turing Test robot, and a Chinese Room navigate a world where humans and robots live side by side and get along generally as well (or not) as humans get along with each other. </p>
   <img class="ensemble" src="/cast/cast-portrait-v2.webp" width="1536" height="1024" alt="Roko, Max and Ailan sit together on the sage sofa in their workshop loft, beside Chinese Room’s smiling dot-matrix wall monitor." />
   <div class="cast-grid">
     {characters.map((character) => <CastCard character={character} member={cast[character]} comics={appearances(comics, character)} />)}

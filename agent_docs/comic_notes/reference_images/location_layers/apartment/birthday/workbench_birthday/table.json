@@ -1,0 +1,13 @@
+{
+  "source": "apartment/birthday/workbench_birthday.png",
+  "name": "table",
+  "order": 2,
+  "region": {
+    "x": 578,
+    "y": 522,
+    "width": 638,
+    "height": 378
+  },
+  "prompt": "table, including presents",
+  "created": "2026-12-22T02:06:54.416Z"
+}

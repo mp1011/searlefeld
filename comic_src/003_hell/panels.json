@@ -196,10 +196,10 @@
         {
           "speaker": "micah",
           "box": {
-            "x": 707,
+            "x": 649,
             "y": 866,
-            "width": 450,
-            "height": 170
+            "width": 532,
+            "height": 192
           },
           "tail": {
             "x": 1001,

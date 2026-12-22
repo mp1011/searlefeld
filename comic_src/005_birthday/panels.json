@@ -9,15 +9,10 @@
       "column": 0,
       "background": {
         "reference": "agent_docs/comic_notes/reference_images/location/apartment/couch.png",
-        "description": "The apartment is decorated for a birthday, with a banner reading 'Happy Birthday Ailan!' and gifts ready to give."
+        "description": "The apartment is decorated for a birthday, with a banner reading 'Happy Birthday Ailan!' and gifts ready to give.",
+        "foreground": ""
       },
       "characters": [
-        {
-          "character": "chinese room",
-          "action": "Joins the birthday greeting.",
-          "mood": "celebratory",
-          "dialogue": "Happy Birthday!"
-        },
         {
           "character": "roko",
           "action": "Joins the birthday greeting.",
@@ -34,7 +29,43 @@
           "character": "ailan",
           "action": "Takes in the surprise party.",
           "mood": "touched and surprised",
-          "dialogue": "Aw guys you shouldn't have!"
+          "dialogue": ""
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 1384,
+            "y": 85,
+            "width": 461,
+            "height": 128
+          },
+          "tail": {
+            "x": 1540,
+            "y": 213
+          },
+          "mouth": {
+            "x": 1715,
+            "y": 371
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 105,
+            "y": 68,
+            "width": 547,
+            "height": 150
+          },
+          "tail": {
+            "x": 401,
+            "y": 218
+          },
+          "mouth": {
+            "x": 602,
+            "y": 369
+          }
         }
       ]
     },
@@ -53,13 +84,49 @@
           "character": "chinese room",
           "action": "Presents the scented candles to Ailan.",
           "mood": "earnest",
-          "dialogue": "I know that humans enjoy celebrating their birthday so we all got you something. I ordered you scented candles, because that's the most popular gift humans give eachother."
+          "dialogue": "I know that humans enjoy celebrating their birthday, and its been a year since your activation date, so we all got you something! \r\n\r\nI ordered you scented candles, because that's the most popular gift humans give each other."
         },
         {
           "character": "ailan",
           "action": "Looks at the candles.",
           "mood": "appreciative",
           "dialogue": ""
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "chinese room",
+          "box": {
+            "x": 149,
+            "y": 47,
+            "width": 656,
+            "height": 175
+          },
+          "tail": {
+            "x": 805,
+            "y": 197
+          },
+          "mouth": {
+            "x": 972,
+            "y": 294
+          }
+        },
+        {
+          "speaker": "chinese room",
+          "box": {
+            "x": 700,
+            "y": 432,
+            "width": 490,
+            "height": 155
+          },
+          "tail": {
+            "x": 970,
+            "y": 432
+          },
+          "mouth": {
+            "x": 940,
+            "y": 268
+          }
         }
       ]
     },
@@ -86,6 +153,42 @@
           "mood": "delighted",
           "dialogue": "Oh, a paperclip chainmail!"
         }
+      ],
+      "bubbles": [
+        {
+          "speaker": "max",
+          "box": {
+            "x": 127,
+            "y": 54,
+            "width": 894,
+            "height": 87
+          },
+          "tail": {
+            "x": 480,
+            "y": 141
+          },
+          "mouth": {
+            "x": 489,
+            "y": 310
+          }
+        },
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 43,
+            "y": 568,
+            "width": 502,
+            "height": 90
+          },
+          "tail": {
+            "x": 99,
+            "y": 568
+          },
+          "mouth": {
+            "x": 223,
+            "y": 315
+          }
+        }
       ]
     },
     {
@@ -109,7 +212,43 @@
           "character": "ailan",
           "action": "Looks at the unusual gift.",
           "mood": "curious",
-          "dialogue": ""
+          "dialogue": "Thank you, but where did you find that?"
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 339,
+            "y": 8,
+            "width": 610,
+            "height": 82
+          },
+          "tail": {
+            "x": 350,
+            "y": 90
+          },
+          "mouth": {
+            "x": 319,
+            "y": 125
+          }
+        },
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 506,
+            "y": 396,
+            "width": 404,
+            "height": 124
+          },
+          "tail": {
+            "x": 615,
+            "y": 396
+          },
+          "mouth": {
+            "x": 651,
+            "y": 184
+          }
         }
       ]
     },
@@ -128,13 +267,32 @@
           "character": "ailan",
           "action": "Admires the lock of hair and turns to Roko. Still holding the lock, Ailan is taken aback by his answer.",
           "mood": "delighted and curious, then taken aback",
-          "dialogue": "I love it! Where did you find it?"
+          "dialogue": ""
         },
         {
           "character": "roko",
           "action": "Faces Ailan and answers plainly.",
           "mood": "matter-of-fact",
           "dialogue": "It's original owner no longer has the use for it."
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 861,
+            "y": 138,
+            "width": 452,
+            "height": 140
+          },
+          "tail": {
+            "x": 1000,
+            "y": 278
+          },
+          "mouth": {
+            "x": 935,
+            "y": 457
+          }
         }
       ]
     }
