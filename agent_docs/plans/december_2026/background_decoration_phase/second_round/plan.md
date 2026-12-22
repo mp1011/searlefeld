@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/december_2026/background_decoration_phase/second_round/01_create_and_resume.md
   - plans/december_2026/background_decoration_phase/second_round/02_generate_and_approve.md

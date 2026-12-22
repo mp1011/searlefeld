@@ -1,5 +1,5 @@
 ---
-status: Ready for Review
+status: Done
 plan_order:
   - plans/december_2026/background_decoration_phase/01_accept_background.md
   - plans/december_2026/background_decoration_phase/02_adjust_this_panel.md

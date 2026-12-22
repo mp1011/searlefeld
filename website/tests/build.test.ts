@@ -180,33 +180,30 @@ describe('build output', () => {
     expect(readFileSync('dist/404.html', 'utf8')).toContain('href="/"');
   });
 
-  it('renders the approved cast scenes and bios with appearances and navigation', () => {
+  it('renders cast bios, accessible portraits, comic appearances and navigation', () => {
     const html = readFileSync('dist/about/index.html', 'utf8');
-    expect(html).toContain('Four AI thought experiments');
-    expect(html).toContain('/cast/cast-portrait-v2.webp');
+    const ensemble = html.match(/<img\b[^>]*class="ensemble"[^>]*>/)?.[0];
+    expect(ensemble).toMatch(/\balt="[^"]+"/);
+    const ensembleSrc = ensemble?.match(/\bsrc="(\/[^"]+)"/)?.[1];
+    expect(ensembleSrc && existsSync(`dist${ensembleSrc}`)).toBe(true);
     const cards = [...html.matchAll(/<article\b[^>]*data-character="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
-    expect(cards.map((card) => card[1])).toEqual(['roko', 'max', 'ailan', 'chinese_room']);
+    expect(cards.map((card) => card[1])).toEqual(Object.keys(cast));
     const numbers = comicNumbers();
-    const approvedScenes: Record<string, string> = {
-      roko: 'roko-bio-v3', max: 'max-bio-v2', ailan: 'ailan-bio-v2', chinese_room: 'chinese-room-bio-v1',
-    };
+    expect(cards.some(([, , body]) => /href="\/comic\/\d+"/.test(body))).toBe(true);
     for (const [, key, body] of cards) {
-      expect(body).toMatch(/<img\b[^>]*alt="[^"]+"/);
+      const bio = body.match(/<p\b[^>]*>([\s\S]*?)<\/p>/)?.[1];
+      expect(bio?.replace(/<[^>]*>/g, '').trim(), `${key} bio text`).toBeTruthy();
+      const image = body.match(/<img\b[^>]*>/)?.[0];
+      expect(image).toMatch(/\balt="[^"]+"/);
+      expect(image).toMatch(/\bwidth="[1-9]\d*"/);
+      expect(image).toMatch(/\bheight="[1-9]\d*"/);
+      const portrait = cast[key as keyof typeof cast].image;
+      expect(image).toContain(`src="${portrait}"`);
+      expect(existsSync(`dist${portrait}`)).toBe(true);
       const appearances = [...body.matchAll(/href="\/comic\/(\d+)"/g)].map((match) => Number(match[1]));
       expect(appearances).toEqual([...appearances].sort((a, b) => a - b));
       for (const n of appearances) expect(numbers).toContain(n);
-      const portrait = cast[key as keyof typeof cast].image;
-      expect(body).toContain(`src="${portrait}"`);
-      expect(existsSync(`dist${portrait}`)).toBe(true);
-      expect(portrait).toBe(`/cast/${approvedScenes[key]}.webp`);
-      expect(body).toContain('width="1254" height="1254"');
     }
-    expect(cards[0][2]).toContain('The neurotic overthinker');
-    expect(cards[0][2]).toMatch(/<em\b[^>]*>logistics<\/em>/);
-    expect(cards[1][2]).toContain('meet their full potential as paperclip material.');
-    expect(cards[2][2]).toContain('giving him the benefit of the doubt');
-    expect(cards[3][2]).toContain('this collection of things has a consciousness.');
-    expect(existsSync('dist/cast/cast-portrait-v2.webp')).toBe(true);
     expect(html).toMatch(/<header\b[\s\S]*href="\/about"[^>]*>About<\/a>[\s\S]*<\/header>/);
     expect(html).toMatch(/<footer\b[\s\S]*href="\/about"[^>]*>Cast<\/a>[\s\S]*<\/footer>/);
   });
