@@ -1,0 +1,14 @@
+[
+  {
+    "id": "d5dc47cd-b4dd-44da-bb86-e93db18400f5",
+    "name": "ailan stand left",
+    "character": "ailan",
+    "stance": "standing",
+    "layerOrder": 1,
+    "anchor": {
+      "x": 770.6,
+      "y": 641.4
+    },
+    "description": "standing facing left"
+  }
+]

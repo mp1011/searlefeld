@@ -1,0 +1,19 @@
+{
+  "source": "apartment/door_open.png",
+  "positions": [
+    {
+      "id": "e755b0d4-eb19-4e0e-95d5-b4d7d07345a4",
+      "anchor": {
+        "x": 876,
+        "y": 910.2
+      }
+    },
+    {
+      "id": "65b645f6-ae81-4039-88bf-add3eb1eddae",
+      "anchor": {
+        "x": 425.9,
+        "y": 1043.2
+      }
+    }
+  ]
+}

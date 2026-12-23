@@ -34,5 +34,17 @@
       "y": 646.3
     },
     "description": "standing, turned to the left, facing the door"
+  },
+  {
+    "id": "65b645f6-ae81-4039-88bf-add3eb1eddae",
+    "name": "max sit white chair",
+    "character": "max",
+    "stance": "sitting",
+    "layerOrder": 1,
+    "anchor": {
+      "x": 486.3,
+      "y": 630.8
+    },
+    "description": "sitting in white chair"
   }
 ]
