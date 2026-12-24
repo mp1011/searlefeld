@@ -9,7 +9,7 @@ export interface CharacterReference {
   look: string;
 }
 
-/** Add a row to give a character a reference sheet; names are matched case-insensitively. */
+/** Add a row to give a character a reference sheet. */
 export const CHARACTER_REFERENCES: Record<string, CharacterReference> = {
   roko: {
     sheet: 'character/roko/roko-turnaround-v1.png', expressions: 'character/roko/roko-expressions-v1.png',
@@ -31,9 +31,12 @@ export const CHARACTER_REFERENCES: Record<string, CharacterReference> = {
 
 export const CAST_HEIGHT_REFERENCE = 'character/cast-height-reference-front-v2.png';
 
+export const castKey = (name: string) => name.normalize('NFKD').toLowerCase()
+  .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+
 export function characterReference(name: string): CharacterReference | undefined {
-  const key = name.trim().toLowerCase();
-  return Object.hasOwn(CHARACTER_REFERENCES, key) ? CHARACTER_REFERENCES[key] : undefined;
+  const key = castKey(name);
+  return Object.entries(CHARACTER_REFERENCES).find(([label]) => castKey(label) === key)?.[1];
 }
 
 /** One prompt line for a character; dialogue is deliberately never included. */

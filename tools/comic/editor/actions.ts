@@ -34,9 +34,11 @@ import { routePoseEditor } from './poseEditor';
 import { routePanelPlacement } from './panelPlacement';
 import { routeAnonymousCharacters } from './anonymousCharacters';
 import { routeImageModification } from './imageModification';
+import { routeCarosel } from './carosel';
 
 export async function routeEditorRequest(jobs: EditorJobs, method: string, path: string, body = ''): Promise<EditorResponse> {
-  return routeBackgroundSet(jobs.root, method, path, body, jobs.imageRevisions) ?? routeImageModification(jobs.imageRevisions, method, path, body)
+  return routeCarosel(jobs.root, method, path, body)
+    ?? routeBackgroundSet(jobs.root, method, path, body, jobs.imageRevisions) ?? routeImageModification(jobs.imageRevisions, method, path, body)
     ?? await routePoseEditor(jobs.root, jobs.codex, method, path, body)
     ?? await routePanelPlacement(jobs.root, method, path, body)
     ?? await routeFullDetailSelection(jobs, method, path, body)

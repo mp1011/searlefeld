@@ -5,7 +5,7 @@ import type { Codex } from '../codex';
 import { chooseOption } from '../menu';
 import { validateLayout, validatePanels, validateReferences, type Panels } from '../panels';
 import { resolveReference } from './background';
-import { CHARACTER_REFERENCES } from './character_references';
+import { castKey, CHARACTER_REFERENCES } from './character_references';
 import type { StageHandler } from './index';
 
 export const PANELS_STAGE = 2;
@@ -34,9 +34,6 @@ export function listCast(repoRoot: string): string[] {
   const measured = existsSync(sizesFile) ? parseCharacterSizes(readFileSync(sizesFile, 'utf8')).map(size => size.name) : [];
   return [...new Map([...notes, ...measured, ...Object.keys(CHARACTER_REFERENCES)].map(name => [castKey(name), name])).values()];
 }
-
-const castKey = (name: string) => name.normalize('NFKD').toLowerCase()
-  .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 /** Unknown names in order of appearance, with alternate spellings by case or separator collapsed. */
 export function newCastNames(repoRoot: string, panels: Panels): string[] {

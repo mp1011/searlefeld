@@ -371,6 +371,19 @@ Full Comic through rendered routes with stubbed Codex and real PNGs.
 Manual review: restart the user-managed server, finish Speech on a disposable comic,
 observe assembly progress and the strip, revisit/reapprove panels and click Rebuild.
 
+**Generate Carosel Images** exports one PNG per row to `carosel/row_NN.png` and
+opens the carousel review page. **Review carousel images** reopens the saved set.
+Each row displays its pixel dimensions and aspect ratio. For a row that needs
+adjustment, drag the 16:9 crop box or use the position controls. The box starts at
+the largest size that fits. Reduce **Crop size** to move it farther across the row.
+The editor shows the selected size and offsets in pixels. Open **Crop with padding**
+to move or expand the frame beyond the source image. The padded frame starts
+around the whole row and fills any space beyond the image with white. Open
+**Force 16:9** to preview stretching the whole row. Approving an edit replaces
+that row's export in place. If the row changed since the review page loaded,
+reopen the page before approving. Generating again replaces the export set with
+fresh rows from the comic.
+
 **Generate Full Background** starts a `full-background` job at
 `POST /comics/:name/full-background`. The job reads the saved `panels.json` and
 stage 4 `NN_background.png` files, then uses the final strip's canvas and gutters to

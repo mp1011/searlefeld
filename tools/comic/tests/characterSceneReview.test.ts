@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { characterReference } from '../stages/character_references';
 import { panelsTemplate } from '../panels';
+import { prepareCharacterScene } from '../editor/characterScene';
 import { EditorJobs } from '../editor/jobs';
 import { placementFileName } from '../navigation';
 import { routeEditorRequest } from '../editor/actions';
@@ -47,6 +48,22 @@ const files = (f: F) => readdirSync(f.dir).filter(n => n !== 'editor-job.json').
 
 
 const sceneFile = (f: F) => join(f.dir, '00_background_and_character.png');
+
+it.each(['chinese_room', 'Chinese-Room', 'Chinese Room'])('uses the monitor reference for %s in the panel detail prompt', async name => {
+  const f = await fixture();
+  const path = join(f.dir, 'panels.json');
+  const panels = JSON.parse(readFileSync(path, 'utf8'));
+  panels.panels[0].characters.push({ character: name, action: 'looks surprised', mood: '', dialogue: '' });
+  writeFileSync(path, JSON.stringify(panels));
+  writeFileSync(join(f.dir, placementFileName(0)), f.bg);
+
+  const request = prepareCharacterScene(f.root, ID, 1);
+  expect(request.inputs).toContainEqual({
+    path: join(f.root, 'agent_docs/comic_notes/reference_images/character/chinese_room/chinese-room-dot-matrix-expressions-v2.png'),
+    role: `identity reference: ${name}`,
+  });
+  expect(request.prompt).toContain('Chinese Room is only the wall monitor');
+});
 
 it.each([
   { generation: 'advanced', scriptedCast: true },

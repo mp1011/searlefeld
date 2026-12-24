@@ -43,15 +43,21 @@ export const REGION_SCRIPT = `(function () {
   ${ASPECT_MATH}
   function init(root) {
     var img = root.querySelector('[data-region-image]'), rect = root.querySelector('[data-region-rect]');
+    var stage = root.querySelector('[data-region-stage]') || img;
+    var size = root.querySelector('[data-region-size]'), readout = root.querySelector('[data-region-readout]');
     var f = {}; ['x', 'y', 'width', 'height'].forEach(function (n) { f[n] = root.querySelector('[data-region-field="' + n + '"]'); });
-    function scale() { return { x: img.naturalWidth / img.clientWidth, y: img.naturalHeight / img.clientHeight }; }
+    function bounds() { return { width: Number(stage.dataset.width) || img.naturalWidth || Number(img.getAttribute('width')),
+      height: Number(stage.dataset.height) || img.naturalHeight || Number(img.getAttribute('height')) }; }
+    function scale() { var b = bounds(); return { x: b.width / stage.clientWidth, y: b.height / stage.clientHeight }; }
     function show() {
       var s = scale(), v = {}; for (var n in f) v[n] = Number(f[n].value);
-      if (!(v.width > 0 && v.height > 0) || !img.naturalWidth) { rect.hidden = true; return; }
+      if (!(v.width > 0 && v.height > 0) || !img.naturalWidth || !stage.clientWidth) { rect.hidden = true; return; }
       rect.hidden = false; rect.style.left = v.x / s.x + 'px'; rect.style.top = v.y / s.y + 'px';
       rect.style.width = v.width / s.x + 'px'; rect.style.height = v.height / s.y + 'px';
+      if (readout) readout.textContent = 'Crop ' + v.width + ' × ' + v.height + ' px, offset ' + v.x + ' px right and ' + v.y + ' px down.';
     }
     var start = null, ratio = (root.getAttribute('data-aspect') || '').split(':').map(Number);
+    var moveOnly = root.hasAttribute('data-region-move-only');
     var aspect = ratio.length === 2 && ratio[1] > 0 ? ratio[0] / ratio[1] : 0;
     var pick = root.querySelector('[data-region-source]');
     if (pick) pick.addEventListener('change', function () {
@@ -74,27 +80,42 @@ export const REGION_SCRIPT = `(function () {
     if (form) { for (var m in f) f[m].addEventListener('input', schedulePreview); schedulePreview(); }
     if (pick) pick.addEventListener('change', schedulePreview);
     function point(e) {
-      var b = img.getBoundingClientRect(), s = scale();
+      var b = stage.getBoundingClientRect(), s = scale();
       var px = Math.min(Math.max(e.clientX - b.left, 0), b.width), py = Math.min(Math.max(e.clientY - b.top, 0), b.height);
       return { x: Math.round(px * s.x), y: Math.round(py * s.y) };
     }
     var moving = null;
     function current() { var v = {}; for (var n in f) v[n] = Number(f[n].value); return v; }
-    img.addEventListener('pointerdown', function (e) {
-      e.preventDefault(); var p = point(e), box = current();
-      if (!rect.hidden && insideBox(p, box)) moving = { p: p, box: box }; else start = p;
-      img.setPointerCapture(e.pointerId);
+    if (size) size.addEventListener('input', function () {
+      var box = current();
+      var width = Number(size.value) * ratio[0], height = Number(size.value) * ratio[1];
+      var b = bounds();
+      var resized = moveBox({ x: box.x, y: box.y, width: width, height: height }, (box.width - width) / 2, (box.height - height) / 2, b);
+      f.x.max = b.width - width;
+      f.y.max = b.height - height;
+      for (var key in resized) f[key].value = resized[key];
+      show();
     });
-    img.addEventListener('pointermove', function (e) {
+    stage.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); var p = point(e), box = current();
+      if (!rect.hidden && insideBox(p, box)) moving = { p: p, box: box };
+      else if (moveOnly) return;
+      else start = p;
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', function (e) {
       if (moving) {
-        var q = point(e), m = moveBox(moving.box, q.x - moving.p.x, q.y - moving.p.y, { width: img.naturalWidth, height: img.naturalHeight });
+        var q = point(e), m = moveBox(moving.box, q.x - moving.p.x, q.y - moving.p.y, bounds());
         for (var j in m) f[j].value = m[j]; show(); return;
       }
       if (!start) return; var p = point(e);
-      var b = aspect ? lockedRect(start, p, { width: img.naturalWidth, height: img.naturalHeight }, aspect) : regionBox(start, p); for (var k in b) f[k].value = b[k]; show();
+      var b = aspect ? lockedRect(start, p, bounds(), aspect) : regionBox(start, p); for (var k in b) f[k].value = b[k]; show();
     });
-    img.addEventListener('pointerup', function () { start = null; moving = null; if (typeof schedulePreview === 'function') schedulePreview(); });
+    stage.addEventListener('pointerup', function () { start = null; moving = null; if (typeof schedulePreview === 'function') schedulePreview(); });
+    stage.addEventListener('pointercancel', function () { start = null; moving = null; });
     for (var n in f) f[n].addEventListener('input', show);
+    var details = root.closest('details');
+    if (details) details.addEventListener('toggle', show);
     img.addEventListener('load', show); window.addEventListener('resize', show); show();
   }
   document.addEventListener('DOMContentLoaded', function () { document.querySelectorAll('.region-editor').forEach(init); });

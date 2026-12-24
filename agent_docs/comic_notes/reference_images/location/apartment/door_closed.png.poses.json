@@ -10,5 +10,17 @@
       "y": 641.4
     },
     "description": "standing facing left"
+  },
+  {
+    "id": "a80def10-67e9-4d8b-aa23-dd925c2a2a1c",
+    "name": "max stand right",
+    "character": "max",
+    "stance": "standing",
+    "layerOrder": 1,
+    "anchor": {
+      "x": 545.3,
+      "y": 661.1
+    },
+    "description": "standing facing right"
   }
 ]

@@ -24,6 +24,42 @@
           "mood": "Delighted and proud",
           "dialogue": "Oh I'm so proud! You'll make a great paperclip factory worker."
         }
+      ],
+      "bubbles": [
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 730,
+            "y": 117,
+            "width": 485,
+            "height": 173
+          },
+          "tail": {
+            "x": 1012,
+            "y": 290
+          },
+          "mouth": {
+            "x": 391,
+            "y": 666
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 27,
+            "y": 321,
+            "width": 707,
+            "height": 208
+          },
+          "tail": {
+            "x": 444,
+            "y": 529
+          },
+          "mouth": {
+            "x": 335,
+            "y": 708
+          }
+        }
       ]
     },
     {
@@ -33,20 +69,74 @@
       "column": 1,
       "background": {
         "reference": "agent_docs/comic_notes/reference_images/location/apartment/monitor_wall.png",
-        "description": "The same apartment living area, framed closer on the conversation."
+        "description": "The same apartment living area, framed closer on the conversation.",
+        "foreground": ""
       },
       "characters": [
         {
           "character": "ailan",
           "action": "Explains the human job application process. His first remark comes before Max's question; his explanation comes after it.",
           "mood": "Matter-of-fact, with dry cynicism",
-          "dialogue": "Not that. You see, when humans want a job they make something called a \"resumé\".\nYou write down your self worth on some pieces of paper, then you sit down with a company and they tell you whether you deserve to be able to afford to live!"
+          "dialogue": "Well you see, when humans want a job they make something called a \"resumé\".\r\n\r\nYou write down your self worth on some pieces of paper, then you sit down with a company and they tell you whether you deserve to be able to afford to live!"
         },
         {
           "character": "max",
           "action": "Listens and asks what a resumé is between Ailan's two remarks.",
           "mood": "Curious",
           "dialogue": "Oh, whats that?"
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 480,
+            "y": 22,
+            "width": 707,
+            "height": 160
+          },
+          "tail": {
+            "x": 698,
+            "y": 182
+          },
+          "mouth": {
+            "x": 856,
+            "y": 237
+          }
+        },
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 79,
+            "y": 641,
+            "width": 1089,
+            "height": 255
+          },
+          "tail": {
+            "x": 657,
+            "y": 641
+          },
+          "mouth": {
+            "x": 924,
+            "y": 254
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 21,
+            "y": 329,
+            "width": 436,
+            "height": 108
+          },
+          "tail": {
+            "x": 390,
+            "y": 329
+          },
+          "mouth": {
+            "x": 508,
+            "y": 210
+          }
         }
       ]
     },
@@ -72,6 +162,42 @@
           "action": "Stares at Ailan in horror at the mention of stapling.",
           "mood": "Horrified",
           "dialogue": "Staple?!?"
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "ailan",
+          "box": {
+            "x": 32,
+            "y": 162,
+            "width": 602,
+            "height": 139
+          },
+          "tail": {
+            "x": 203,
+            "y": 301
+          },
+          "mouth": {
+            "x": 365,
+            "y": 549
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 782,
+            "y": 137,
+            "width": 371,
+            "height": 160
+          },
+          "tail": {
+            "x": 853,
+            "y": 297
+          },
+          "mouth": {
+            "x": 693,
+            "y": 520
+          }
         }
       ]
     },
@@ -103,6 +229,25 @@
           "action": "surprised at Max's outburst",
           "mood": "",
           "dialogue": ""
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "max",
+          "box": {
+            "x": 726,
+            "y": 457,
+            "width": 563,
+            "height": 255
+          },
+          "tail": {
+            "x": 726,
+            "y": 566
+          },
+          "mouth": {
+            "x": 445,
+            "y": 416
+          }
         }
       ]
     }

@@ -1,3 +1,4 @@
+import { castKey } from '../stages/character_references';
 import { isEditOperation, renderEditPrompt } from './editPrompts';
 
 /**
@@ -113,13 +114,13 @@ function attachmentRoles(f: ImageRequestFields): string {
 
 /** Standing rules that always apply, before the comic's own rules. */
 function generalRules(f: ImageRequestFields): string[] {
-  const names = f.characters.map(c => c.name.trim().toLowerCase());
+  const names = f.characters.map(c => castKey(c.name));
   return [
     ...(f.comicRules.trim() ? [f.comicRules.trim()] : []),
     '- No speech bubbles, captions or other text.',
     '- Keep every detail of the attached scene that remains inside the frame — small fixtures, outlets, trim, wall decorations, furniture, clutter and lighting — unchanged in appearance, size and placement. Do not move off-camera objects into view.',
     ...(names.includes('roko') ? ['- Roko\'s two main crown horns sweep backward toward the rear of his skull, away from his forehead, eyes and nose; the tips never curl forward over his face. Keep the smaller lateral horns. "Backward" follows his head through every turn, tilt and slouch, not a fixed page direction.'] : []),
-    ...(names.includes('chinese room') ? ['- Chinese Room is only the wall monitor, with his face drawn as printer dots on it. Do not draw a free-standing body; the human behind the wall stays unseen.'] : []),
+    ...(names.includes('chinese-room') ? ['- Chinese Room is only the wall monitor, with his face drawn as printer dots on it. Do not draw a free-standing body; the human behind the wall stays unseen.'] : []),
     ...(f.subject !== 'scene' && !characterTarget(f) ? ['- No characters other than those listed under **Characters** (and any already in the scene image).'] : []),
   ];
 }

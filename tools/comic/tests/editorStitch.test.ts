@@ -1,12 +1,12 @@
 import { settle } from './editorAccept';
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { panelsTemplate } from '../panels';
 import { EditorJobs } from '../editor/jobs';
-import { routeActions } from '../editor/actions';
+import { routeActions, routeEditorRequest } from '../editor/actions';
 import { revision } from '../editor/panelEditor';
 import { sceneRecord } from '../uiCharacter';
 import { fileDigest } from '../fsutil';
@@ -49,6 +49,169 @@ it('automatically assembles after final Speech approval and serves the establish
     const offset = ((rect.top + 1) * info.width + rect.left + 1) * 3;
     expect([...pixels.subarray(offset, offset + 3)]).toEqual(i === 0 ? [255, 0, 0] : [0, 0, 255]);
   }
+});
+
+it('exports one ordered PNG per row from the Full Comic form and replaces the set on retry', async () => {
+  const { dir, data, jobs } = await fixture();
+  const panel = data.panels[0];
+  data.panels = [
+    { ...panel, row: 4, width: 100, height: 60 },
+    { ...panel, row: 1, column: 1, height: 40, style: 'sketch' },
+    { ...panel, row: 1, column: 0, height: 30 },
+  ];
+  const saveLayout = () => writeFileSync(join(dir, 'panels.json'), JSON.stringify(data));
+  saveLayout();
+  writeFileSync(join(dir, '01_color.png'), readFileSync(join(dir, '00_background_character_speech.png')));
+  const left = join(dir, '02_background_character_speech.png');
+  const blue = readFileSync(join(dir, '01_background_character_speech.png'));
+  writeFileSync(left, blue);
+
+  const tab = '/comics/000_test?panel=0&stage=7';
+  const view = await routeEditorRequest(jobs, 'GET', tab);
+  const action = /<form method="post" action="([^"]+)"><button>Generate Carosel Images<\/button>/.exec(String(view.body))?.[1];
+  expect(action).toBe('/comics/000_test/carosel');
+  const exportRows = () => routeEditorRequest(jobs, 'POST', action!);
+  const folder = join(dir, 'carosel');
+  const rowFile = (i: string) => join(folder, `row_${i}.png`);
+  const output = await exportRows();
+  expect(output.status).toBe(303);
+  expect(output.location).toBe(action);
+  expect(readdirSync(folder).sort()).toEqual(['row_00.png', 'row_01.png']);
+
+  const decode = async (index: string) => {
+    const { data: pixels, info } = await sharp(rowFile(index)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { size: [info.width, info.height], pixel(x: number, y: number) {
+      const offset = (y * info.width + x) * 3;
+      return [...pixels.subarray(offset, offset + 3)];
+    } };
+  };
+  const first = await decode('00');
+  const second = await decode('01');
+  expect(first.size).toEqual([COMIC_WIDTH, COMIC_HEIGHT * 0.4]);
+  expect(second.size).toEqual([COMIC_WIDTH, COMIC_HEIGHT * 0.6]);
+  expect(first.pixel(10, 10)).toEqual([0, 0, 255]);
+  expect(first.pixel(COMIC_WIDTH / 2 + 10, 10)).toEqual([255, 0, 0]);
+  expect(first.pixel(COMIC_WIDTH / 2, 10)).toEqual([255, 255, 255]);
+  expect(first.pixel(10, COMIC_HEIGHT * 0.35)).toEqual([255, 255, 255]);
+  expect(second.pixel(COMIC_WIDTH - 10, 10)).toEqual([255, 0, 0]);
+
+  const previous = [readFileSync(rowFile('00')), readFileSync(rowFile('01'))];
+  rmSync(left);
+  const failure = await exportRows();
+  expect(failure.status).toBe(409);
+  expect(String(failure.body)).toContain('02_background_character_speech.png');
+  expect([readFileSync(rowFile('00')), readFileSync(rowFile('01'))]).toEqual(previous);
+
+  data.panels = [{ ...panel, width: 100 }];
+  saveLayout();
+  writeFileSync(join(folder, 'notes.txt'), 'keep');
+  expect((await exportRows()).status).toBe(303);
+  expect(readdirSync(folder).sort()).toEqual(['notes.txt', 'row_00.png']);
+});
+
+it('reviews exported rows and only replaces the selected row with the approved 16:9 edit', async () => {
+  const { dir, jobs } = await fixture();
+  const review = '/comics/000_test/carosel';
+  const folder = join(dir, 'carosel');
+  mkdirSync(folder);
+  const makeRow = async (index: number, width: number, height: number) => {
+    const path = join(folder, `row_0${index}.png`);
+    const pixels = Buffer.from(Array.from({ length: width * height }, (_, i) => [i % width, Math.floor(i / width), 0]).flat());
+    await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toFile(path);
+    return path;
+  };
+  const [cropRow, resizeRow, readyRow] = await Promise.all([makeRow(0, 64, 30), makeRow(1, 64, 50), makeRow(2, 64, 36)]);
+  const original = [cropRow, resizeRow, readyRow].map(file => readFileSync(file));
+
+  const response = await routeEditorRequest(jobs, 'GET', review);
+  expect(response.status).toBe(200);
+  const html = String(response.body);
+  const rows = [...html.matchAll(/<section[ >][\s\S]*?<\/section>/g)].map(match => match[0]);
+  expect(rows).toHaveLength(3);
+  expect(rows.map(row => /<p>[^<]*\b(\d+:\d+)<\/p>/.exec(row)?.[1])).toEqual(['32:15', '32:25', '16:9']);
+  const asset = await routeEditorRequest(jobs, 'GET', /<img src="([^"]+)"/.exec(rows[0])![1]);
+  expect(asset.type).toBe('image/png');
+  expect(asset.body).toEqual(original[0]);
+  expect(rows[2]).not.toContain('Approve crop');
+  expect(rows[2]).not.toContain('Approve resize');
+  expect([cropRow, resizeRow, readyRow].map(file => readFileSync(file))).toEqual(original);
+
+  const approve = (row: string, mode: string, fields: Record<string, string> = {}) => {
+    const form = [...row.matchAll(/<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/g)]
+      .find(match => match[2].includes(`name="mode" value="${mode}"`))!;
+    const revision = /name="revision" value="([^"]+)"/.exec(form[2])![1];
+    return routeEditorRequest(jobs, 'POST', form[1], new URLSearchParams({ mode, revision, ...fields }).toString());
+  };
+  expect((await approve(rows[0], 'crop', { x: '17', y: '3' })).status).toBe(400);
+  expect(readFileSync(cropRow)).toEqual(original[0]);
+  expect((await approve(rows[0], 'crop', { x: '13', y: '3' })).location).toBe(review);
+  const expected = await sharp(original[0]).extract({ left: 13, top: 3, width: 48, height: 27 }).raw().toBuffer();
+  expect(await sharp(cropRow).raw().toBuffer()).toEqual(expected);
+  expect((await approve(rows[0], 'resize')).status).toBe(409);
+  expect(readFileSync(resizeRow)).toEqual(original[1]);
+  expect((await approve(rows[1], 'resize')).location).toBe(review);
+  const resized = await sharp(resizeRow).raw().toBuffer({ resolveWithObject: true });
+  expect([resized.info.width, resized.info.height]).toEqual([64, 36]);
+  expect(resized.data[1]).toBeLessThan(2);
+  expect(resized.data[64 * 35 * 3 + 1]).toBeGreaterThan(47);
+  expect(readFileSync(readyRow)).toEqual(original[2]);
+  const reopened = await routeEditorRequest(jobs, 'GET', review);
+  expect([...String(reopened.body).matchAll(/· 16:9<\/p>/g)]).toHaveLength(3);
+});
+
+it('saves a smaller crop positioned farther down a wide row', async () => {
+  const { dir, jobs } = await fixture();
+  const review = '/comics/000_test/carosel';
+  const folder = join(dir, 'carosel');
+  mkdirSync(folder);
+  const row = join(folder, 'row_00.png');
+  const source = await sharp(Buffer.from(Array.from({ length: 240 * 120 }, (_, i) => [i % 240, Math.floor(i / 240), 0]).flat()),
+    { raw: { width: 240, height: 120, channels: 3 } }).png().toBuffer();
+  writeFileSync(row, source);
+
+  const html = String((await routeEditorRequest(jobs, 'GET', review)).body);
+  const action = /<form method="post" action="([^"]+)"/.exec(html)![1];
+  const revision = /name="revision" value="([^"]+)"/.exec(html)![1];
+  const sizeField = /<input type="range" name="([^"]+)" data-region-size\b/.exec(html)![1];
+  const submit = (units: string) => routeEditorRequest(jobs, 'POST', action,
+    new URLSearchParams({ revision, mode: 'crop', [sizeField]: units, x: '28', y: '32' }).toString());
+  expect((await submit('14')).status).toBe(400);
+  expect(readFileSync(row)).toEqual(source);
+  expect((await submit('8')).location).toBe(review);
+  const expected = await sharp(source).extract({ left: 28, top: 32, width: 128, height: 72 }).raw().toBuffer();
+  expect(await sharp(row).raw().toBuffer()).toEqual(expected);
+});
+
+it('saves the portion of a crop outside the source as white padding', async () => {
+  const { dir, jobs } = await fixture();
+  const review = '/comics/000_test/carosel';
+  const folder = join(dir, 'carosel');
+  mkdirSync(folder);
+  const row = join(folder, 'row_00.png');
+  const source = await sharp(Buffer.from(Array.from({ length: 64 * 30 }, (_, i) => [i % 64, Math.floor(i / 64), 0]).flat()),
+    { raw: { width: 64, height: 30, channels: 3 } }).png().toBuffer();
+  writeFileSync(row, source);
+
+  const html = String((await routeEditorRequest(jobs, 'GET', review)).body);
+  const padded = [...html.matchAll(/<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/g)]
+    .find(match => match[2].includes('name="mode" value="pad"'))!;
+  const revision = /name="revision" value="([^"]+)"/.exec(padded[2])![1];
+  const submit = (fields: Record<string, string>) => routeEditorRequest(jobs, 'POST', padded[1],
+    new URLSearchParams({ revision, mode: 'pad', ...fields }).toString());
+  expect((await submit({ units: '1', x: '0', y: '0' })).status).toBe(400);
+  expect(readFileSync(row)).toEqual(source);
+  // The 128 × 72 preview canvas places the 64 × 30 image at (32, 21).
+  expect((await submit({ units: '5', x: '22', y: '16' })).location).toBe(review);
+  const full = await sharp(row).raw().toBuffer({ resolveWithObject: true });
+  const expected = await sharp(source).extend({ left: 10, top: 5, right: 6, bottom: 10, background: 'white' }).raw().toBuffer();
+  expect([full.info.width, full.info.height]).toEqual([80, 45]);
+  expect(full.data).toEqual(expected);
+
+  writeFileSync(row, source);
+  expect((await submit({ units: '4', x: '37', y: '17' })).location).toBe(review);
+  const partial = await sharp(source).extract({ left: 5, top: 0, width: 59, height: 30 }).png().toBuffer();
+  const mixed = await sharp(partial).extend({ left: 0, top: 4, right: 5, bottom: 2, background: 'white' }).raw().toBuffer();
+  expect(await sharp(row).raw().toBuffer()).toEqual(mixed);
 });
 it('shows pending state and preserves previous output on failed rebuild, then retries', async () => {
   const { root, dir, jobs } = await fixture();

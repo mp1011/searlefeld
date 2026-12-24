@@ -1,0 +1,19 @@
+{
+  "source": "apartment/door_closed.png",
+  "positions": [
+    {
+      "id": "d5dc47cd-b4dd-44da-bb86-e93db18400f5",
+      "anchor": {
+        "x": 893.8,
+        "y": 904.6
+      }
+    },
+    {
+      "id": "a80def10-67e9-4d8b-aa23-dd925c2a2a1c",
+      "anchor": {
+        "x": 510.5,
+        "y": 902
+      }
+    }
+  ]
+}

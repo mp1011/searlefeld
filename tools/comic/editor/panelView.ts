@@ -98,6 +98,8 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
       ${showCharacters ? `<img src="${escape(comic.allCharactersImage)}" alt="Full comic with speech-free panel artwork" data-zoom>` : ''}` : ''}
       ${comic.fullImage ? `<img src="${escape(comic.fullImage)}" alt="Full Comic" data-zoom>` : '<p>No assembled comic yet. Complete the panel stages first.</p>'}
       ${status.completed.includes(7) ? '<p>Comic assembly complete.</p>' : ''}
+      <form method="post" action="${base}/carosel"><button>Generate Carosel Images</button></form>
+      <a href="${base}/carosel">Review carousel images</a>
       <h3>Full background</h3>
       ${job?.html ?? `<form method="post" action="${base}/full-background"><button${comicDir && fullBackgroundBlocked(comicDir) ? ' disabled' : ''}>Generate Full Background</button></form>`}
       ${comic.fullBackgroundImage ? `<img src="${escape(comic.fullBackgroundImage)}" alt="Full comic background" data-zoom>` : ''}

@@ -1,10 +1,10 @@
 {
   "source": "apartment/monitor_wall.png",
   "region": {
-    "x": 852,
-    "y": 214,
-    "width": 589,
-    "height": 589
+    "x": 723,
+    "y": 166,
+    "width": 763,
+    "height": 694
   },
   "blur": {
     "_base": 0,

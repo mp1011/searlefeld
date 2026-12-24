@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import sharp from 'sharp';
@@ -190,6 +190,69 @@ export async function stitchComic(comicDir: string, options: { names?: (index: n
     writeFileAtomic(join(comicDir, options.layoutOutput), JSON.stringify(layout, null, 2) + '\n');
   }
   return destination;
+}
+
+/** Publish a rendered set together, rolling back on a failed write and dropping obsolete row images. */
+function publishCarosel(dir: string, staged: string, files: string[]): void {
+  if (!existsSync(dir)) {
+    renameSync(staged, dir);
+    return;
+  }
+  if (!lstatSync(dir).isDirectory()) throw new Error('The carosel path must be a directory.');
+  const previous = readdirSync(dir, { withFileTypes: true }).filter(entry => /^row_\d{2,}\.png$/i.test(entry.name));
+  const conflict = previous.find(entry => !entry.isFile());
+  if (conflict) throw new Error(`Cannot replace carosel/${conflict.name}.`);
+  const moved: string[] = [];
+  const installed: string[] = [];
+  try {
+    for (const { name } of previous) {
+      renameSync(join(dir, name), join(staged, `${name}.previous`));
+      moved.push(name);
+    }
+    for (const name of files) {
+      renameSync(join(staged, name), join(dir, name));
+      installed.push(name);
+    }
+  } catch (error) {
+    for (const name of installed) rmSync(join(dir, name));
+    for (const name of moved) renameSync(join(staged, `${name}.previous`), join(dir, name));
+    throw error;
+  }
+}
+
+export async function stitchCarosel(comicDir: string, panels: Panel[], layout: FullBackgroundLayout): Promise<number> {
+  const rows = new Map<number, number[]>();
+  panels.forEach(({ row }, index) => {
+    if (!rows.has(row)) rows.set(row, []);
+    rows.get(row)!.push(index);
+  });
+  if (!rows.size) throw new Error('Add a panel before generating carosel images.');
+  const staged = mkdtempSync(join(comicDir, '.carosel-'));
+  const next = join(staged, 'next');
+  let published = false;
+  try {
+    mkdirSync(next);
+    const files: string[] = [];
+    for (const row of [...rows.keys()].sort((a, b) => a - b)) {
+      const indices = rows.get(row)!;
+      const positions = indices.map(i => layout.panels[i]);
+      const top = Math.max(0, Math.min(...positions.map(p => p.y)) - GUTTER / 2);
+      const bottom = Math.min(layout.height, Math.max(...positions.map(p => p.y + p.height)) + GUTTER / 2);
+      const rowLayout = { width: layout.width, height: bottom - top, panels: positions.map(p => ({ ...p, y: p.y - top })) };
+      const bytes = await renderComicStitch(comicDir, indices.map(i => panels[i]), rowLayout, (panel, i) => stitchFileName(panel, indices[i]));
+      const name = `row_${String(files.length).padStart(2, '0')}.png`;
+      writeFileSync(join(next, name), bytes);
+      files.push(name);
+    }
+    publishCarosel(join(comicDir, 'carosel'), next, files);
+    published = true;
+    return files.length;
+  } finally {
+    // Keep recoverable originals if the filesystem also refused a rollback.
+    if (published || !existsSync(next) || !readdirSync(next).some(name => name.endsWith('.previous'))) {
+      rmSync(staged, { recursive: true, force: true });
+    }
+  }
 }
 
 const isYes = (answer: string) => /^y/i.test(answer.trim());
