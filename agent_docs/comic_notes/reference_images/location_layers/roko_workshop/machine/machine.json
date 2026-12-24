@@ -1,0 +1,13 @@
+{
+  "source": "roko_workshop/machine.png",
+  "name": "machine",
+  "order": 2,
+  "region": {
+    "x": 6,
+    "y": 432,
+    "width": 1529,
+    "height": 592
+  },
+  "prompt": "machine. be sure to capture everything inside the machine's outline.",
+  "created": "2026-12-24T03:54:46.533Z"
+}

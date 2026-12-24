@@ -1,0 +1,12 @@
+{
+  "source": "roko_workshop/big_switch.png",
+  "region": {
+    "x": 628,
+    "y": 0,
+    "width": 532,
+    "height": 807
+  },
+  "blur": {
+    "_base": 0
+  }
+}

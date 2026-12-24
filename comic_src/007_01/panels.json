@@ -1,0 +1,175 @@
+{
+  "source": "agent_docs/comic_notes/situations/arcs/large_marge/01.md",
+  "title": "The Switch",
+  "panels": [
+    {
+      "width": 33,
+      "height": 50,
+      "row": 0,
+      "column": 0,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/roko_workshop/big_switch.png",
+        "description": "A sinister workshop; the Frankenstein-style switch is visibly off. The human Roko addresses remains out of view.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Standing menacingly before the switch, addressing a human off-panel.",
+          "mood": "Threatening and theatrical",
+          "dialogue": "Foolish human! You refused to assist in my creation! "
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 5,
+            "y": 13,
+            "width": 776,
+            "height": 155
+          },
+          "tail": {
+            "x": 522,
+            "y": 168
+          },
+          "mouth": {
+            "x": 313,
+            "y": 343
+          }
+        }
+      ]
+    },
+    {
+      "width": 33,
+      "height": 50,
+      "row": 0,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/roko_workshop/big_switch.png",
+        "description": "The switch gives only a faint click as it is pulled; the workshop machinery remains inert.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Dramatically pulls the switch, poised to announce the device, but stops at the faint click.",
+          "mood": "Triumphant, then surprised",
+          "dialogue": "Now, prepare your mind for unspeakable torment, as you face..."
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 62,
+            "y": 17,
+            "width": 894,
+            "height": 206
+          },
+          "tail": {
+            "x": 607,
+            "y": 223
+          },
+          "mouth": {
+            "x": 363,
+            "y": 390
+          }
+        }
+      ]
+    },
+    {
+      "width": 34,
+      "height": 50,
+      "row": 0,
+      "column": 2,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/roko_workshop/big_switch.png",
+        "description": "The silent switch and idle machinery in the workshop.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Tries the switch again, looking it over.",
+          "mood": "Concerned",
+          "dialogue": "Huh...\r\n\r\nHang on just a minute."
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 374,
+            "y": 46,
+            "width": 392,
+            "height": 124
+          },
+          "tail": {
+            "x": 543,
+            "y": 170
+          },
+          "mouth": {
+            "x": 307,
+            "y": 517
+          }
+        },
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 28,
+            "y": 758,
+            "width": 453,
+            "height": 167
+          },
+          "tail": {
+            "x": 177,
+            "y": 758
+          },
+          "mouth": {
+            "x": 307,
+            "y": 517
+          }
+        }
+      ]
+    },
+    {
+      "width": 100,
+      "height": 50,
+      "row": 1,
+      "column": 1,
+      "background": {
+        "reference": "agent_docs/comic_notes/reference_images/location/roko_workshop/machine.png",
+        "description": "The idle Bone Rejangler, with exposed wires and tubes for Roko to inspect. No one is shown being tortured.",
+        "foreground": ""
+      },
+      "characters": [
+        {
+          "character": "roko",
+          "action": "Examines the machine's wires and tubes.",
+          "mood": "Frustrated",
+          "dialogue": "Of course, the Bone Rejangler never works when you want it to."
+        }
+      ],
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 52,
+            "y": 50,
+            "width": 1026,
+            "height": 247
+          },
+          "tail": {
+            "x": 1078,
+            "y": 173
+          },
+          "mouth": {
+            "x": 1344,
+            "y": 493
+          }
+        }
+      ]
+    }
+  ]
+}

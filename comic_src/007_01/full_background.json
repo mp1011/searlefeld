@@ -1,0 +1,40 @@
+{
+  "width": 2400,
+  "height": 2400,
+  "panels": [
+    {
+      "panel": 1,
+      "x": 4,
+      "y": 4,
+      "width": 784,
+      "height": 1192
+    },
+    {
+      "panel": 2,
+      "x": 796,
+      "y": 4,
+      "width": 784,
+      "height": 1192
+    },
+    {
+      "panel": 3,
+      "x": 1588,
+      "y": 4,
+      "width": 808,
+      "height": 1192
+    },
+    {
+      "panel": 4,
+      "x": 4,
+      "y": 1204,
+      "width": 2392,
+      "height": 1192
+    }
+  ],
+  "backgroundDigests": [
+    "245f3cea7fbf17b6daec6a96c4c396ccf2b9fa5532bbdaba3bbd7c5c5e73b135",
+    "80c500df5228c6d0b55ac827b82323936c29f8efe0591e9e60ccd46e5b698759",
+    "b312a797373167ad3229aac2f1eab21e7ba7607fca75e0508acbabd00c0c86b0",
+    "799479c2f07bd028d2ef9456f7b9b373e35bdd36862376c83bb9c2642b6bbfa9"
+  ]
+}

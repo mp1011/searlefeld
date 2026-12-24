@@ -1,0 +1,14 @@
+[
+  {
+    "id": "8674a1e8-9b80-4ba4-8c45-2452f1893bb8",
+    "name": "roko inspect",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 938.3,
+      "y": 1024
+    },
+    "description": "hunched over, inspecting the machine"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "source": "roko_workshop/machine.png",
+  "region": {
+    "x": 49,
+    "y": 142,
+    "width": 1482,
+    "height": 741
+  },
+  "blur": {
+    "_base": 0,
+    "back-wall": 0,
+    "machine": 0
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "source": "roko_workshop/machine.png",
+  "name": "back wall",
+  "order": 1,
+  "region": {
+    "x": 4,
+    "y": 0,
+    "width": 1531,
+    "height": 469
+  },
+  "prompt": "",
+  "created": "2026-12-24T03:57:15.521Z"
+}

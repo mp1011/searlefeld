@@ -1,0 +1,14 @@
+[
+  {
+    "id": "2619b0df-10cf-441d-bbd7-c759a43d5924",
+    "name": "roko stand",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 834.5,
+      "y": 1024
+    },
+    "description": "standing facing forward"
+  }
+]

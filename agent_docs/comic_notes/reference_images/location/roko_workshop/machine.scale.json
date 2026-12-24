@@ -1,0 +1,37 @@
+{
+  "source": "roko_workshop/machine.png",
+  "quad": [
+    {
+      "x": 252.1,
+      "y": 900.6
+    },
+    {
+      "x": 612.8,
+      "y": 897.8
+    },
+    {
+      "x": 648.3,
+      "y": 1019.9
+    },
+    {
+      "x": 196.7,
+      "y": 1019.9
+    }
+  ],
+  "widthCm": 100,
+  "depthCm": 100,
+  "origin": "human",
+  "updated": "2026-12-24T03:50:56.739Z",
+  "verticalRef": {
+    "base": {
+      "x": 760.5,
+      "y": 1015.7
+    },
+    "top": {
+      "x": 790.4,
+      "y": 336.8
+    },
+    "heightCm": 150,
+    "label": "machine"
+  }
+}
