@@ -14,7 +14,7 @@ import { estimateJobView } from './floorEstimate';
 import { characterSizesView, characterSizeJobView, saveSecondarySize, SIZES_BASE } from './characterSizes';
 import { deleteLayer, listLayers, updateLayer } from './layerStore';
 import { confirmDeleteView } from './layerListView';
-import { acceptBackgroundImage, approvePanel, BACKGROUND_ADJUST_VIEW, editorStageForNavigation, PanelError, savePanel } from './panelEditor';
+import { acceptBackgroundImage, approvePanel, BACKGROUND_ADJUST_VIEW, editorStageForNavigation, PanelError, saveOverlayCharacters, savePanel } from './panelEditor';
 import { advanceStage, returnToStage } from '../navigation';
 import { applyCrop, previewCrop } from './backgroundCrop';
 import { applyLayers, previewLayers } from './backgroundLayers';
@@ -35,8 +35,12 @@ import { routePanelPlacement } from './panelPlacement';
 import { routeAnonymousCharacters } from './anonymousCharacters';
 import { routeImageModification } from './imageModification';
 import { routeCarosel } from './carosel';
+import { routeOverlays } from './overlayView';
+import { overlayUrl } from './overlayJobs';
 
 export async function routeEditorRequest(jobs: EditorJobs, method: string, path: string, body = ''): Promise<EditorResponse> {
+  const overlays = routeOverlays(jobs.overlays, method, path, body);
+  if (overlays) return overlays;
   return routeCarosel(jobs.root, method, path, body)
     ?? routeBackgroundSet(jobs.root, method, path, body, jobs.imageRevisions) ?? routeImageModification(jobs.imageRevisions, method, path, body)
     ?? await routePoseEditor(jobs.root, jobs.codex, method, path, body)
@@ -355,7 +359,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         : `<p role="alert">${escape(job.failures[0]?.error ?? 'Generation failed.')}</p>`;
       return html(job.state === 'running' ? 200 : 409, 'Background adjustment', `${status}<a href="${escape(back)}">Back to panel</a>`);
     }
-    const edit = /^\/comics\/([^/]+)\/(save|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
+    const edit = /^\/comics\/([^/]+)\/(save|overlay-characters|approve|background|character|speech|suggest-positions|speech-positions|tweak|region|reference|sketch)$/.exec(path);
     if (method === 'POST' && edit) {
       const name = decodeURIComponent(edit[1]);
       const form = new URLSearchParams(body);
@@ -394,8 +398,15 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         return redirect(`/jobs/${encodeURIComponent(jobs.tweakImage(name, Number(form.get('panel')), generator, form.get('request') ?? '').id)}`);
       }
       if (jobs.list().some(job => job.comic === name && (job.state === 'running' || job.state === 'awaiting_cast_review'))) throw new PanelError('Finish panel generation and character review first.', 409);
+      if (edit[2] === 'overlay-characters') {
+        const panel = saveOverlayCharacters(jobs.root, name, form);
+        return redirect(`/comics/${encodeURIComponent(name)}?panel=${panel}&stage=5`);
+      }
       const next = edit[2] === 'approve' ? approvePanel(jobs.root, name, form)
         : (savePanel(jobs.root, name, form), { panel: Number(form.get('panel')), stage: 3 });
+      if (edit[2] === 'approve' && form.get('stage') === '5' && form.get('afterDetail') === 'overlays') {
+        return redirect(overlayUrl(name, Number(form.get('panel'))));
+      }
       if (edit[2] === 'approve' && next.stage === 7) jobs.stitch(name);
       return redirect(`/comics/${encodeURIComponent(name)}?panel=${next.panel}&stage=${next.stage}`);
     }

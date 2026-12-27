@@ -1,0 +1,26 @@
+{
+  "source": "city_park/park-bench-wide.png",
+  "positions": [
+    {
+      "id": "5608bbe9-11fe-422a-bad1-692dc16b6b47",
+      "anchor": {
+        "x": 1112.6,
+        "y": 480
+      }
+    }
+  ],
+  "anonymous": [
+    {
+      "id": "9e403507-d9b8-4c8a-80bd-afc4c7439656",
+      "identifier": "pedestrian_5_student",
+      "stance": "sit",
+      "layerOrder": 0,
+      "anchor": {
+        "x": 121,
+        "y": 553
+      },
+      "heightPx": 355,
+      "instructions": "sitting on bench, reading a book"
+    }
+  ]
+}

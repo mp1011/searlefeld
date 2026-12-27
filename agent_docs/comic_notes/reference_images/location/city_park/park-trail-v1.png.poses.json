@@ -1,0 +1,26 @@
+[
+  {
+    "id": "383303ff-37ac-4fb2-aa00-94998c1ddced",
+    "name": "Roko Walk",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 931.75,
+      "y": 825
+    },
+    "description": "walking toward the screen"
+  },
+  {
+    "id": "6387d4c0-a309-44cb-ba6e-c2addb37609d",
+    "name": "marge stand",
+    "character": "large-marge",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 1209.2,
+      "y": 894.9
+    },
+    "description": ""
+  }
+]

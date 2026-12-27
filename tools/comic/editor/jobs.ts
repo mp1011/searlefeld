@@ -23,6 +23,7 @@ import { panelPixelSize } from '../stages/background';
 import { loadPanels, type Panels } from '../panels';
 import { prepareFullDetailRequest } from './fullDetailRequest';
 import { recoverFullDetailPublish } from './fullDetailPublish';
+import { OverlayJobs } from './overlayJobs';
 import type { FullDetailSelection } from './fullDetailSelection';
 import { confined, confinedFile } from './app';
 import { PanelError, assertValidLayout, commitPanels } from './panelEditor';
@@ -140,6 +141,7 @@ export class EditorJobs {
   readonly anonymousCharacters: AnonymousCharacterJobs;
   readonly imageRevisions: ImageRevisionJobs;
   readonly backgroundAdjustments: BackgroundAdjustmentJobs;
+  readonly overlays: OverlayJobs;
   constructor(readonly root: string, readonly codex: Codex) {
     this.layers = new LayerJobs(root, codex);
     this.sizes = new CharacterSizeJobs(root, codex);
@@ -147,6 +149,7 @@ export class EditorJobs {
     this.anonymousCharacters = new AnonymousCharacterJobs(root, codex);
     this.imageRevisions = new ImageRevisionJobs(root, codex);
     this.backgroundAdjustments = new BackgroundAdjustmentJobs(root, codex);
+    this.overlays = new OverlayJobs(root, codex);
     for (const comic of this.comics()) {
       const dir = join(root, COMIC_SRC_DIR, comic);
       recoverFullDetailPublish(dir);

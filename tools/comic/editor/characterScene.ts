@@ -4,7 +4,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { join, relative } from 'node:path';
 import sharp from 'sharp';
 import type { Codex } from '../codex';
-import { loadPanels } from '../panels';
+import { detailCast, loadPanels } from '../panels';
 import { characterFileName, characterScenePrompt } from '../stages/character';
 import { panelPixelSize } from '../stages/background';
 import { decodeStrict } from '../stages/layers';
@@ -56,7 +56,7 @@ export async function stageCharacterScene(root: string, dir: string, i: number, 
   const inputs = inputDigests(dir, ['panels.json', backgroundName], [placementName]);
   const destination = join(dir, `${randomUUID()}.character.png`);
   try {
-    if (panel.characters.some(c => c.character.trim())) {
+    if (detailCast(panel).length) {
       const references = join(root, 'agent_docs/comic_notes/reference_images');
       const prompt = characterScenePrompt(panel, background, destination, sheet => {
         const path = confined(references, sheet);
@@ -114,7 +114,7 @@ export function prepareCharacterScene(
     : { path: background, role: 'scene: retain this background, its objects and shadows' }];
   if (placement) inputs.push({ path: background, role: 'Background without Characters: clean background' });
   if (revising && previous) inputs.push({ path: previous, role: 'previous image' });
-  for (const c of panel.characters.filter(c => c.character.trim())) {
+  for (const c of detailCast(panel)) {
     const sheet = characterReference(c.character)?.sheet;
     if (!sheet) {
       for (const input of secondaryReferences(root, c.character)) if (!inputs.some(x => x.path === input.path)) inputs.push(input);

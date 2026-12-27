@@ -2,7 +2,7 @@ import { effectiveBackgroundName } from '../adjustedBackground';
 import { copyFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { loadPanels, type Panel } from '../panels';
+import { detailCast, loadPanels, type Panel } from '../panels';
 import { panelPixelSize, tweakPrompt } from './background';
 import { characterDescription, characterReference } from './character_references';
 import { reviewPanels, type PanelResult } from './review';
@@ -44,7 +44,7 @@ export function characterPrompt(
   panel: Panel, background: string, destination: string, resolveSheet: (sheet: string) => string,
 ): string {
   const { width, height } = panelPixelSize(panel);
-  const cast = panel.characters.filter((c) => c.character.trim());
+  const cast = detailCast(panel);
   const lines = cast.map((c) => `- ${characterDescription(c, resolveSheet)}`).join('\n');
   return [
     `Draw only the following characters, at the positions and scale they belong in the comic background image ${background}, as a ${width}x${height} pixel image (the same size as that background).`,
@@ -62,7 +62,7 @@ export function characterScenePrompt(
   panel: Panel, background: string, destination: string, resolveSheet: (sheet: string) => string, current?: string,
 ): string {
   const { width, height } = panelPixelSize(panel);
-  const cast = panel.characters.filter((c) => c.character.trim());
+  const cast = detailCast(panel);
   const lines = cast.map((c) => `- ${characterDescription(c, resolveSheet)}`).join('\n');
   return [
     `Create a full scene containing the following characters, at the positions and scale they belong in the comic background image ${background}, as a ${width}x${height} pixel image (the same size as that background).`,
@@ -135,7 +135,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
     const composite = join(ctx.comicDir, characterFileName(index));
     const destination = join(ctx.comicDir, characterLayerFileName(index));
     const mask = join(ctx.comicDir, foregroundMaskFileName(index));
-    if (!panel.characters.some((c) => c.character.trim())) {
+    if (!detailCast(panel).length) {
       // Mechanical: a transparent layer over the background, no image generation.
       rmSync(mask, { force: true });
       writeFileSync(destination, await transparentLike(readFileSync(background)));
@@ -187,7 +187,7 @@ export const characterStage: StageHandler = async (ctx: StageContext) => {
     const rendered = await reviewed(`render-${num(index)}`, async () => {
       const temp = join(ctx.comicDir, `${randomUUID()}.cli-render.png`);
       const inputs = [{ path: background, role: 'background image (scene, positions and scale)' }];
-      for (const c of panel.characters.filter((c) => c.character.trim())) {
+      for (const c of detailCast(panel)) {
         const sheet = characterReference(c.character)?.sheet;
         if (sheet) inputs.push({ path: sheetPath(sheet), role: 'character identity reference sheet' });
       }

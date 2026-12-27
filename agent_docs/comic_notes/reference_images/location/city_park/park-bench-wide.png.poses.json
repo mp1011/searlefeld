@@ -22,5 +22,17 @@
       "y": 730.2
     },
     "description": "sitting on the park bench, arms on lap, feet on floor"
+  },
+  {
+    "id": "5608bbe9-11fe-422a-bad1-692dc16b6b47",
+    "name": "roko walk",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 925.8,
+      "y": 941
+    },
+    "description": "walking toward the screen"
   }
 ]

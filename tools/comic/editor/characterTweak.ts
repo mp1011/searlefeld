@@ -53,6 +53,7 @@ export async function prepareTweak(root: string, comic: string, panelNumber: num
   const i = panelNumber - 1;
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel || !panel.characters[charIndex]) throw new PanelError('Choose a valid panel and character.', 400);
+  if (panel.characters[charIndex].overlayOnly) throw new PanelError('This character is marked Overlay Only.', 422);
   const count = panel.characters.length, name = panel.characters[charIndex].character;
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is not in the Render phase.', 409);
@@ -80,11 +81,11 @@ export async function prepareTweak(root: string, comic: string, panelNumber: num
     writeFileAtomic(previous, readFileSync(current));
     let prompt: string;
     if (extractedBranch) {
-      watched.push(sourceImagePath(dir, i, count, charIndex).slice(dir.length + 1));
+      watched.push(sourceImagePath(dir, i, panel.characters, charIndex).slice(dir.length + 1));
       prompt = extractedTweakPrompt(panel, charIndex, size.width, size.height, previous, temp, resolveSheet, tweak, extractedPlacement(root, dir, i, panel.characters, name, size, entry.transform?.scale ?? 1));
     } else {
       if (!existsSync(join(dir, effectiveBackgroundName(dir, i)))) throw new PanelError('Generate a background first.', 409);
-      const source = sourceImagePath(dir, i, count, charIndex);
+      const source = sourceImagePath(dir, i, panel.characters, charIndex);
       watched.push(source.slice(dir.length + 1));
       writeFileAtomic(sourceCopy, readFileSync(source));
       temporaryInputs.push(sourceCopy);
@@ -145,7 +146,7 @@ async function publishTweaked(root: string, dir: string, i: number, count: numbe
     const temp = join(dir, `${randomUUID()}.publish.png`);
     try {
       writeFileAtomic(temp, generated);
-      overlay = await overlayComposite(sourceImagePath(dir, i, count, charIndex), temp, frontLayerPaths(root, dir, i, entry.layerOrder), entry.transform, readBackgroundRecord(dir, i)?.region);
+      overlay = await overlayComposite(sourceImagePath(dir, i, panel.characters, charIndex), temp, frontLayerPaths(root, dir, i, entry.layerOrder), entry.transform, readBackgroundRecord(dir, i)?.region);
     } finally { rmSync(temp, { force: true }); }
   }
   const latest = readCharacterRecord(dir, i, count).characters[charIndex];

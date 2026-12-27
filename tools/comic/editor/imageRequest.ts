@@ -33,6 +33,7 @@ export interface ImageRequestFields {
   committedPlacement?: boolean;
   anonymousPlacements?: string;
   characters: RequestCharacter[];
+  restrictCast?: boolean;
   otherCharacters: RequestBox[];
   /** Set for a single-character render/tweak, even if the panel has no other listed characters. */
   excludedCharacters?: string[];
@@ -79,7 +80,8 @@ function scopeSection(f: ImageRequestFields): string[] {
   const presence = f.committedPlacement ? 'Use the Panel Basis Image to determine which other characters are present.' : `Use the ${basis} to determine who is already present. Panel descriptions, placement guides and reference images do not establish presence.`;
   const cast = target ? `${target} is the only character to ${characterChange(f)}. Keep every other character visible in the ${basis} in the complete output scene, preserving their appearance, pose, position and props. Do not introduce any other characters.${absent} ${presence} This scope overrides the User Instruction and all sections below.` : '';
   const anonymous = f.anonymousPlacements ? 'Follow the **Anonymous placements** section for each anonymous character’s position and on-screen size. Keep both fixed when applying action, pose or revision instructions.' : '';
-  return limits || cast || anonymous ? [`# Scope\n${[limits, cast, anonymous].filter(Boolean).join('\n\n')}`] : [];
+  const visibleCast = f.restrictCast ? 'Draw only the listed characters and any explicitly placed anonymous figures. Use the clean background to restore areas occupied by other figures in the reference images.' : '';
+  return limits || cast || anonymous || visibleCast ? [`# Scope\n${[limits, cast, anonymous, visibleCast].filter(Boolean).join('\n\n')}`] : [];
 }
 
 /** Numbered priority layers; every section the prompt renders belongs to exactly one of them (Output is technical and always applies). */

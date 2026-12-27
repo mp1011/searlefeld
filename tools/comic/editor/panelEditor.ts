@@ -71,6 +71,21 @@ export function assertValidLayout(panels: Panels): void {
   const errors = validateLayout(panels);
   if (errors.length) throw new PanelError(`Fix the panel sizes before generating images:\n${errors.join('\n')}`, 400);
 }
+export function saveOverlayCharacters(root: string, name: string, form: URLSearchParams): number {
+  const { path, text, panels, panel } = open(root, name, form);
+  const characters = panels.panels[panel - 1].characters;
+  const selected = new Set(form.getAll('overlayOnly'));
+  if ([...selected].some(index => !/^\d+$/.test(index) || !characters[Number(index)])) {
+    throw new PanelError('Choose characters from this panel.');
+  }
+  characters.forEach((character, index) => {
+    if (selected.has(String(index))) character.overlayOnly = true;
+    else delete character.overlayOnly;
+  });
+  commitPanels(root, path, text, panels);
+  return panel;
+}
+
 export function savePanel(root: string, name: string, form: URLSearchParams): void {
   const { path, text, panels, panel } = open(root, name, form);
   panels.title = required(form, 'title');

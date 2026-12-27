@@ -1,0 +1,246 @@
+{
+  "source": "agent_docs/comic_notes/situations/arcs/large_marge/02.md",
+  "title": "A Little Help",
+  "panels": [
+    {
+      "column": 0,
+      "characters": [
+        {
+          "action": "Holds one hand to his ear, calling Max.",
+          "character": "roko",
+          "mood": "Hopeful",
+          "dialogue": "Hey Max, I'm having some issues with my machinery. Could you lend me a hand?"
+        },
+        {
+          "action": "Appears in the remote call image.",
+          "character": "max",
+          "mood": "Concerned",
+          "dialogue": "Oh dear! Have you tried jiggling a paperclip into it?",
+          "overlayOnly": true
+        },
+        {
+          "action": "Keeps a hand to his ear.",
+          "character": "roko",
+          "mood": "Puzzled",
+          "dialogue": "No Max, I have not tried jiggling a paperclip into it"
+        },
+        {
+          "action": "Answers from the remote call image, distracted by work.",
+          "character": "max",
+          "mood": "Busy",
+          "dialogue": "Okay well definitely try that! Sorry I'm in the middle of a problem with our Korean distributors.",
+          "overlayOnly": true
+        }
+      ],
+      "background": {
+        "description": "A public city park with a bench, trees and a path. Roko calls Max, shown in a remote call image beside him.",
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench-wide.png",
+        "foreground": ""
+      },
+      "height": 25,
+      "row": 0,
+      "width": 100,
+      "bubbles": [
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 1586,
+            "y": 12,
+            "width": 752,
+            "height": 162
+          },
+          "tail": {
+            "x": 1934,
+            "y": 174
+          },
+          "mouth": {
+            "x": 1795,
+            "y": 251
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 1069,
+            "y": 199,
+            "width": 503,
+            "height": 162
+          },
+          "tail": {
+            "x": 1069,
+            "y": 199
+          },
+          "mouth": {
+            "x": 922,
+            "y": 264
+          }
+        },
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 1872,
+            "y": 270,
+            "width": 490,
+            "height": 147
+          },
+          "tail": {
+            "x": 1872,
+            "y": 344
+          },
+          "mouth": {
+            "x": 1795,
+            "y": 251
+          }
+        },
+        {
+          "speaker": "max",
+          "box": {
+            "x": 580,
+            "y": 444,
+            "width": 914,
+            "height": 137
+          },
+          "tail": {
+            "x": 797,
+            "y": 444
+          },
+          "mouth": {
+            "x": 897,
+            "y": 242
+          }
+        }
+      ]
+    },
+    {
+      "column": 0,
+      "characters": [
+        {
+          "action": "Calls Ailan with a hand to his ear.",
+          "character": "roko",
+          "mood": "Hopeful",
+          "dialogue": "Hey pal, I need some extra hands with my machinery"
+        },
+        {
+          "action": "Appears in the call image, theatrically uncomfortable.",
+          "character": "ailan",
+          "mood": "Aggrieved",
+          "dialogue": "Oh I couldn't, my back hurts soooo much, and I have depression!",
+          "overlayOnly": true
+        },
+        {
+          "action": "Gestures toward Ailan as he tries to finish his request.",
+          "character": "roko",
+          "mood": "Wry, then frustrated",
+          "dialogue": "That's an amazing human impression. You'd convince Turing himself. But I really need-"
+        },
+        {
+          "action": "Settles in with potato chips and watches reels in the call image.",
+          "character": "ailan",
+          "mood": "Indifferent",
+          "dialogue": "I'm just going to eat chips of potato and watch reels.",
+          "overlayOnly": true
+        },
+        {
+          "action": "Gestures toward Ailan as he tries to finish his request.",
+          "character": "roko",
+          "mood": "Wry, then frustrated",
+          "dialogue": "I'm sorry I asked"
+        }
+      ],
+      "background": {
+        "description": "A public city park with a bench, trees and a path. Roko calls Ailan, shown in a remote call image.",
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench-wide.png",
+        "foreground": ""
+      },
+      "height": 25,
+      "row": 1,
+      "width": 100
+    },
+    {
+      "column": 0,
+      "characters": [
+        {
+          "action": "Ends his call with Ailan and calls Chinese Room.",
+          "character": "roko",
+          "mood": "Exasperated, then hopeful",
+          "dialogue": "My most level headed friend! I need a little help with my devices"
+        },
+        {
+          "action": "Appears in a remote call image.",
+          "character": "chinese room",
+          "mood": "Reassuring",
+          "dialogue": "You did the right thing asking for help! You definitely should contact a licensed torture device mechanic and consult your owners manual.",
+          "overlayOnly": true
+        },
+        {
+          "action": "Gestures toward the call image.",
+          "character": "roko",
+          "mood": "Insistent",
+          "dialogue": "Okay but I need some rather specific help"
+        },
+        {
+          "action": "Responds from the call image.",
+          "character": "chinese room",
+          "mood": "Apologetic",
+          "dialogue": "Sorry, my symbol book only has so much in it.",
+          "overlayOnly": true
+        }
+      ],
+      "background": {
+        "description": "A public city park with a bench, trees and a path. Roko ends his call with Ailan, then calls Chinese Room, shown in a remote call image.",
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench-wide.png",
+        "foreground": ""
+      },
+      "height": 25,
+      "row": 2,
+      "width": 100
+    },
+    {
+      "column": 0,
+      "characters": [
+        {
+          "action": "Lowers his hand and looks around.",
+          "character": "roko",
+          "mood": "Discouraged",
+          "dialogue": "Well shoot, is there anyone who can-"
+        }
+      ],
+      "background": {
+        "description": "A public city park with a bench, trees and a path.",
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench-wide.png",
+        "foreground": ""
+      },
+      "height": 25,
+      "row": 3,
+      "width": 50
+    },
+    {
+      "column": 1,
+      "characters": [
+        {
+          "action": "Suddenly enters the frame.",
+          "character": "large marge",
+          "mood": "Eager",
+          "dialogue": "Sure! I can help you with that! I'll start by <trailoff>"
+        },
+        {
+          "action": "Recoils at the arrival of Large Marge.",
+          "character": "roko",
+          "mood": "Dismayed",
+          "dialogue": "Oh no, not Large Marge..."
+        }
+      ],
+      "background": {
+        "description": "A public city park with a bench, trees and a path.",
+        "reference": "agent_docs/comic_notes/reference_images/location/city_park/park-bench-wide.png",
+        "foreground": ""
+      },
+      "height": 25,
+      "row": 3,
+      "width": 50
+    }
+  ],
+  "mentioned_characters": [
+    "Turing"
+  ]
+}

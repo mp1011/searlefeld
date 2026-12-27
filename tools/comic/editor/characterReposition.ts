@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import sharp from 'sharp';
 import { writeFileAtomic } from '../fsutil';
-import { loadPanels } from '../panels';
+import { loadPanels, type PanelCharacter } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { confined, type EditorResponse } from './app';
 import type { EditorJobs } from './jobs';
@@ -90,7 +90,7 @@ export async function contentBounds(extractedPath: string): Promise<Box> {
   return maxX < 0 ? { x: 0, y: 0, w: info.width, h: info.height } : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
-interface Located { dir: string; panelIndex: number; charIndex: number; count: number; name: string; transform: CharacterTransform; layerOrder: number }
+interface Located { dir: string; panelIndex: number; charIndex: number; characters: PanelCharacter[]; name: string; transform: CharacterTransform; layerOrder: number }
 
 /** Resolves the addressed character and checks that its extracted image is the current one. */
 function locate(root: string, comic: string, panelNumber: number, charIndex: number): Located {
@@ -99,11 +99,12 @@ function locate(root: string, comic: string, panelNumber: number, charIndex: num
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[panelNumber - 1];
   if (!Number.isInteger(panelNumber) || !panel) throw new PanelError('Choose a valid panel.', 400);
   if (!Number.isInteger(charIndex) || !panel.characters[charIndex]) throw new PanelError('Choose a valid character.', 400);
+  if (panel.characters[charIndex].overlayOnly) throw new PanelError('This character is marked Overlay Only.', 422);
   const count = panel.characters.length, name = panel.characters[charIndex].character;
   const entry = readCharacterRecord(dir, panelNumber - 1, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is not in the Render phase.', 409);
   if (entry.image !== 'extracted' || !existsSync(join(dir, extractedImageName(panelNumber - 1, name)))) throw new PanelError('Extract the character before repositioning it.', 409);
-  return { dir, panelIndex: panelNumber - 1, charIndex, count, name, layerOrder: entry.layerOrder, transform: entry.transform ?? { dx: 0, dy: 0, scale: 1 } };
+  return { dir, panelIndex: panelNumber - 1, charIndex, characters: panel.characters, name, layerOrder: entry.layerOrder, transform: entry.transform ?? { dx: 0, dy: 0, scale: 1 } };
 }
 
 /** Drag and resize editor for the extracted image, starting at the saved transform. */
@@ -111,10 +112,9 @@ export async function repositionView(root: string, comic: string, panelNumber: n
   const t = locate(root, comic, panelNumber, charIndex);
   const bbox = await contentBounds(join(t.dir, extractedImageName(t.panelIndex, t.name)));
   const url = (file: string) => `/assets/comics/${encodeURIComponent(comic)}/${encodeURIComponent(file)}?v=${Math.floor(statSync(join(t.dir, file)).mtimeMs)}`;
-  const source = basename(sourceImagePath(t.dir, t.panelIndex, t.count, t.charIndex));
+  const source = basename(sourceImagePath(t.dir, t.panelIndex, t.characters, t.charIndex));
   const back = `/comics/${encodeURIComponent(comic)}?panel=${panelNumber}&amp;stage=5&amp;character=${encodeURIComponent(characterSlug(t.name))}`;
-  const characters = loadPanels(readFileSync(join(t.dir, 'panels.json'), 'utf8')).panels[panelNumber - 1].characters;
-  const measured = measuredEntry(savedMeasure(root, t.dir, t.panelIndex, characters), t.name);
+  const measured = measuredEntry(savedMeasure(root, t.dir, t.panelIndex, t.characters), t.name);
   const outline = measured ? `<div data-rp-measured data-box="${measured.box.x},${measured.box.y},${measured.box.w},${measured.box.h}" title="Measured box for ${escape(t.name)}" style="position:absolute;box-sizing:border-box;border:2px solid #00e5ff;outline:1px solid #000;pointer-events:none"></div>` : '';
   const field = (name: string, value: number, step: string) => `<label>${name}<input name="${name}" type="number" step="${step}" value="${value}" data-rp-field="${name}"></label>`;
   const handles = HANDLES.map(h => `<span data-handle="${h}" style="position:absolute;${HANDLE_POS[h]};width:12px;height:12px;margin:-6px 0 0 -6px;background:#ffeb00;border:1px solid #000;cursor:${h}-resize;touch-action:none"></span>`).join('');
@@ -143,11 +143,12 @@ export async function saveReposition(root: string, comic: string, form: URLSearc
   const t = locate(root, comic, number, charIndex);
   const transform = parseTransform(form);
   if (typeof transform === 'string') throw new PanelError(transform, 400);
-  const overlay = await overlayComposite(sourceImagePath(t.dir, t.panelIndex, t.count, t.charIndex), join(t.dir, extractedImageName(t.panelIndex, t.name)), frontLayerPaths(root, t.dir, t.panelIndex, t.layerOrder), transform, readBackgroundRecord(t.dir, t.panelIndex)?.region);
-  const latest = readCharacterRecord(t.dir, t.panelIndex, t.count).characters[t.charIndex];
+  const overlay = await overlayComposite(sourceImagePath(t.dir, t.panelIndex, t.characters, t.charIndex), join(t.dir, extractedImageName(t.panelIndex, t.name)), frontLayerPaths(root, t.dir, t.panelIndex, t.layerOrder), transform, readBackgroundRecord(t.dir, t.panelIndex)?.region);
+  const count = t.characters.length;
+  const latest = readCharacterRecord(t.dir, t.panelIndex, count).characters[t.charIndex];
   if (latest.stage !== 'render' || latest.image !== 'extracted') throw new PanelError('The character changed during saving. Reopen the editor.', 409);
   writeFileAtomic(join(t.dir, overlayImageName(t.panelIndex, t.name)), overlay);
-  writeCharacterEntry(t.dir, t.panelIndex, t.count, t.charIndex, { ...latest, transform });
+  writeCharacterEntry(t.dir, t.panelIndex, count, t.charIndex, { ...latest, transform });
   return number;
 }
 

@@ -24,11 +24,12 @@ export const hasMeasureSilhouettes = (root: string, size: Pick<CharacterSize, 's
   POSES.every(pose => existsSync(silhouettePath(root, size, pose)));
 
 /** Splits the panel's characters into measurable ones and the names that are skipped (no size config entry or no silhouette). */
-export function splitMeasurable(root: string, characters: { character: string }[]): { measurable: Measurable[]; skipped: string[] } {
+export function splitMeasurable(root: string, characters: { character: string; overlayOnly?: boolean }[]): { measurable: Measurable[]; skipped: string[] } {
   let sizes: CharacterSize[] = [];
   try { sizes = loadCharacterSizes(root); } catch { /* No config: nobody is measurable. */ }
   const measurable: Measurable[] = [], skipped: string[] = [];
   for (const c of characters) {
+    if (c.overlayOnly) continue;
     const size = sizes.find(s => s.slug === characterSizeSlug(c.character));
     if (size && hasMeasureSilhouettes(root, size)) measurable.push({ name: c.character, size }); else skipped.push(c.character);
   }

@@ -21,6 +21,7 @@ import { BACKGROUND_ADJUST_STAGE, NAV_STAGES, NAV_STAGE_ORDER, canAdvance, curre
 import type { Status } from '../status';
 import { validScene } from '../uiCharacter';
 import { acceptedAdjustment, backgroundAdjustmentBatch, effectiveBackgroundName, previewBackground } from '../adjustedBackground';
+import { overlayUrl } from './overlayJobs';
 
 const phases = ['Panel Review', 'Background Generation', 'Character Generation', 'Speech'];
 const hidden = (name: string, value: string | number) => `<input type="hidden" name="${name}" value="${escape(String(value))}">`;
@@ -59,7 +60,8 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
   const reviewLabels = panels.panels.map((_, i) => panelReviewLabel(status, i, comicDir));
   const reviewedPanel = reviewLabels[panelNumber - 1] === 'Reviewed';
   const panelStageLimit = placing ? 5 : adjusting || editorStage === 7 ? 4 : editorStage;
-  const highest = reviewedPanel ? 6 : Math.min(6, Math.max(3, status.stage, fallback.stage, panelStageLimit));
+  const canOpenOverlays = !!status.accepted?.['5']?.includes(panelNumber - 1) && !!comic.stageImages?.[5]?.[panelNumber - 1];
+  const highest = reviewedPanel || canOpenOverlays ? 6 : Math.min(6, Math.max(3, status.stage, fallback.stage, panelStageLimit));
   const requestedPanelStage = Number.isInteger(requested.stage) && requested.stage >= 3 && requested.stage <= highest;
   const requestedPlacement = (placing || reviewedPanel) && requested.stage === CHARACTER_MEASUREMENT_VIEW;
   const requestedAdjust = false;
@@ -85,7 +87,9 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const name = `${i + 1}. ${label}`;
     const heading = reviewedNavigation ? `<a href="${url(selected.panel, view)}">${name}</a>`
       : state === 'completed' ? navButton(stage, name, false, `Return to ${label}`) : name;
-    return `<li data-state="${state}"${active ? ' aria-current="step"' : ''}>${heading}</li>`;
+    const overlays = stage === 6 && canOpenOverlays && !job && selected.stage >= 5 && selected.stage <= 6
+      ? `<li><a href="${escape(overlayUrl(comic.name, selected.panel))}">Overlays</a></li>` : '';
+    return `${overlays}<li data-state="${state}"${active ? ' aria-current="step"' : ''}>${heading}</li>`;
   }).join('')}</ol>${advance ? navButton('next', `Next: ${NAV_STAGES[next - 1]}`, !advance.ok) : ''}${advanceReason ? `<p role="status">${escape(advanceReason)}</p>` : ''}</nav>` : '';
   let content: string;
   if (selected.stage === 7) {
@@ -129,7 +133,7 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
     const characterMain = characterMainView(menuBase);
     // `?character=<slug>` opens the per-character edit page; `phase=<n>` picks the phase.
     const editedIndex = query.has('character') ? findCharacterIndex(panel.characters, query.get('character')!) : -1;
-    const editingCharacter = selected.stage === 5 && !job && comic.root && editedIndex >= 0;
+    const editingCharacter = selected.stage === 5 && !job && comic.root && editedIndex >= 0 && !panel.characters[editedIndex].overlayOnly;
     const sceneImage = comic.stageImages?.[5]?.[selected.panel - 1];
     const sceneSize = comic.characterSizes?.[selected.panel - 1];
     const characterState = { root: comic.root ?? '', comicDir: join(comic.root ?? '', COMIC_SRC_DIR, comic.name), base, comicName: comic.name, panelNumber: selected.panel, characters: panel.characters, image: comic.stageImages?.[4]?.[selected.panel - 1], only: editedIndex, phase: query.has('phase') ? Number(query.get('phase')) : undefined };
@@ -166,7 +170,13 @@ export function panelView(comic: Comic, query: URLSearchParams, job?: JobOverrid
         detailControls = actionsMenu + characterLayerControl(characterState) + characterStageView(characterState);
       } else {
         const canApprove = backgroundApproved && sceneImage && comicDir && validScene(comicDir, selected.panel - 1);
-        detailControls = `<form method="post" action="${base}/approve" class="approve">${token}${menuBase.hiddenStage}<button${canApprove ? '' : ' disabled'}>Approve Panel Detail</button>${detailApproved ? '<span>Panel detail approved.</span>' : ''}</form>`;
+        detailControls = `<form method="post" action="${base}/approve" class="approve">${token}${menuBase.hiddenStage}<button${canApprove ? '' : ' disabled'}>Approve Panel Detail</button>${canApprove && !detailApproved ? '<button name="afterDetail" value="overlays">Approve and add overlays</button>' : ''}${detailApproved ? '<span>Panel detail approved.</span>' : ''}</form>`;
+        if (detailApproved && sceneImage) detailControls += `<a href="${url(selected.panel, 6)}">Continue to Speech</a>`;
+        if (panel.characters.length) {
+          const checkboxes = panel.characters.map((character, index) =>
+            `<label><input type="checkbox" name="overlayOnly" value="${index}"${character.overlayOnly ? ' checked' : ''}> ${escape(character.character || `Character ${index + 1}`)} · Overlay Only</label>`);
+          detailControls += `<form method="post" action="${base}/overlay-characters">${token}<fieldset><legend>Characters</legend>${checkboxes.join('')}<button>Save character settings</button></fieldset></form>`;
+        }
       }
     }
     const stageControls = selected.stage === 4 ? backgroundMain.controls : selected.stage === 5 ? detailControls : speech;

@@ -23,15 +23,16 @@ export async function acceptPanelCharacterImage(root: string, comic: string, pan
   const status = readStatus(dir);
   if (!status.accepted?.['4']?.includes(i)) throw new PanelError('Approve the background before accepting the character image.', 400);
   const record = readCharacterRecord(dir, i, panel.characters.length);
-  const candidates = panel.characters.map((c, k) => {
+  const candidates = panel.characters.flatMap((c, k) => {
+    if (c.overlayOnly) return [];
     const entry = record.characters[k];
     return join(dir, entry.image === 'extracted' ? overlayImageName(i, c.character) : onepassImageName(i, c.character));
   }).filter(path => existsSync(path));
   // Later characters win timestamp ties because their images contain earlier characters.
   candidates.sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
-  const source = candidates.at(-1) ?? (panel.characters.length === 0 ? join(dir, effectiveBackgroundName(dir, i)) : undefined);
+  const source = candidates.at(-1) ?? (panel.characters.every(c => c.overlayOnly) ? join(dir, effectiveBackgroundName(dir, i)) : undefined);
   if (!source || !existsSync(source)) throw new PanelError('Render a character before accepting the panel image.', 400);
-  const check = watchArtwork(dir, ['status.json', basename(source)]);
+  const check = watchArtwork(dir, ['panels.json', 'status.json', basename(source)]);
   const bytes = readFileSync(source);
   const publishDetail = await preparePanelDetail(dir, i, bytes);
   check();

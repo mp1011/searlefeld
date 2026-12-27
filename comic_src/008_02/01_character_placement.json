@@ -1,0 +1,12 @@
+{
+  "source": "city_park/park-trail-horizontal-v1.png",
+  "positions": [
+    {
+      "id": "c0628515-ee0a-4419-b10f-322eefc2bb22",
+      "anchor": {
+        "x": 373.1,
+        "y": 845.9
+      }
+    }
+  ]
+}

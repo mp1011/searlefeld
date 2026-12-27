@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadPanels, type Panel } from '../panels';
+import { detailCast, loadPanels, type Panel } from '../panels';
 import { readGenerationRules } from '../generationRules';
 import { panelPixelSize } from '../stages/background';
 import { characterReference } from '../stages/character_references';
@@ -11,8 +11,9 @@ import { panelImageCatalog, type PromptInput } from './promptReview';
 export function panelVisualFields(panel: Panel) {
   return {
     panelDescription: panel.background.description,
-    characters: panel.characters.filter(c => c.character.trim()).map(c => ({ name: c.character, action: c.action, mood: c.mood, look: characterReference(c.character)?.look })),
+    characters: detailCast(panel).map(c => ({ name: c.character, action: c.action, mood: c.mood, look: characterReference(c.character)?.look })),
     style: stylePrompt(panel),
+    restrictCast: panel.characters.some(c => c.overlayOnly),
   };
 }
 
@@ -20,11 +21,11 @@ export function panelVisualFields(panel: Panel) {
 export function panelRequestFields(dir: string, panelNumber: number, operation: ImageOperation, subject: string, userInstruction: string): ImageRequestFields {
   const loaded = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')), panel = loaded.panels[panelNumber - 1];
   const size = panelPixelSize(panel);
-  const { panelDescription, characters, style } = panelVisualFields(panel);
+  const { panelDescription, characters, style, restrictCast } = panelVisualFields(panel);
   return {
     operation, subject, panelNumber, comicTitle: loaded.title, panelDescription, panelWidth: panel.width, panelHeight: panel.height,
     imageWidth: size.width, imageHeight: size.height,
-    characters,
+    characters, restrictCast,
     otherCharacters: [], frontLayers: [],
     comicRules: [readGenerationRules(dir), style].filter(Boolean).join('\n'),
     userInstruction: userInstruction.trim(),

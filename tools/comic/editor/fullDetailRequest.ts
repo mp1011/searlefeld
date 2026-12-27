@@ -164,11 +164,12 @@ export async function prepareFullDetailRequest(
     if (objects.length) inputs.push(await referenceSheet(dir, objects, 'Object Reference', temporaryInputs, 2));
     const instructions = ordered.map(({ panel, number }) => {
       if (kept.has(number)) return `Panel ${number} is already drawn in reference image #1. Preserve it and use it for continuity.`;
-      const { panelDescription, characters, style } = panelVisualFields(panel);
+      const { panelDescription, characters, style, restrictCast } = panelVisualFields(panel);
       const { x, y, width, height } = layout.panels[number - 1];
       return [
         `### Panel ${number} (x=${x}, y=${y}, width=${width}, height=${height})`,
         panelDescription, panel.background.foreground, style,
+        restrictCast && 'In this panel, draw only the listed characters and any explicitly placed anonymous figures. Restore the clean background wherever other figures were visible in the basis.',
         ...characters.map(c => `- ${c.name.trim()}. Action: ${c.action.trim() || 'none'}. Mood: ${c.mood.trim() || 'neutral'}.${c.look ? ` Look: ${c.look}.` : ''}`),
         anonymousDetailPrompt(anonymous.get(number) ?? []),
       ].filter(Boolean).join('\n');

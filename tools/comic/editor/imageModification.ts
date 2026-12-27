@@ -83,7 +83,7 @@ function imageEditor(slot: RevisionSlot, selected: string, job?: ImageRevisionJo
     : '<button type="submit">Generate</button>';
   return `${galleryLink}${comicLink}<h1 style="overflow-wrap:anywhere">${escape(original.id)}</h1><div class="editor revision-editor">`
     + `<aside><section aria-label="Revisions"><h2>Revisions</h2><ul class="revision-list">${rows}</ul></section></aside>`
-    + `<section aria-label="Image editor"><h2>${label(selected)}</h2><img src="${escape(imageUrl(main, source))}" alt="${escape(label(selected))}" data-zoom>`
+    + `<section aria-label="Image editor"><h2>${label(selected)}</h2><img src="${escape(imageUrl(main, source))}" alt="${escape(label(selected))}" data-zoom style="width:auto;max-width:100%;box-sizing:border-box;border:1px solid #333">`
     + (job?.error ? `<p role="alert">${escape(job.error)}</p>` : '')
     + `<form class="prompt-panel" method="post" action="${BASE}/generate">${imageFields}${hidden('basis', selected)}`
     + hidden('sourceVersion', main.version) + hidden('request', randomUUID())

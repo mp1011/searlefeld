@@ -1,0 +1,37 @@
+{
+  "source": "city_park/park-trail-horizontal-v1.png",
+  "quad": [
+    {
+      "x": 581.3,
+      "y": 563.6
+    },
+    {
+      "x": 1148.4,
+      "y": 562.4
+    },
+    {
+      "x": 1347.7,
+      "y": 739.5
+    },
+    {
+      "x": 361.1,
+      "y": 735.8
+    }
+  ],
+  "widthCm": 25,
+  "depthCm": 300,
+  "origin": "human",
+  "updated": "2026-12-26T03:34:29.817Z",
+  "verticalRef": {
+    "base": {
+      "x": 1281.3,
+      "y": 572.2
+    },
+    "top": {
+      "x": 1281.3,
+      "y": 552.5
+    },
+    "heightCm": 12,
+    "label": "curb"
+  }
+}

@@ -2,14 +2,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { fitRegion, FULL_DETAIL_ARTIFACT, replaceRegions } from '../detailStrip';
+import { detailInputFiles, fitRegion, FULL_DETAIL_ARTIFACT, readSharedArtwork, replaceRegions, sharedArtworkPath, watchArtwork } from '../detailStrip';
 import { fileDigest, writeFileAtomic } from '../fsutil';
 import { loadPanels } from '../panels';
 import { characterFileName } from '../stages/character';
-import { speechFileName } from '../stages/speech';
+import { speechFileName, speechLayerFileName } from '../stages/speech';
 import { panelRect, readComicLayout } from '../stages/stitch';
 import { readStatus } from '../status';
 import { sceneRecord } from '../uiCharacter';
+import { revisitPanel } from '../revisit';
 import { sameArtwork } from './fullDetailRequest';
 import type { FullDetailSelection } from './fullDetailSelection';
 
@@ -26,7 +27,7 @@ export function recoverFullDetailPublish(dir: string): void {
   if (existsSync(journal)) {
     const entries = JSON.parse(readFileSync(journal, 'utf8')) as Entry[];
     for (const [i, { name, before, after }] of entries.entries()) {
-      if (!/^(?:full_detail\.png|status\.json|\d+_(?:background_and_character\.png|background_character_speech\.png|ui_character\.json))$/.test(name)) {
+      if (!/^(?:full_detail\.png|status\.json|logs\/overlays\/panel-[1-9]\d*\.json|\d+_(?:background_and_character\.png|background_character_speech\.png|speech\.png|ui_character\.json))$/.test(name)) {
         throw new Error('Invalid full detail save journal.');
       }
       if (after !== null && existsSync(join(work, `${i}.next`))) continue;
@@ -70,6 +71,34 @@ function publish(dir: string, outputs: Output[], assertCurrent: () => void): voi
   } finally {
     recoverFullDetailPublish(dir);
   }
+}
+
+/** Overlay review approves the new panel art. Only the selected panel's Speech needs to be redone. */
+export async function publishOverlayDetail(dir: string, index: number, bytes: Buffer, draftFile: string, assertCurrent: () => void): Promise<void> {
+  assertCurrent();
+  const { panels } = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
+  const speech = [speechFileName(index), speechLayerFileName(index)];
+  const check = watchArtwork(dir, ['panels.json', 'status.json', ...detailInputFiles(), ...speech,
+    sceneRecord(index), ...panels.map((_, i) => characterFileName(i))]);
+  const outputs: Output[] = [
+    { name: characterFileName(index), bytes },
+    { name: sceneRecord(index), bytes: JSON.stringify({ mode: 'ui-full-scene', digest: digest(bytes) }) },
+  ];
+  if (existsSync(sharedArtworkPath(dir))) {
+    const layout = readComicLayout(dir, panels);
+    const rect = panelRect(layout.panels[index]);
+    const strip = await replaceRegions(await readSharedArtwork(dir, layout), [{ rect, input: await fitRegion(bytes, rect) }]);
+    outputs.push({ name: FULL_DETAIL_ARTIFACT, bytes: strip });
+  }
+  for (const name of speech) if (existsSync(join(dir, name))) outputs.push({ name, bytes: null });
+  const raw = JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8'));
+  const status = readStatus(dir);
+  if (!status.accepted?.['6'] && status.completed.includes(6)) {
+    status.accepted = { ...status.accepted, '6': panels.map((_, i) => i) };
+  }
+  const next = { ...raw, ...status, ...revisitPanel(status, 6, index), editorSelection: { stage: 6, panel: index + 1 } };
+  outputs.push({ name: 'status.json', bytes: JSON.stringify(next, null, 2) + '\n' }, { name: draftFile, bytes: null });
+  publish(dir, outputs, () => { check(); assertCurrent(); });
 }
 
 export async function publishFullDetail(

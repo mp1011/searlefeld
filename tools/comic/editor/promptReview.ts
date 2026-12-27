@@ -147,7 +147,7 @@ export const PROMPT_REVIEW_SCRIPT = `(function () {
 
 const DOCK_CSS = '<style>.prompt-review-dock .tabpanel{flex:1;min-height:0;overflow:auto}.prompt-review-dock .tabpanel textarea[name=prompt]{width:100%;min-height:12rem;box-sizing:border-box}.prompt-review-dock [role=tab][aria-selected=true]{font-weight:bold;border-bottom:2px solid #333}.prompt-review-dock .dockbar{display:flex;gap:8px;flex-wrap:wrap}</style>';
 
-export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string; fixedInputs?: boolean } = {}): string {
+export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; panel?: number; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string; fixedInputs?: boolean } = {}): string {
   const action = opts.action ?? `/jobs/${encodeURIComponent(comic)}/prompt`;
   const input = (i: number, path = '', role = '', label?: string) => `<fieldset><legend>${label ?? `${request.available ? 'Attached image' : 'Input'} ${i + 1}`}</legend><label>Absolute image path <input name="path" value="${escape(path)}" size="90"></label><label>Role <input name="role" value="${escape(role)}" size="50"></label></fieldset>`;
   const previews = request.inputs.map(item => opts.effectiveRequest && !opts.effectiveRequest.inputs.includes(item) ? '<p>Image is missing and will be skipped.</p>'
@@ -161,7 +161,8 @@ export function promptReviewView(request: PreparedPrompt, comic: string, root: s
   const blocked = request.unresolved.length || (opts.effectiveRequest ?? request).inputs.some(i => i.error);
   const status = (message ? `<p role="status">${escape(message)}</p>` : '')
     + (opts.warning ? `<p role="alert">${escape(opts.warning)}</p>` : '');
-  const revision = `<input type="hidden" name="revision" value="${escape(request.revision)}">`;
+  const revision = `<input type="hidden" name="revision" value="${escape(request.revision)}">`
+    + (opts.panel === undefined ? '' : `<input type="hidden" name="panel" value="${opts.panel}">`);
   if (opts.fixedInputs) {
     const references = request.inputs.map(({ role }, i) =>
       `<figure>${previews[i]}<figcaption>${i + 1}. ${escape(role)}</figcaption></figure>`).join('');
@@ -197,7 +198,7 @@ export function promptReviewView(request: PreparedPrompt, comic: string, root: s
       + `<button form="prompt-review-cancel">Cancel</button>${opts.generated && opts.jobId ? generatedControls({ id: opts.jobId }, opts.generated) : ''}</div>`
       + `<form id="prompt-review-cancel" method="post" action="${action}/cancel">${revision}</form><script src="/assets/prompt-review.js"></script></div>`;
   }
-  return `<h2>Review image prompt</h2><p>The agent has prepared this request. Save edits to review the updated request, then generate. Clear an input path and role to remove it; use an empty row to add an input.</p>${status}`
+  return `<h2>Review image prompt</h2><p>Save edits to review the updated request, then generate. Clear an input path and role to remove it, or use an empty row to add an input.</p>${status}`
     + `<form method="post" action="${action}/save">${revision}<label>Full image prompt<textarea name="prompt" rows="24" style="width:100%">${escape(request.prompt)}</textarea></label>`
     + inputItems.concat(addRows).join('') + available + options + '<button>Save review edits / refresh inputs</button>'
     + (opts.submit === false ? '<p>Return to the terminal and confirm this revision there to generate. Nothing is generated from this page.</p></form>'

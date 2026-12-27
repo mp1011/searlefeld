@@ -1,0 +1,26 @@
+{
+  "source": "city_park/park-trail-v1.png",
+  "positions": [
+    {
+      "id": "383303ff-37ac-4fb2-aa00-94998c1ddced",
+      "anchor": {
+        "x": 2179.5,
+        "y": 608.2
+      }
+    }
+  ],
+  "anonymous": [
+    {
+      "id": "94589d75-8220-4c46-a704-4706b6b5aaae",
+      "identifier": "pedestrian_2",
+      "stance": "stand",
+      "layerOrder": 0,
+      "anchor": {
+        "x": 1986,
+        "y": 331.9
+      },
+      "heightPx": 185.24590163934442,
+      "instructions": "walking the path"
+    }
+  ]
+}

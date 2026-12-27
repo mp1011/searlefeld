@@ -1,0 +1,14 @@
+[
+  {
+    "id": "c0628515-ee0a-4419-b10f-322eefc2bb22",
+    "name": "roko walk",
+    "character": "roko",
+    "stance": "standing",
+    "layerOrder": 0,
+    "anchor": {
+      "x": 859.625,
+      "y": 650.325
+    },
+    "description": "walking to the right"
+  }
+]

@@ -155,6 +155,21 @@ it('allows Continue when the selection keeps every panel', async () => {
   expect(readFileSync(join(f.dir, speechLayerFileName(1)))).toEqual(f.speech);
 });
 
+it('omits the overlay speaker from the full-comic prompt and reference sheets', async () => {
+  const f = await fixture(2);
+  f.prerequisites();
+  f.comic.panels[0].characters.unshift({ character: 'Max', overlayOnly: true, action: 'Answer the phone', mood: 'surprised', dialogue: 'Hello!' });
+  f.add('panels.json', Buffer.from(JSON.stringify(f.comic)));
+  for (const file of ['character/roko/roko-turnaround-v1.png', 'character/roko/roko-expressions-v1.png', 'location/room.png']) f.reference(file);
+  const page = await f.get(selection);
+  expect(await f.post({ revision: revision(String(page.body)) })).toMatchObject({ status: 303 });
+  await expect.poll(() => f.jobs.get('000_test').state).toBe('awaiting_prompt_review');
+  const { request } = f.jobs.get('000_test').promptReview!;
+  expect(request.prompt).toContain('Roko');
+  expect(request.prompt).not.toMatch(/Max|Answer the phone|surprised/);
+  expect(request.missingReferences ?? []).toEqual([]);
+});
+
 it.each([
   'unchanged', 'placement instructions changed', 'stance artwork changed',
 ])('reviews anonymous placements in regenerated panels with %s', async change => {

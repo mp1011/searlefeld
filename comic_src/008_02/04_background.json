@@ -1,0 +1,12 @@
+{
+  "source": "city_park/park-trail-v1.png",
+  "region": {
+    "x": 199,
+    "y": 189,
+    "width": 994,
+    "height": 497
+  },
+  "blur": {
+    "_base": 0
+  }
+}

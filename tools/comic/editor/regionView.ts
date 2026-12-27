@@ -14,12 +14,19 @@ interface RegionEditorState {
 /** The drawing step: the image with a draggable rectangle, numeric fallback fields (source pixels) and the request. */
 export function regionEditor(s: RegionEditorState): string {
   const last = s.last && s.last.panel === s.panel && s.last.kind === s.generator ? s.last : undefined;
-  const num = (name: string, label: string, value?: number) => `<label>${label}<input name="${name}" type="number" min="0" step="1" required data-region-field="${name}"${value !== undefined ? ` value="${value}"` : ''}></label>`;
   return `<div class="region-editor"><p>Drag over the image to select the area to change, or type the box in source-image pixels.</p>`
-    + `<div class="region-stage" style="position:relative;display:inline-block;max-width:100%;touch-action:none"><img data-region-image src="${escape(s.image)}" alt="Image to edit" style="display:block;max-width:100%;cursor:crosshair"><div data-region-rect hidden style="position:absolute;box-sizing:border-box;border:3px solid #ffeb00;outline:1px solid #000;pointer-events:none"></div></div>`
+    + regionCanvas(s.image, 'Image to edit')
     + `<form method="post" action="${s.base}/region">${s.token}<input type="hidden" name="generator" value="${s.generator}">`
-    + `<div class="numbers">${num('x', 'x', last?.x)}${num('y', 'y', last?.y)}${num('width', 'width', last?.width)}${num('height', 'height', last?.height)}</div>`
+    + regionFields(last)
     + `<label>Describe the change inside the region<textarea name="request" rows="3" required placeholder="e.g. replace the lamp with a candle">${escape(last?.request ?? '')}</textarea></label><button>Edit Region</button></form></div>`;
+}
+
+export function regionCanvas(image: string, alt: string): string {
+  return `<div class="region-stage" style="position:relative;display:inline-block;max-width:100%;touch-action:none"><img data-region-image src="${escape(image)}" alt="${escape(alt)}" style="display:block;max-width:100%;cursor:crosshair"><div data-region-rect hidden style="position:absolute;box-sizing:border-box;border:3px solid #ffeb00;outline:1px solid #000;pointer-events:none"></div></div>`;
+}
+
+export function regionFields(box?: { x: number; y: number; width: number; height: number }): string {
+  return `<div class="numbers">${(['x', 'y', 'width', 'height'] as const).map(name => `<label>${name}<input name="${name}" type="number" min="${name === 'width' || name === 'height' ? 1 : 0}" step="1" required data-region-field="${name}"${box ? ` value="${box[name]}"` : ''}></label>`).join('')}</div>`;
 }
 
 /** Pure box maths shared with the browser script (kept as source text because the CSP forbids inline scripts). */

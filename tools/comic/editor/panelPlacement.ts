@@ -10,6 +10,7 @@ import { currentStage, navigationEpoch, placementFileName, rememberCurrentStage 
 import { loadPanels, type Panel } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { panelPixelSize } from '../stages/background';
+import { castKey } from '../stages/character_references';
 import { assetUrl, confined, confinedFile, type EditorResponse } from './app';
 import { ANONYMOUS_STANCES, anonymousImageUrl, listAnonymousCharacters, type AnonymousCharacter } from './anonymousLibrary';
 import { backgroundJsonName, readBackgroundRecord, type BackgroundRecord } from './backgroundCrop';
@@ -45,7 +46,9 @@ function placementConfig(root: string, panel: Panel, record: BackgroundRecord) {
   const size = panelPixelSize(panel);
   const kx = size.width / region.width, ky = size.height / region.height;
   const crop = { x: region.x, y: region.y, kx, ky };
+  const overlayCast = new Set(panel.characters.filter(c => c.overlayOnly).map(c => castKey(c.character)));
   const poses = (file ? readPoses(`${file}.poses.json`) : []).flatMap(pose => {
+    if (overlayCast.has(castKey(pose.character))) return [];
     const artwork = poseArtwork(root, source, pose.id, pose.character);
     return artwork ? [{ ...pose, artwork: artwork.url, ref: artwork.ref }] : [];
   });

@@ -89,6 +89,7 @@ function locate(root: string, comic: string, form: URLSearchParams): Target {
   const panel = panels.panels[number - 1];
   if (!Number.isInteger(number) || !panel) throw new PanelError('Choose a valid panel.', 400);
   if (!Number.isInteger(charNumber) || !panel.characters[charNumber]) throw new PanelError('Choose a valid character.', 400);
+  if (panel.characters[charNumber].overlayOnly) throw new PanelError('This character is marked Overlay Only.', 422);
   return { dir, panelIndex: number - 1, charIndex: charNumber, panel, record: readCharacterRecord(dir, number - 1, panel.characters.length) };
 }
 
@@ -189,7 +190,10 @@ export function acceptCharacters(root: string, comic: string, panelNumber: numbe
   if (!dir || !statSync(dir).isDirectory()) throw new PanelError('Comic not found.', 404);
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[panelNumber - 1];
   if (!Number.isInteger(panelNumber) || !panel) throw new PanelError('Choose a valid panel.', 400);
-  if (!canAccept(readCharacterRecord(dir, panelNumber - 1, panel.characters.length))) throw new PanelError('Approve every character before accepting the Character stage.', 400);
+  const record = readCharacterRecord(dir, panelNumber - 1, panel.characters.length);
+  if (!canAccept({ characters: record.characters.filter((_, index) => !panel.characters[index].overlayOnly) })) {
+    throw new PanelError('Approve every character before accepting the Character stage.', 400);
+  }
   const status = readStatus(dir);
   writeStatus(dir, { ...status, accepted: { ...status.accepted, '5': [...new Set([...(status.accepted?.['5'] ?? []), panelNumber - 1])] } });
   return panelNumber;

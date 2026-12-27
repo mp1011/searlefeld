@@ -24,6 +24,11 @@
       "standingCm": 173,
       "sittingCm": 126,
       "secondary": true
+    },
+    "Large Marge": {
+      "standingCm": 180,
+      "sittingCm": 126,
+      "secondary": true
     }
   }
 }

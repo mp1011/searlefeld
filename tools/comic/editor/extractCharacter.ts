@@ -71,6 +71,7 @@ export async function prepareExtraction(root: string, comic: string, panelNumber
   const i = panelNumber - 1;
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel || !panel.characters[charIndex]) throw new PanelError('Choose a valid panel and character.', 400);
+  if (panel.characters[charIndex].overlayOnly) throw new PanelError('This character is marked Overlay Only.', 422);
   const count = panel.characters.length, name = panel.characters[charIndex].character;
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is not in the Render phase.', 409);
@@ -86,7 +87,7 @@ export async function prepareExtraction(root: string, comic: string, panelNumber
       panelDescription: '', panelWidth: panel.width, panelHeight: panel.height, imageWidth: size.width, imageHeight: size.height,
       characters: [], otherCharacters: [], frontLayers: [], comicRules: '', userInstruction: '',
     };
-    const watched = ['panels.json', 'status.json', `${pad}_character.json`, backgroundJsonName(i), onepassName, sourceImagePath(dir, i, count, charIndex).slice(dir.length + 1)];
+    const watched = ['panels.json', 'status.json', `${pad}_character.json`, backgroundJsonName(i), onepassName, sourceImagePath(dir, i, panel.characters, charIndex).slice(dir.length + 1)];
     return {
       prompt: renderImagePrompt(request), request, available: [], destination: temp, temporaryInputs: [onepassCopy],
       inputs: [{ path: onepassCopy, role: 'edit target: one-pass character image to extract from' }], context: contextDigests(dir, watched),
@@ -108,7 +109,7 @@ export async function publishExtraction(root: string, comic: string, panelNumber
   const meta = await sharp(extracted).metadata();
   if (meta.width !== size.width || meta.height !== size.height) throw new Error('Extracted image dimensions must match the panel.');
   if (!await hasTransparency(extracted)) throw new Error('The extracted image has no transparency: the character was not separated from the background.');
-  const overlay = await overlayComposite(sourceImagePath(dir, i, count, charIndex), temp, frontLayerPaths(root, dir, i, entry.layerOrder), {}, readBackgroundRecord(dir, i)?.region);
+  const overlay = await overlayComposite(sourceImagePath(dir, i, panel.characters, charIndex), temp, frontLayerPaths(root, dir, i, entry.layerOrder), {}, readBackgroundRecord(dir, i)?.region);
   const latest = readCharacterRecord(dir, i, count).characters[charIndex];
   if (latest.stage !== 'render') throw new Error('The character left the Render phase during extraction. Retry.');
   assertCurrent?.();

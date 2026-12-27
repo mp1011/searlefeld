@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
-import { loadPanels, type Panel } from '../panels';
+import { loadPanels, type Panel, type PanelCharacter } from '../panels';
 import { writeFileAtomic } from '../fsutil';
 import { COMIC_SRC_DIR } from '../scaffold';
 import { placementFileName } from '../navigation';
@@ -83,11 +83,11 @@ export function onepassPrompt(
 }
 
 /** The most recently approved character scene, or the clean panel background. */
-export function sourceImagePath(dir: string, panelIndex: number, count: number, charIndex?: number): string {
-  const { characters } = readCharacterRecord(dir, panelIndex, count);
+export function sourceImagePath(dir: string, panelIndex: number, cast: PanelCharacter[], charIndex: number): string {
+  const { characters } = readCharacterRecord(dir, panelIndex, cast.length);
   let best: { image: string; at: number; k: number } | undefined;
   characters.forEach((other, k) => {
-    if (k === charIndex) return;
+    if (k === charIndex || cast[k].overlayOnly) return;
     const image = other.approvedImage;
     if (!image || !confined(dir, image)) return;
     const at = other.approvedAt ?? 0;
@@ -119,7 +119,9 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
   const i = panelNumber - 1;
   const { panels, title } = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
   const panel = panels[i];
-  if (!panel || !panel.characters[charIndex]) throw new PanelError('Choose a valid panel and character.', 400);
+  const character = panel?.characters[charIndex];
+  if (!character) throw new PanelError('Choose a valid panel and character.', 400);
+  if (character.overlayOnly) throw new PanelError('This character is marked Overlay Only.', 422);
   const count = panel.characters.length;
   const entry = readCharacterRecord(dir, i, count).characters[charIndex];
   if (entry.stage !== 'render') throw new PanelError('This character is already approved. Send it back to Render first.', 409);
@@ -135,7 +137,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
   const temporaryInputs = [sourceCopy];
   const inputs: OnepassPlan['inputs'] = [];
   try {
-    const source = sourceImagePath(dir, i, count, charIndex);
+    const source = sourceImagePath(dir, i, panel.characters, charIndex);
     const watched = [...(revising ? [revising.current.slice(dir.length + 1)] : []), 'panels.json', 'status.json', `${String(i).padStart(2, '0')}_character.json`, 'stage-references.json', placementName];
     if (!committed) watched.push(`${String(i).padStart(2, '0')}_measure.json`, source.slice(dir.length + 1));
     const placementRole = 'Panel Basis Image: committed placement and intended composition';
@@ -170,7 +172,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
         inputs.push({ path: measurement, role: 'single-panel placement guide' });
       }
     }
-    const character = panel.characters[charIndex], name = character.character;
+    const name = character.character;
     const ref = characterReference(name);
     if (ref) inputs.push({ path: confined(references, ref.sheet) ?? resolve(references, ref.sheet), role: `identity reference: ${name}` });
     else inputs.push(...secondaryReferences(root, name));
@@ -194,7 +196,7 @@ export async function prepareOnepass(root: string, comic: string, panelNumber: n
       panelBounds: rect,
       committedPlacement: !!committed,
       characters: [{ name, action: character.action, mood: character.mood, look: ref?.look }],
-      excludedCharacters: panel.characters.filter((c, k) => k !== charIndex && c.character.trim() && c.character !== name).map(c => c.character),
+      excludedCharacters: panel.characters.filter((c, k) => k !== charIndex && !c.overlayOnly && c.character.trim() && c.character !== name).map(c => c.character),
       otherCharacters: mine ? (measure?.characters ?? []).filter(c => c !== mine).map(boxOf) : [],
       placement: mine ? { ...boxOf(mine), height: mine.heightPx * scaleY, feetX: x(mine.anchor.x), feetY: y(mine.anchor.y) } : undefined,
       frontLayers: front.map(l => ({ label: l.name, order: l.order })),

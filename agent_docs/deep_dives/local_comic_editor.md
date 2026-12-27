@@ -190,6 +190,12 @@ real artwork for testing.
 
 ## Character scene generation
 
+On the Panel Detail overview, **Overlay Only** saves a per-panel cast setting.
+Panel Detail generation skips that character, and Speech still reads their
+dialogue from the panel description. When you review a new overlay prompt, the
+editor adds the marked character's expression sheet if the reference library
+has one. The prompt review lets you change the attachment before generation.
+
 `POST /comics/:name/character` uses the shared persisted job, retry, locking and
 approval flow. It reads saved panel settings, reuses `characterPrompt`, reference
 mapping and panel sizing, and invokes only non-interactive Codex. Known cast

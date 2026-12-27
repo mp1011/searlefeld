@@ -137,9 +137,12 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
   const watched = ['panels.json', 'status.json', backgroundName];
   if (job.onepass) {
     const index = job.onepass.character;
+    const character = panel.characters[index];
+    if (!character) throw new PanelError('Choose a valid panel and character.', 400);
+    if (character.overlayOnly) throw new PanelError('This character is marked Overlay Only.', 422);
     const entry = readCharacterRecord(dir, i, panel.characters.length).characters[index];
     if (entry.stage !== 'render') throw new PanelError('Send the character back to Render first.', 409);
-    currentName = renderImageName(dir, i, panel.characters[index].character, entry.image);
+    currentName = renderImageName(dir, i, character.character, entry.image);
     watched.push(`${String(i).padStart(2, '0')}_character.json`);
   } else if (!readStatus(dir).accepted?.['4']?.includes(i)) {
     throw new PanelError('Approve the background before generating characters.', 409);
@@ -152,7 +155,7 @@ export async function prepareBasicCharacterPrompt(root: string, job: Job): Promi
   const text = job.onepass?.tweak ?? job.instructions ?? '';
   const rules = readGenerationRules(dir);
   const placement = confinedFile(dir, placementFileName(i));
-  if (placement || (job.onepass ? existsSync(join(dir, FULL_BACKGROUND_FILE)) : committedAnonymousPlacements(dir, i).length)) {
+  if (placement || (job.onepass ? existsSync(join(dir, FULL_BACKGROUND_FILE)) : committedAnonymousPlacements(dir, i).length || panel.characters.some(c => c.overlayOnly))) {
     const plan = job.onepass
       ? await prepareOnepass(root, job.comic, job.panel!, job.onepass.character, text, previous ? { current: previous } : undefined, true)
       : prepareCharacterScene(root, job.comic, job.panel!, text, !!previous);
@@ -201,6 +204,7 @@ function prepareCandidateTweak(root: string, job: Job, target: string, text: str
     if (existsSync(background)) inputs.push({ path: background, role: 'background' });
     const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
     for (const c of panel?.characters ?? []) {
+      if (c.overlayOnly) continue;
       const sheet = c.character.trim() ? characterReference(c.character)?.sheet : undefined;
       const path = sheet && join(root, 'agent_docs/comic_notes/reference_images', sheet);
     if (path && !inputs.some(x => x.path === path)) inputs.push({ path, role: `identity reference: ${c.character}` });

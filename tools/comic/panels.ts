@@ -2,6 +2,8 @@ export interface PanelCharacter {
   character: string;
   /** False for a role without a name, such as an unnamed barista. */
   named?: boolean;
+  /** Drawn in an overlay instead of Panel Detail. The character can still speak. */
+  overlayOnly?: boolean;
   action: string;
   mood: string;
   dialogue: string;
@@ -55,6 +57,10 @@ export interface Panels {
   /** Comic-wide image generation rules, added to every generation prompt and checked after generation. */
   generation_rules?: string;
   panels: Panel[];
+}
+
+export function detailCast(panel: Panel): PanelCharacter[] {
+  return panel.characters.filter(c => !c.overlayOnly && c.character.trim());
 }
 
 const DEFAULT_PANELS = 4;
@@ -111,6 +117,7 @@ function validateCharacter(c: unknown, path: string, errors: string[]): void {
   if (!isObject(c)) return void errors.push(`${path} must be an object`);
   for (const key of ['character', 'action', 'mood', 'dialogue']) checkString(c, key, path, errors);
   if (c.named !== undefined && typeof c.named !== 'boolean') errors.push(`${path}.named must be a boolean`);
+  if (c.overlayOnly !== undefined && typeof c.overlayOnly !== 'boolean') errors.push(`${path}.overlayOnly must be a boolean`);
 }
 
 function checkCoord(obj: Record<string, unknown>, key: string, path: string, errors: string[], positive: boolean): void {
