@@ -18,6 +18,8 @@ import { copyFileSync, existsSync } from 'node:fs';
 import { loadPanels } from '../panels';
 import { characterFileName } from '../stages/character';
 import { placementFileName } from '../navigation';
+import sharp from 'sharp';
+import { ratioWarning } from './panelCrop';
 import { panelPixelSize } from '../stages/background';
 import { characterReference } from '../stages/character_references';
 import { availablePanelImages, panelRequestFields, renderImagePrompt } from './panelRequest';
@@ -334,6 +336,13 @@ export async function generateCharacterPrompt(root: string, job: Job, run: Revie
       return undefined;
     }
     if (review.flow === 'scene') {
+      const target = review.plan.request!;
+      const meta = await sharp(review.plan.destination).metadata();
+      if (job.generated || ratioWarning(review.plan) || meta.width * target.imageHeight !== meta.height * target.imageWidth) {
+        job.generated = await holdGenerated(root, job, review.plan.destination, assertCurrent);
+        keepPlan = true;
+        return undefined;
+      }
       const staged = await finishCharacterScene(dir, job.panel! - 1, review.plan.destination, review.plan.context);
       assertCurrent();
       keepDestination = true; // The caller holds (moves) it.
@@ -354,7 +363,7 @@ export async function generateCharacterPrompt(root: string, job: Job, run: Revie
   } finally {
     // A held generation keeps the plan's inputs so the review can generate again (also after a failed re-generation).
     if (!keepPlan && (transferred || !reviewedSaveRecovery(dir, review.request))) {
-      if (!(job.generated && holdsGenerated(job))) cleanPromptReview(review.plan, keepDestination || !transferred);
+      if (!(job.generated && (holdsGenerated(job) || review.flow === 'scene'))) cleanPromptReview(review.plan, keepDestination || !transferred);
       else if (transferred) rmSync(review.plan.destination, { force: true });
     }
   }

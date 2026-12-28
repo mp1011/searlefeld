@@ -29,13 +29,13 @@ async function fixture(cast = true) {
   writeFileSync(join(dir, '00_background.png'), bg);
   const sheet = join(root, 'agent_docs/comic_notes/reference_images', characterReference('Ailan')!.sheet);
   mkdirSync(dirname(sheet), { recursive: true }); writeFileSync(sheet, 'x');
-  const state = { generated: [] as string[], fail: false, wrongSize: false, bg };
+  const state = { generated: [] as string[], fail: false, wrongSize: false, render: undefined as Buffer | undefined, bg };
   const codex = {
     runNonInteractive: async (_d: string, prompt: string) => {
       state.generated.push(prompt);
       if (state.fail) return { exitCode: 1, output: 'offline' };
       const out = /(?:Store the result as a PNG in |Save the adjusted image as a PNG with exactly the same pixel dimensions to: )(.+?)\.?$/m.exec(prompt)![1];
-      writeFileSync(out, state.wrongSize ? await solid(9, 50) : /# Revision/.test(prompt) ? await solid(200) : bg);
+      writeFileSync(out, state.render ?? (state.wrongSize ? await solid(9, 50) : /# Revision/.test(prompt) ? await solid(200) : bg));
       return { exitCode: 0, output: '' };
     },
     runInteractive: async () => { throw new Error('no'); },
@@ -189,6 +189,33 @@ it('scene render: failed generation fails the job, publishes nothing, and a retr
   job = await waitState(f, 'awaiting_prompt_review');
   expect(f.state.generated).toHaveLength(1);
   expect(job.promptReview!.flow).toBe('scene');
+});
+
+it.each(['white', 'black'])('reviews a 4:1 scene with %s bars before fitting the panel', async background => {
+  const f = await fixture();
+  const path = join(f.dir, 'panels.json');
+  const panels = JSON.parse(readFileSync(path, 'utf8'));
+  panels.panels[0].height = 25;
+  writeFileSync(path, JSON.stringify(panels));
+  writeFileSync(join(f.dir, '00_background.png'), await sharp(f.bg).resize(2400, 600).png().toBuffer());
+  f.state.render = await sharp({ create: { width: 2172, height: 543, channels: 3, background: 'red' } })
+    .extend({ top: 91, bottom: 90, left: 0, right: 0, background }).png().toBuffer();
+  f.jobs.background(ID, 1, 'character');
+  const job = await waitState(f, 'awaiting_prompt_review');
+  f.jobs.submitPromptReview(ID, job.promptReview!.request.revision);
+  await expect.poll(() => f.jobs.get(ID).generated?.digest).toBeTruthy();
+  const page = await routeEditorRequest(f.jobs, 'GET', '/jobs/' + ID);
+  expect(page.body).toContain('Adjust crop');
+  expect(page.body).toContain('exceeds the generator');
+  const digest = f.jobs.get(ID).generated!.digest!;
+  const form = new URLSearchParams({ digest, left: '0', top: '182', width: '2172', height: '543' });
+  await expect(f.jobs.settleGenerated(ID, 'crop', form)).rejects.toThrow(/inside/);
+  expect(existsSync(sceneFile(f))).toBe(false);
+  form.set('top', '91');
+  expect(await routeEditorRequest(f.jobs, 'POST', '/jobs/' + ID + '/generated/crop', form.toString())).toMatchObject({ status: 303 });
+  const { data, info } = await sharp(sceneFile(f)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  expect(info).toMatchObject({ width: 2400, height: 600 });
+  expect([...data.subarray(0, 3), ...data.subarray(-3)]).toEqual([255, 0, 0, 255, 0, 0]);
 });
 
 it('scene render: wrong-sized output is resized to the panel before publication', async () => {

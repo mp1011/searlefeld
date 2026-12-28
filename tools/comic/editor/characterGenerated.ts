@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { cropPanel, cropControls, sourceDigest } from './panelCrop';
 import sharp from 'sharp';
 import { loadPanels } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
@@ -17,7 +18,7 @@ import { compositeFullComic, fullComicSize, prepareSharedArtwork, saveFullComicP
 import { discardExtraction, onepassImageName, readCharacterRecord, writeCharacterEntry } from './characterStore';
 
 /** A generated one-pass/tweak image held (unpublished) beside the comic until the user accepts or discards it. */
-export interface GeneratedImage { character?: number; image: string; actual: { width: number; height: number }; expected: { width: number; height: number }; fullComic?: boolean; resized?: boolean }
+export interface GeneratedImage { rawPanel?: string; digest?: string; character?: number; image: string; actual: { width: number; height: number }; expected: { width: number; height: number }; fullComic?: boolean; resized?: boolean }
 
 /** Whether the job's reviewed generation is held for Accept/Discard instead of publishing straight away. */
 export const holdsGenerated = (job: Pick<Job, 'onepass' | 'tweakImage' | 'extract'>): boolean => !job.extract && !!(job.onepass || job.tweakImage);
@@ -31,7 +32,8 @@ export async function holdGenerated(root: string, job: Job, destination: string,
   const character = (job.tweakImage ?? job.onepass)?.character, i = job.panel! - 1;
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   if (!panel || (character !== undefined && !panel.characters[character])) throw new PanelError('Choose a valid panel and character.', 400);
-  const meta = await sharp(readFileSync(destination)).metadata();
+  const raw = readFileSync(destination);
+  const meta = await sharp(raw).metadata();
   const image = character === undefined ? `${characterFileName(i).slice(0, -4)}_generated.png` : mismatchImageName(i, panel.characters[character].character);
   const edit = job.promptReview?.plan.fullComic;
   const actual = { width: meta.width ?? 0, height: meta.height ?? 0 };
@@ -41,6 +43,11 @@ export async function holdGenerated(root: string, job: Job, destination: string,
   if (edit?.basis && mismatch) held.resized = true;
   const composited = edit && (!mismatch || held.resized) ? await compositeFullComic(edit, destination, !!held.resized) : undefined;
   assertCurrent();
+  if ((!edit && character === undefined) || edit?.basis) held.digest = sourceDigest(raw);
+  if (edit?.basis) {
+    held.rawPanel = image.replace(/\.png$/, '_raw.png');
+    writeFileAtomic(join(dir, held.rawPanel), raw);
+  }
   if (composited) {
     writeFileAtomic(join(dir, image), composited);
     rmSync(destination);
@@ -48,17 +55,21 @@ export async function holdGenerated(root: string, job: Job, destination: string,
   return held;
 }
 
-export async function publishGeneratedFullComic(dir: string, job: Job, choice: 'accept' | 'resize', assertCurrent: () => void): Promise<void> {
+export async function publishGeneratedFullComic(dir: string, job: Job, choice: 'accept' | 'resize' | 'crop', assertCurrent: () => void, form?: URLSearchParams): Promise<void> {
   const generated = job.generated!, i = job.panel! - 1, character = generated.character!;
-  if (choice !== 'accept' || (generatedMismatch(generated) && !generated.resized)) throw new PanelError('Accept the prepared comic image or discard it and generate again.', 409);
+  if (choice !== 'crop' && (choice !== 'accept' || (generatedMismatch(generated) && !generated.resized))) throw new PanelError('Accept the prepared comic image or discard it and generate again.', 409);
   const panel = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8')).panels[i];
   const name = panel?.characters[character]?.character;
   if (!name || readCharacterRecord(dir, i, panel.characters.length).characters[character].stage !== 'render') {
     throw new PanelError('The character left the Render phase. Retry the render.', 409);
   }
   const check = watchArtwork(dir, detailInputFiles());
-  const shared = await prepareSharedArtwork(dir, job.promptReview!.plan.fullComic!, join(dir, generated.image));
-  await saveFullComicPanel(join(dir, generated.image), job.promptReview!.plan.fullComic!.rect, panel, join(dir, onepassImageName(i, name)), () => {
+  const edit = job.promptReview!.plan.fullComic!;
+  const canvas = choice === 'crop'
+    ? await compositeFullComic(edit, await cropPanel(dir, generated, form), false)
+    : join(dir, generated.image);
+  const shared = await prepareSharedArtwork(dir, edit, canvas);
+  await saveFullComicPanel(canvas, job.promptReview!.plan.fullComic!.rect, panel, join(dir, onepassImageName(i, name)), () => {
     assertCurrent();
     check();
   });
@@ -69,11 +80,11 @@ export async function publishGeneratedFullComic(dir: string, job: Job, choice: '
   writeCharacterEntry(dir, i, count, character, { ...entry, fullComicAcceptedAt: Date.now() });
 }
 
-export async function publishGeneratedScene(dir: string, panel: number, generated: GeneratedImage, choice: 'accept' | 'resize', assertCurrent: () => void): Promise<void> {
+export async function publishGeneratedScene(dir: string, panel: number, generated: GeneratedImage, choice: 'accept' | 'resize' | 'crop', assertCurrent: () => void, form?: URLSearchParams): Promise<void> {
   const name = characterFileName(panel);
   const target = join(dir, name);
   const held = readFileSync(join(dir, generated.image));
-  const bytes = choice === 'resize' ? await sharp(held).resize({ ...generated.expected, fit: 'fill' }).png().toBuffer() : held;
+  const bytes = choice === 'crop' ? await cropPanel(dir, generated, form) : choice === 'resize' ? await sharp(held).resize({ ...generated.expected, fit: 'fill' }).png().toBuffer() : held;
   const publishDetail = await preparePanelDetail(dir, panel, bytes);
   assertCurrent();
   publishDetail();
@@ -83,6 +94,7 @@ export async function publishGeneratedScene(dir: string, panel: number, generate
 
 /** Removes the held generated image, if any. */
 export function dropGenerated(root: string, job: Job): void {
+  if (job.generated?.rawPanel) rmSync(join(root, COMIC_SRC_DIR, job.comic, job.generated.rawPanel), { force: true });
   if (job.generated) rmSync(join(root, COMIC_SRC_DIR, job.comic, job.generated.image), { force: true });
   delete job.generated;
 }
@@ -105,7 +117,7 @@ export function generatedControls(job: Pick<Job, 'id'>, g: GeneratedImage): stri
   const accept = !g.fullComic || !mismatch || g.resized, resize = !g.fullComic && mismatch;
   const forms = ['discard', ...(accept ? ['accept'] : []), ...(resize ? ['resize'] : [])].map(a => `<form id="generated-${a}" method="post" action="${base}/${a}"></form>`).join('');
   return `<button form="generated-discard">Discard image</button>` + (accept ? '<button form="generated-accept">Accept image</button>' : '')
-    + (resize ? `<button form="generated-resize">Resize and Accept Image</button>` : '') + forms;
+    + (resize ? `<button form="generated-resize">Resize and Accept Image${g.actual.width * g.expected.height !== g.actual.height * g.expected.width ? ' (stretch)' : ''}</button>` : '') + forms + cropControls(base, g);
 }
 
 /** The basic result uses the same comparison and settlement controls as a reviewed render. */

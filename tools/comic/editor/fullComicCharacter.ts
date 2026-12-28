@@ -35,7 +35,7 @@ export async function prepareFullComic(
 }
 
 /** Paste the generated panel over the exact canvas used for the request. */
-export async function compositeFullComic(edit: FullComicEdit, generated: string, resize: boolean): Promise<Buffer> {
+export async function compositeFullComic(edit: FullComicEdit, generated: string | Buffer, resize: boolean): Promise<Buffer> {
   const image = sharp(generated);
   if (!edit.basis) image.extract(edit.rect);
   else if (resize) image.resize(edit.rect.width, edit.rect.height, { fit: 'fill' });
@@ -47,7 +47,7 @@ export async function compositeFullComic(edit: FullComicEdit, generated: string,
  * Build the next shared strip from only the selected rectangle of a held result into the latest shared strip. Everything else
  * (other panels, gutters) stays as it is now. A result is stale if its rectangle changed since the request.
  */
-export async function prepareSharedArtwork(dir: string, edit: FullComicEdit, held: string): Promise<Buffer> {
+export async function prepareSharedArtwork(dir: string, edit: FullComicEdit, held: string | Buffer): Promise<Buffer> {
   const { panels } = loadPanels(readFileSync(join(dir, 'panels.json'), 'utf8'));
   const current = await readSharedArtwork(dir, readComicLayout(dir, panels));
   const region = (image: Buffer | string) => sharp(image).extract(edit.rect).ensureAlpha().raw().toBuffer();
@@ -58,7 +58,7 @@ export async function prepareSharedArtwork(dir: string, edit: FullComicEdit, hel
 }
 
 /** Keep a native-resolution crop for later full-comic inputs and a panel-sized PNG for existing tools. */
-export async function saveFullComicPanel(canvas: string, rect: Rect, panel: Panel, target: string, assertCurrent: () => void): Promise<void> {
+export async function saveFullComicPanel(canvas: string | Buffer, rect: Rect, panel: Panel, target: string, assertCurrent: () => void): Promise<void> {
   const region = await sharp(canvas).extract(rect).png().toBuffer();
   const image = await fitPanel(region, panel);
   assertCurrent();

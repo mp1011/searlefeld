@@ -28,14 +28,17 @@
       2,
       3,
       4
+    ],
+    "6": [
+      3
     ]
   },
   "editorSelection": {
     "stage": 6,
-    "panel": 1
+    "panel": 5
   },
   "navigation": {
     "stage": 5,
-    "epoch": 24
+    "epoch": 29
   }
 }

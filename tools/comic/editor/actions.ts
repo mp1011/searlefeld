@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPanels } from '../panels';
 import { COMIC_SRC_DIR } from '../scaffold';
+import { ratioWarning } from './panelCrop';
 import { promptReviewView } from './promptReview';
 import { cancelCliReview, cliReviewView, saveCliReview } from '../cliReview';
 import { routeFullDetailSelection } from './fullDetailSelection';
@@ -91,10 +92,10 @@ export async function routeCropAction(jobs: EditorJobs, method: string, rawPath:
   if (repositioned) return repositioned;
   const measured = await routeMeasureAction(jobs, method, rawPath, body);
   if (measured) return measured;
-  const generatedAction = /^\/jobs\/([^/]+)\/generated\/(accept|resize|discard)$/.exec(rawPath.split('?')[0]);
+  const generatedAction = /^\/jobs\/([^/]+)\/generated\/(accept|resize|crop|discard)$/.exec(rawPath.split('?')[0]);
   if (method === 'POST' && generatedAction) {
     try {
-      const job = await jobs.settleGenerated(decodeURIComponent(generatedAction[1]), generatedAction[2] as 'accept' | 'resize' | 'discard');
+      const job = await jobs.settleGenerated(decodeURIComponent(generatedAction[1]), generatedAction[2] as 'accept' | 'resize' | 'crop' | 'discard', new URLSearchParams(body));
       return { status: 303, type: 'text/plain', body: '', location: editorLocation(job, jobs.root) };
     } catch (error) {
       return { status: error instanceof PanelError ? error.status : 400, type: 'text/plain; charset=utf-8', body: (error as Error).message };
@@ -493,6 +494,7 @@ export function routeActions(jobs: EditorJobs, method: string, rawPath: string, 
         review = promptReviewView(job.promptReview.request, job.comic, jobs.root, join(jobs.root, COMIC_SRC_DIR, job.comic), job.promptReview.message, {
           effectiveRequest: request,
           warning: job.warning ?? missingReferenceWarning(missing),
+          ratioWarning: ratioWarning(job.promptReview.plan),
           ...(job.kind === 'full-detail' ? { fixedInputs: true } : {}),
           ...(docked ? { layout: 'docked', image: candidateUrl(job), jobId: job.id, generated: job.generated } : {}),
         });

@@ -4,6 +4,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { confined } from './app';
 import { PanelError } from './panelEditor';
 import { escape } from './views';
+import { cropScript } from './panelCrop';
 import { generatedControls, generatedImagesView, type GeneratedImage } from './characterGenerated';
 import { DETAIL_REFERENCE_SLOTS, emptySlotRole, PANEL_REFERENCE_SLOTS, REFERENCE_SLOTS, referenceSlot } from './referenceSlots';
 
@@ -110,7 +111,7 @@ export function promptInputUrl(comic: string, path: string, dir: string, root: s
   return `/assets/${fromComic ? `comics/${encodeURIComponent(comic)}` : 'references'}/${rel.split(sep).map(encodeURIComponent).join('/')}`;
 }
 
-export const PROMPT_REVIEW_SCRIPT = `(function () {
+export const PROMPT_REVIEW_SCRIPT = cropScript + `(function () {
   var root = document.querySelector('.prompt-review-dock');
   if (!root) return;
   var tabs = root.querySelectorAll('[role=tab]');
@@ -147,7 +148,7 @@ export const PROMPT_REVIEW_SCRIPT = `(function () {
 
 const DOCK_CSS = '<style>.prompt-review-dock .tabpanel{flex:1;min-height:0;overflow:auto}.prompt-review-dock .tabpanel textarea[name=prompt]{width:100%;min-height:12rem;box-sizing:border-box}.prompt-review-dock [role=tab][aria-selected=true]{font-weight:bold;border-bottom:2px solid #333}.prompt-review-dock .dockbar{display:flex;gap:8px;flex-wrap:wrap}</style>';
 
-export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; panel?: number; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string; fixedInputs?: boolean } = {}): string {
+export function promptReviewView(request: PreparedPrompt, comic: string, root: string, dir: string, message = '', opts: { action?: string; panel?: number; submit?: boolean; layout?: 'docked'; image?: string; generated?: GeneratedImage; jobId?: string; effectiveRequest?: PreparedPrompt; warning?: string; ratioWarning?: string; fixedInputs?: boolean } = {}): string {
   const action = opts.action ?? `/jobs/${encodeURIComponent(comic)}/prompt`;
   const input = (i: number, path = '', role = '', label?: string) => `<fieldset><legend>${label ?? `${request.available ? 'Attached image' : 'Input'} ${i + 1}`}</legend><label>Absolute image path <input name="path" value="${escape(path)}" size="90"></label><label>Role <input name="role" value="${escape(role)}" size="50"></label></fieldset>`;
   const previews = request.inputs.map(item => opts.effectiveRequest && !opts.effectiveRequest.inputs.includes(item) ? '<p>Image is missing and will be skipped.</p>'
@@ -159,7 +160,7 @@ export function promptReviewView(request: PreparedPrompt, comic: string, root: s
   const available = availableImages ? `<h3>Available panel images (not attached; the run opens one only if it needs it)</h3>${availableImages.map(item => `<figure><img src="${escape(promptInputUrl(comic, item.path, dir, root))}?v=${item.digest}" alt="${escape(item.role)}" data-zoom style="max-width:12rem;max-height:10rem"><figcaption>${escape(item.role)}</figcaption></figure>`).join('')}` : '';
   const options = `<label>Generation options (JSON)<textarea name="options" rows="4">${escape(JSON.stringify(request.options, null, 2))}</textarea></label><p>Output: ${escape(request.destination)}</p><label>Unresolved references (one per line; resolve each question using the prompt and input fields, then clear it)<textarea name="unresolved" rows="4">${escape(request.unresolved.join('\n'))}</textarea></label>`;
   const blocked = request.unresolved.length || (opts.effectiveRequest ?? request).inputs.some(i => i.error);
-  const status = (message ? `<p role="status">${escape(message)}</p>` : '')
+  const status = (opts.ratioWarning ? `<p role="status">${escape(opts.ratioWarning)}</p>` : '') + (message ? `<p role="status">${escape(message)}</p>` : '')
     + (opts.warning ? `<p role="alert">${escape(opts.warning)}</p>` : '');
   const revision = `<input type="hidden" name="revision" value="${escape(request.revision)}">`
     + (opts.panel === undefined ? '' : `<input type="hidden" name="panel" value="${opts.panel}">`);

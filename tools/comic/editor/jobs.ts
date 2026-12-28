@@ -418,7 +418,7 @@ The previous image is unchanged.`; return; }
     const generated = job.generated;
     job.state = 'succeeded'; job.resolution = 'rejected'; delete job.promptReview; delete job.generated;
     try { this.save(job); } catch (error) { job.state = 'awaiting_prompt_review'; job.promptReview = review; if (generated) job.generated = generated; throw error; }
-    if (generated) rmSync(join(this.root, COMIC_SRC_DIR, job.comic, generated.image), { force: true });
+    if (generated) dropGenerated(this.root, { ...job, generated });
     cleanPromptReview(review.plan); this.busy = false;
     return { ...job };
   }
@@ -600,7 +600,7 @@ The previous image is unchanged.`; return; }
     return { ...job };
   }
   /** Settles the held generated image of a reviewed one-pass/tweak: Accept publishes it (resized first for `resize`); Discard leaves the previous image, extraction and approvals untouched. */
-  async settleGenerated(id: string, choice: 'accept' | 'resize' | 'discard'): Promise<Job> {
+  async settleGenerated(id: string, choice: 'accept' | 'resize' | 'crop' | 'discard', form?: URLSearchParams): Promise<Job> {
     const job = this.jobs.get(id);
     if (!job?.generated || job.state !== (job.basic ? 'awaiting_review' : 'awaiting_prompt_review') || !job.promptReview || !job.panel) throw new PanelError('No generated image is waiting.', 409);
     if (this.settlingGenerated.has(id)) throw new PanelError('The generated image is already being saved.', 409);
@@ -609,15 +609,17 @@ The previous image is unchanged.`; return; }
       const review = job.promptReview;
       const assertCurrent = () => assertReviewContext(this.root, job, review.plan);
       if (choice !== 'discard') {
-        if (job.basic) assertCurrent();
+        if (choice === 'crop' && !job.generated.digest) throw new PanelError('Crop unavailable.', 409);
+        if (job.basic || choice === 'crop') assertCurrent();
         if (review.plan.fullComic) {
           assertCurrent();
-          await publishGeneratedFullComic(join(this.root, COMIC_SRC_DIR, job.comic), job, choice, assertCurrent);
+          await publishGeneratedFullComic(join(this.root, COMIC_SRC_DIR, job.comic), job, choice, assertCurrent, form);
         } else if (job.generated.character === undefined) {
           const dir = join(this.root, COMIC_SRC_DIR, job.comic);
-          await publishGeneratedScene(dir, job.panel - 1, job.generated, choice, assertCurrent);
+          await publishGeneratedScene(dir, job.panel - 1, job.generated, choice, assertCurrent, form);
           writeCharacterRecord(dir, job.panel - 1);
         } else {
+          if (choice === 'crop') throw new PanelError('Crop unavailable.', 409);
           const check = job.basic || review.plan.request?.committedPlacement ? assertCurrent : undefined;
           if (job.tweakImage) await resolveTweakMismatch(this.root, job.comic, job.panel, job.generated.character, choice, check);
           else await resolveOnepassMismatch(this.root, job.comic, job.panel, job.generated.character, choice, check);

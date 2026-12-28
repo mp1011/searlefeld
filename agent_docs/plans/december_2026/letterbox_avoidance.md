@@ -1,3 +1,7 @@
+---
+status: Done
+---
+
 # Letterbox avoidance for generated comic panels
 
 Status — proposed
