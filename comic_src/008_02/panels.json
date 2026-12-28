@@ -336,14 +336,14 @@
         {
           "speaker": "chinese room",
           "box": {
-            "x": 1343,
-            "y": 374,
-            "width": 450,
-            "height": 193
+            "x": 1370,
+            "y": 417,
+            "width": 570,
+            "height": 151
           },
           "tail": {
             "x": 1793,
-            "y": 447
+            "y": 417
           },
           "mouth": {
             "x": 1967,
@@ -397,7 +397,7 @@
           "action": "Suddenly enters the frame.",
           "character": "large marge",
           "mood": "Eager",
-          "dialogue": "Sure! I can help you with that! I'll start by <trailoff>"
+          "dialogue": "Sure! I can help you with that! I'll start by $TRAILOFF creating an inventory of serviceable machine parts and cross referencing it with known diagnostic resources. I'll pull up the latest material and labor costs and present them in a clean formatted HTML table for your review. Would you like me to provide a list of the ten most reputable machinery service technicians in your area?"
         },
         {
           "action": "Recoils at the arrival of Large Marge.",
@@ -413,7 +413,43 @@
       },
       "height": 25,
       "row": 3,
-      "width": 50
+      "width": 50,
+      "bubbles": [
+        {
+          "speaker": "large marge",
+          "box": {
+            "x": 18,
+            "y": 10,
+            "width": 1751,
+            "height": 217
+          },
+          "tail": {
+            "x": 1280,
+            "y": 227
+          },
+          "mouth": {
+            "x": 1353,
+            "y": 340
+          }
+        },
+        {
+          "speaker": "roko",
+          "box": {
+            "x": 48,
+            "y": 581,
+            "width": 1071,
+            "height": 103
+          },
+          "tail": {
+            "x": 610,
+            "y": 581
+          },
+          "mouth": {
+            "x": 755,
+            "y": 362
+          }
+        }
+      ]
     }
   ],
   "mentioned_characters": [

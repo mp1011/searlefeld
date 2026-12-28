@@ -19,6 +19,24 @@ const SIZE = { width: 400, height: 300 };
 describe('text layout', () => {
   const font = loadFont();
   const { fontSize } = metrics(SIZE);
+  it('omits the trail-off marker and draws successively smaller glyphs across lines', () => {
+    const bubble = { speaker: 'Roko', box: { x: 10, y: 10, width: 300, height: 120 }, tail: { x: 30, y: 150 } };
+    const draw = vi.spyOn(font, 'getPath');
+    try {
+      buildBubblesSvg([{ bubble, text: 'Hi $TRAILOFF AA\nAA' }], SIZE, font);
+      const glyphs = draw.mock.calls.filter(([text]) => text.trim());
+      expect(glyphs.map(([text]) => text.trim())).toEqual(['Hi', 'A', 'A', 'A', 'A']);
+      const sizes = glyphs.map(([, , , size]) => size!);
+      expect(sizes.every((size, index) => index === 0 || size < sizes[index - 1])).toBe(true);
+      expect(sizes.at(-1)).toBeLessThanOrEqual(sizes[0] * 0.1);
+      expect(glyphs[3][2]).toBeGreaterThan(glyphs[2][2]!);
+      expect(glyphs[3][2]! - glyphs[2][2]!).toBeLessThan(sizes[0] * 1.2);
+      expect(glyphs[0][1]).toBe(bubble.box.x + metrics(SIZE).pad);
+      expect(glyphs[3][1]).toBe(glyphs[0][1]);
+    } finally {
+      draw.mockRestore();
+    }
+  });
   it('wrapped lines rejoin to exactly the input', () => {
     const text = "Ugh, Mondays. It's  truly the WORST day; isn't it?";
     expect(wrapText(font, text, fontSize, 120).join(' ')).toBe(text);

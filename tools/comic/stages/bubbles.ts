@@ -44,21 +44,87 @@ export function textWidth(font: Font, text: string, fontSize: number): number {
  * (a word wider than the box is broken across lines at character boundaries).
  */
 export function wrapText(font: Font, text: string, fontSize: number, maxWidth: number): string[] {
-  const fits = (t: string) => textWidth(font, t, fontSize) <= maxWidth;
-  const lines: string[] = [];
+  return wrapLines(text, maxWidth, (line) => textWidth(font, line, fontSize)).map((line) => line.text);
+}
+
+function wrapLines(text: string, maxWidth: number, measure: (line: string, start: number) => number) {
+  const lines: { text: string; start: number }[] = [];
+  let offset = 0;
   for (const paragraph of text.split('\n')) {
     let line: string | null = null;
+    let start = offset;
     for (const word of paragraph.split(' ')) {
-      if (line !== null && fits(line + ' ' + word)) { line += ' ' + word; continue; }
-      if (line !== null) lines.push(line);
-      line = '';
-      for (const ch of word) {
-        if (line !== '' && !fits(line + ch)) { lines.push(line); line = ch; } else line += ch;
+      if (line !== null && measure(line + ' ' + word, start) <= maxWidth) {
+        line += ' ' + word;
+      } else {
+        if (line !== null) lines.push({ text: line, start });
+        line = '';
+        start = offset;
+        let characterOffset = offset;
+        for (const ch of word) {
+          if (line !== '' && measure(line + ch, start) > maxWidth) {
+            lines.push({ text: line, start });
+            start = characterOffset;
+            line = '';
+          }
+          line += ch;
+          characterOffset += ch.length;
+        }
       }
+      offset += word.length + 1;
     }
-    lines.push(line ?? '');
+    lines.push({ text: line ?? '', start });
   }
   return lines;
+}
+
+const TRAILOFF_END_SCALE = 0.1;
+
+function bubbleTextLayout(font: Font, dialogue: string) {
+  let trailStart = dialogue.length;
+  const text = dialogue.replace(/(?<!\S)\$TRAILOFF(?: |(?=\s|$))/g, (_marker, offset: number) => {
+    trailStart = Math.min(trailStart, offset);
+    return '';
+  });
+  const tail = Array.from(text.slice(trailStart));
+  const count = tail.filter((character) => /\S/.test(character)).length;
+  const scales = new Map<number, number>();
+  let offset = trailStart;
+  let printed = 0;
+  for (const character of tail) {
+    if (/\S/.test(character)) printed++;
+    const progress = printed / Math.max(1, count);
+    scales.set(offset, 1 - progress + progress * TRAILOFF_END_SCALE);
+    offset += character.length;
+  }
+  function runs(line: string, start: number, fontSize: number) {
+    const plain = line.slice(0, Math.max(0, trailStart - start));
+    const result = plain ? [{ text: plain, fontSize }] : [];
+    let position = start + plain.length;
+    for (const character of line.slice(plain.length)) {
+      result.push({ text: character, fontSize: fontSize * scales.get(position)! });
+      position += character.length;
+    }
+    return result;
+  }
+
+  return (fontSize: number, maxWidth: number) => {
+    const measure = (line: string, start: number) => runs(line, start, fontSize)
+      .reduce((width, run) => width + textWidth(font, run.text, run.fontSize), 0);
+    const lines = wrapLines(text, maxWidth, measure).map((line) => {
+      const lineRuns = runs(line.text, line.start, fontSize);
+      const largestFont = lineRuns.length
+        ? Math.max(...lineRuns.map((run) => run.fontSize))
+        : fontSize * (scales.get(line.start) ?? 1);
+      return {
+        width: measure(line.text, line.start),
+        height: largestFont * LINE_HEIGHT,
+        runs: lineRuns,
+        hasTrailoff: line.start + line.text.length > trailStart,
+      };
+    });
+    return { lines, height: lines.reduce((height, line) => height + line.height, 0) };
+  };
 }
 
 /** A character's dialogue as separate speech bubbles: blank lines are separators. */
@@ -83,9 +149,10 @@ export function defaultBubbles(panel: Panel, size: Size, font: Font): Bubble[] {
   const count = Math.max(1, panel.characters.length);
   let y = margin;
   return speakers(panel).map(({ speaker, text, index }) => {
-    const lines = wrapText(font, text, fontSize, Math.max(fontSize, size.width * 0.6 - 2 * pad));
-    const width = Math.min(size.width - 2 * margin, Math.ceil(Math.max(...lines.map((l) => textWidth(font, l, fontSize)))) + 2 * pad);
-    const height = Math.ceil(lines.length * fontSize * LINE_HEIGHT) + 2 * pad;
+    const layout = bubbleTextLayout(font, text)(fontSize, Math.max(fontSize, size.width * 0.6 - 2 * pad));
+    const { lines } = layout;
+    const width = Math.min(size.width - 2 * margin, Math.ceil(Math.max(...lines.map((line) => line.width))) + 2 * pad);
+    const height = Math.ceil(layout.height) + 2 * pad;
     const cx = (size.width * (index + 0.5)) / count;
     const x = Math.round(clamp(cx - width / 2, margin, size.width - margin - width));
     const bubble: Bubble = {
@@ -138,11 +205,15 @@ const MAX_FONT_SCALE = 2.5;
 
 /** Largest font size (up to MAX_FONT_SCALE times the default) at which the wrapped text fits the box; never below a small floor. */
 export function fitFontSize(font: Font, text: string, box: Size, size: Size): number {
+  return fitBubbleFontSize(bubbleTextLayout(font, text), box, size);
+}
+
+function fitBubbleFontSize(layout: ReturnType<typeof bubbleTextLayout>, box: Size, size: Size): number {
   const { fontSize, pad } = metrics(size);
   const fits = (fs: number) => {
-    const lines = wrapText(font, text, fs, Math.max(1, box.width - 2 * pad));
-    return lines.length * fs * LINE_HEIGHT + 2 * pad <= box.height
-      && lines.every((l) => textWidth(font, l, fs) <= box.width - 2 * pad);
+    const { lines, height } = layout(fs, Math.max(1, box.width - 2 * pad));
+    return height + 2 * pad <= box.height
+      && lines.every((line) => line.width <= box.width - 2 * pad);
   };
   let fs = Math.max(fontSize, Math.floor(fontSize * MAX_FONT_SCALE));
   while (fs > MIN_FONT && !fits(fs)) fs--;
@@ -261,14 +332,19 @@ export function buildBubblesSvg(bubbles: { bubble: Bubble; text: string }[], siz
     const { x, y, width, height } = bubble.box;
     const rect = (attrs: string) => `<rect x="${f(x)}" y="${f(y)}" width="${f(width)}" height="${f(height)}" rx="${radius}" ry="${radius}" ${attrs}/>`;
     const tail = tailPolygon(bubble, radius, half, size);
-    const fontSize = fitFontSize(font, text, bubble.box, size);
-    const lines = wrapText(font, text, fontSize, Math.max(1, width - 2 * pad));
-    const blockHeight = lines.length * fontSize * LINE_HEIGHT;
-    const top = y + (height - blockHeight) / 2;
-    const paths = lines.map((line, i) => {
-      const lx = x + (width - textWidth(font, line, fontSize)) / 2;
-      const baseline = top + i * fontSize * LINE_HEIGHT + fontSize * (LINE_HEIGHT / 2 + 0.3);
-      return pathData(font.getPath(line, lx, baseline, fontSize));
+    const layout = bubbleTextLayout(font, text);
+    const fontSize = fitBubbleFontSize(layout, bubble.box, size);
+    const { lines, height: blockHeight } = layout(fontSize, Math.max(1, width - 2 * pad));
+    let lineTop = y + (height - blockHeight) / 2;
+    const paths = lines.map((line) => {
+      let lx = x + (line.hasTrailoff ? pad : (width - line.width) / 2);
+      const baseline = lineTop + line.height * 0.75;
+      lineTop += line.height;
+      return line.runs.map((run) => {
+        const path = pathData(font.getPath(run.text, lx, baseline, run.fontSize));
+        lx += textWidth(font, run.text, run.fontSize);
+        return path;
+      }).join(' ');
     }).join(' ');
     // Outline both shapes, then fill both without a stroke so the seam where the tail joins the body disappears.
     return [
